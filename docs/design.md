@@ -275,6 +275,25 @@ internal/top        dashboard, drawn from state.json
 
 himem has one dependency, `golang.org/x/sys`, and builds without cgo.
 
+## Targets
+
+These were set before himem was measured. The README reports each result, also a missed one. himem is judged against them and not against other tools, which it does not run.
+
+| Target | Limit |
+|---|---|
+| A managed command that need not wait | starts at most 10 ms later, median |
+| A command of a managed tool that himem lets through, such as `cargo --version` | at most 6 ms, median |
+| The daemon with 10 running commands | at most 0.3 % of one core, and 20 MB |
+| The daemon with nothing to do | no process after 5 min |
+| A command that waits longer than 1 s | says so, says why, and says when it starts |
+| What a command writes, its exit status, and its signals | the same as without himem |
+| The daemon is killed at any moment | no waiting command is lost, and none starts twice |
+| A waiting command that fits | is never held back without a reason that `himem status` names |
+| One session starts many commands | the median wait of the other sessions is at most a quarter of that in order of arrival (simulated) |
+| Commands with a history | together stay within memory at least 99 % of the time (simulated) |
+| `himem uninstall` | gives every file back byte for byte |
+| Outside code | one Go module, and no third-party action in CI |
+
 ## Not in version 1
 
 - **Stopping or pausing a job for memory.** Pausing frees no memory and breaks test timeouts. Other tools stopped valid runs.
