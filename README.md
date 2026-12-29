@@ -10,7 +10,7 @@ himem is for Apple silicon Macs. It works with Claude Code and Codex, and with O
 
 ## Install
 
-You need Go 1.27 or later.
+You need Go 1.27.5 or later.
 
 ```sh
 git clone https://github.com/Junnyyy/himem && cd himem
