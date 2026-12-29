@@ -1,0 +1,113 @@
+package top
+
+import (
+	"encoding/json"
+	"io"
+	"time"
+
+	"github.com/Junnyyy/himem/internal/sched"
+	"github.com/Junnyyy/himem/internal/state"
+)
+
+// document is the answer to `himem status --json`. It is a promise to other programs, so it is
+// apart from state.State, which the daemon may change. Fields may be added. A change to what a
+// field means raises Version.
+//
+// Times are RFC 3339 and durations are seconds. A null means that himem does not know.
+// The lists are never null.
+type document struct {
+	Version   int        `json:"version"`
+	Current   bool       `json:"current"`    // false when himem is not running; running and waiting then hold what it last saw
+	UpdatedAt *time.Time `json:"updated_at"` // null when himem has never scheduled a command
+	Machine   *machine   `json:"machine"`    // null unless current
+	Waiting   []waiting  `json:"waiting"`    // in queue order
+	Running   []running  `json:"running"`    // asked for first, first
+	Recent    []recent   `json:"recent"`     // newest first
+}
+
+type machine struct {
+	CPUs        int         `json:"cpus"`
+	Memory      sched.Bytes `json:"memory_bytes"`
+	Free        sched.Bytes `json:"free_bytes"`     // free pages and half of the file cache
+	Expected    sched.Bytes `json:"expected_bytes"` // what running commands have yet to take
+	Room        sched.Bytes `json:"room_bytes"`     // what a new command may take; negative when overcommitted
+	MemoryShort bool        `json:"memory_short"`
+	Hot         bool        `json:"hot"`
+}
+
+type command struct {
+	PID     int    `json:"pid"`
+	Command string `json:"command"` // the tool and its plain words before the first flag
+	Folder  string `json:"folder"`
+	Agent   string `json:"agent"`
+}
+
+type waiting struct {
+	command
+	SubmittedAt    time.Time    `json:"submitted_at"`
+	Starting       bool         `json:"starting"` // told to start, and about to
+	Reason         sched.Reason `json:"reason"`   // memory, apps, cores, hot, short, behind; others when starting
+	ExpectedStart  *time.Time   `json:"expected_start_at"`
+	ExpectedMemory sched.Bytes  `json:"expected_memory_bytes"`
+}
+
+type running struct {
+	command
+	SubmittedAt    time.Time   `json:"submitted_at"`
+	StartedAt      time.Time   `json:"started_at"`
+	Progress       pace        `json:"progress"` // working, slow (other work holds the processor), idle
+	ProgressAt     time.Time   `json:"progress_at"`
+	Cores          float64     `json:"cores"`
+	Memory         sched.Bytes `json:"memory_bytes"`
+	ExpectedMemory sched.Bytes `json:"expected_memory_bytes"`
+	Usual          *float64    `json:"usual_seconds"`
+}
+
+type recent struct {
+	command
+	SubmittedAt time.Time   `json:"submitted_at"`
+	StartedAt   *time.Time  `json:"started_at"` // null when it never ran
+	EndedAt     time.Time   `json:"ended_at"`
+	Exit        *int        `json:"exit"` // exit code, or 128 plus the signal; null when it never ran
+	Peak        sched.Bytes `json:"peak_memory_bytes"`
+	Unscheduled bool        `json:"unscheduled"`
+}
+
+// known turns the state's zero values for "unknown" into null.
+func known[T comparable](v T) *T {
+	if v == *new(T) {
+		return nil
+	}
+	return &v
+}
+
+func writeJSON(out io.Writer, s state.State, now time.Time) error {
+	d := document{Version: 1, UpdatedAt: known(s.Updated), Current: !stale(s, now), Waiting: []waiting{}, Running: []running{}, Recent: []recent{}}
+	if d.Current {
+		m := s.Machine
+		d.Machine = &machine{m.CPUs, m.RAM, m.Free, expected(s), s.ForAgents, m.MemoryShort, m.Hot}
+	}
+	for _, j := range s.Jobs {
+		c := command{j.PID, j.Command, j.Folder, j.Agent}
+		if j.Waiting() {
+			w := waiting{command: c, SubmittedAt: j.Submitted, Starting: j.Decision.Start, Reason: j.Decision.Reason, ExpectedMemory: j.Estimate.Memory}
+			if j.Decision.Wait > 0 {
+				w.ExpectedStart = known(s.Updated.Add(j.Decision.Wait))
+			}
+			d.Waiting = append(d.Waiting, w)
+			continue
+		}
+		p, last := paceOf(j, s.Updated)
+		d.Running = append(d.Running, running{c, j.Submitted, j.Started, p, last, j.Cores, j.Footprint, j.Estimate.Memory, known(j.Estimate.Duration.Seconds())})
+	}
+	for _, p := range s.Recent {
+		r := recent{command{p.PID, p.Command, p.Folder, p.Agent}, p.Submitted, known(p.Started), p.Ended, &p.Exit, p.Peak, p.Unscheduled}
+		if p.Started.IsZero() && !p.Unscheduled {
+			r.Exit = nil
+		}
+		d.Recent = append(d.Recent, r)
+	}
+	e := json.NewEncoder(out)
+	e.SetIndent("", "  ")
+	return e.Encode(d)
+}

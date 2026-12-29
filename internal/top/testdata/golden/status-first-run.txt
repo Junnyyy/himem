@@ -1,0 +1,28 @@
+himem starts the heavy commands of coding agents when this Mac has room.
+Now: 2 waiting, 1 running.
+
+WAITING, in queue order
+1. `cargo test` in this folder, for Claude Code, pid 431
+   Waiting for 1m35s. macOS reports that memory is short.
+   Expected start: not known, because it depends on when macOS has memory
+   again.
+2. `tsc` in ~/code/shop/web, for Claude Code, pid 432
+   Waiting for 9s. A command that asked earlier gets the next free memory.
+   Expected start: not known, because `docker build` has no earlier run that
+   tells how long it takes.
+A waiting command starts by itself. Keep it running and do not start a second
+copy.
+
+RUNNING
+- `docker build` in ~/code/api, for Codex, pid 430
+  Running for 5m00s. Making progress, with 8.0 cores and 5.5 GB of memory.
+
+FINISHED, newest first
+  result     ended    waited  ran     command
+  exit 0     12s ago  1m05s   2m10s   cargo test  this folder
+  exit 101   3m ago   0s      12s     cargo clippy  this folder
+  never ran  6m ago   2m00s   -       npm run build  …/web
+  exit 0     25m ago  0s      1m00s   tsc*  ~/code/shop/web
+"never ran" means that it was stopped while it waited. It did nothing, so it is
+safe to run again.
+* started without scheduling.

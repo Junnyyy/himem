@@ -1,0 +1,103 @@
+package top
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/Junnyyy/himem/internal/sched"
+	"github.com/Junnyyy/himem/internal/state"
+	"github.com/Junnyyy/himem/internal/top/testdata/examples"
+)
+
+func TestStatus(t *testing.T) {
+	for name := range examples.All(noon) {
+		text := status(example(t, name), noon, sam)
+		golden(t, "status-"+name+".txt", text)
+		page(t, name, text)
+	}
+}
+
+// page checks what must hold for every text that an agent reads.
+func page(t *testing.T, name, text string) {
+	t.Helper()
+	for line := range strings.Lines(text) {
+		if n := width(strings.TrimSuffix(line, "\n")); n > 79 {
+			t.Errorf("%s: %d columns in %q", name, n, line)
+		}
+	}
+	if strings.Contains(text, "\x1b") {
+		t.Errorf("%s holds a control code", name)
+	}
+	// Codex takes a failed command whose output holds one of these for a blocked one.
+	// internal/setup checks its own text for the same list.
+	for _, phrase := range []string{
+		"sandbox", "permission denied", "operation not permitted", "read-only file system",
+		"failed to write file", "seccomp", "landlock",
+	} {
+		if strings.Contains(strings.ToLower(text), phrase) {
+			t.Errorf("%s holds %q", name, phrase)
+		}
+	}
+}
+
+func TestJSON(t *testing.T) {
+	for _, name := range []string{"typical", "stopped"} {
+		var b strings.Builder
+		if err := writeJSON(&b, example(t, name), noon); err != nil {
+			t.Fatal(err)
+		}
+		golden(t, "json-"+name+".json", b.String())
+	}
+}
+
+func TestStatusWithoutAState(t *testing.T) {
+	unreadable := himemDir(t, []byte("{}"))
+	if err := os.Chmod(filepath.Join(unreadable, "state.json"), 0); err != nil {
+		t.Fatal(err)
+	}
+	noMachine := examples.All(noon)["typical"]
+	noMachine.Machine.RAM = 0
+	for name, c := range map[string]struct {
+		dir, want string
+		answer    bool
+	}{
+		"not installed": {filepath.Join(t.TempDir(), "none"), "not set up", true},
+		"never used":    {himemDir(t, nil), "has not scheduled a command yet", true},
+		"empty file":    {himemDir(t, []byte{}), "damaged", false},
+		"half a file":   {himemDir(t, encode(t, noMachine)[:200]), "damaged", false},
+		"another shape": {himemDir(t, []byte(`{"Version":1,"Jobs":7}`)), "damaged", false},
+		"no version":    {himemDir(t, []byte(`{}`)), "damaged", false},
+		"no memory":     {himemDir(t, encode(t, noMachine)), "damaged", false},
+		"newer":         {himemDir(t, []byte(`{"Version":2,"Jobs":{"a":1}}`)), "newer himem", false},
+		"unreadable":    {unreadable, "cannot be read", false},
+	} {
+		var out, object strings.Builder
+		err, jsonErr := Status(&out, c.dir, false), Status(&object, c.dir, true)
+		text := out.String()
+		if !c.answer {
+			if err == nil || jsonErr == nil || text != "" || object.String() != "" {
+				t.Errorf("%s: wrote %q and %q with errors %v and %v", name, text, &object, err, jsonErr)
+				continue
+			}
+			text = err.Error()
+		} else if err != nil || jsonErr != nil || !strings.Contains(object.String(), `"updated_at": null`) {
+			t.Errorf("%s: %v, %v, %s", name, err, jsonErr, &object)
+		}
+		if !strings.Contains(text, c.want) {
+			t.Errorf("%s: %q lacks %q", name, text, c.want)
+		}
+		page(t, name, fold("", text))
+	}
+}
+
+func TestExpectedStart(t *testing.T) {
+	j := state.Job{Decision: sched.Decision{Reason: sched.NeedsMemory, Wait: 98 * time.Second}}
+	for age, want := range map[time.Duration]string{0: "in about 1m40s.", 30 * time.Second: "in about 1m10s.", 98 * time.Second: "any moment now."} {
+		if got := start(j, state.State{Updated: noon}, nil, noon.Add(age)); got != want {
+			t.Errorf("after %v: %q, want %q", age, got, want)
+		}
+	}
+}

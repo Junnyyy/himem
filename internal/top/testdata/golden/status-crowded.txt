@@ -1,0 +1,63 @@
+himem starts the heavy commands of coding agents when this Mac has room.
+Now: 24 waiting, 7 running.
+
+WAITING, in queue order
+1. `go test` in ~/code/service-00, for Codex, pid 600
+   Waiting for 3m20s. Other apps on this Mac are using the memory it needs. It
+   is expected to need 1.8 GB, and there is room for 0.0 GB.
+   Expected start: not known, because it depends on the other apps.
+2. `go test` in ~/code/service-01, for Codex, pid 601
+   Waiting for 3m13s. A command that asked earlier gets the next free memory.
+   Expected start: not known.
+3. `go test` in ~/code/service-02, for Codex, pid 602
+   Waiting for 3m06s. A command that asked earlier gets the next free memory.
+   Expected start: not known.
+4. `go test` in ~/code/service-03, for Codex, pid 603
+   Waiting for 2m59s. A command that asked earlier gets the next free memory.
+   Expected start: not known.
+5. `go test` in ~/code/service-04, for Codex, pid 604
+   Waiting for 2m52s. A command that asked earlier gets the next free memory.
+   Expected start: not known.
+19 more in other folders: see `himem status --json`.
+A waiting command starts by itself. Keep it running and do not start a second
+copy.
+
+RUNNING
+- `swift test` in ~/.t3/worktrees/walks/t3-617a81c0, for Claude Code, pid 500
+  Running for 7m03s, usually about 4m00s. Slow, not stuck: other work holds the
+  processor. It gets 1.3 cores and could use 3.0.
+- `swift test` in ~/.t3/worktrees/walks/t3-617a81c1, for Claude Code, pid 501
+  Running for 6m16s, usually about 4m00s. Making progress, with 1.3 cores and
+  0.6 GB of memory.
+- `swift test` in ~/.t3/worktrees/walks/t3-617a81c2, for Claude Code, pid 502
+  Running for 5m29s, usually about 4m00s. Making progress, with 1.3 cores and
+  0.8 GB of memory.
+- `swift test` in ~/.t3/worktrees/walks/t3-617a81c3, for Claude Code, pid 503
+  Running for 4m42s, usually about 4m00s. Slow, not stuck: other work holds the
+  processor. It gets 1.3 cores and could use 3.0.
+- `swift test` in ~/.t3/worktrees/walks/t3-617a81c4, for Claude Code, pid 504
+  Running for 3m55s, usually about 4m00s. Making progress, with 1.3 cores and
+  1.2 GB of memory.
+- `swift test` in ~/.t3/worktrees/walks/t3-617a81c5, for Claude Code, pid 505
+  Running for 3m08s, usually about 4m00s. Making progress, with 1.3 cores and
+  1.4 GB of memory.
+- `swift test` in ~/.t3/worktrees/walks/t3-617a81c6, for Claude Code, pid 506
+  Running for 2m21s, usually about 4m00s. Slow, not stuck: other work holds the
+  processor. It gets 1.3 cores and could use 3.0.
+
+FINISHED, newest first
+  result     ended    waited  ran     command
+  exit 0     12s ago  1m05s   2m10s   cargo test  this folder
+  exit 101   3m ago   0s      12s     cargo clippy  this folder
+  never ran  6m ago   2m00s   -       npm run build  …/web
+  exit 0     25m ago  0s      1m00s   tsc*  ~/code/shop/web
+  exit 0     59m ago  0s      4s      go vet  ~/code/api
+  exit 0     1h ago   0s      4s      go vet  ~/code/api
+  exit 0     2h ago   0s      4s      go vet  ~/code/api
+  exit 0     3h ago   0s      4s      go vet  ~/code/api
+  exit 0     4h ago   0s      4s      go vet  ~/code/api
+  exit 0     5h ago   0s      4s      go vet  ~/code/api
+10 more in other folders: see `himem status --json`.
+"never ran" means that it was stopped while it waited. It did nothing, so it is
+safe to run again.
+* started without scheduling.
