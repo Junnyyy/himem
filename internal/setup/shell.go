@@ -25,8 +25,9 @@ const pathZsh = `# Written by himem. A command that a coding agent runs finds hi
 `
 
 // standsAlone returns a leave when zsh would read the line after this text as part of a command
-// that the text began. zsh -n does not tell, because it accepts an && at the end. So zsh parses the text
-// and one more line as the body of a function, which does not run, and prints how it read them.
+// that the text began. zsh -n does not tell, because it accepts an && at the end. So zsh parses
+// the text and one more line as the body of a function, which does not run, and prints how it
+// read them.
 func standsAlone(above string) error {
 	const line = "himem-line"
 	cmd := exec.Command("/bin/zsh", "-f", "-c", `functions[f]=$(</dev/stdin) && print -r -- "$functions[f]"`)

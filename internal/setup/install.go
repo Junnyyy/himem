@@ -72,7 +72,7 @@ func (in *installer) files() error {
 	if err != nil {
 		return err
 	}
-	for _, own := range folders {
+	for _, own := range ownFolders {
 		if err := in.make(own, ""); err != nil {
 			return err
 		}
@@ -84,7 +84,7 @@ func (in *installer) files() error {
 		in.rec = &record{Version: recordVersion}
 	}
 	text := map[string]string{"bin/himem": string(binary), "path.zsh": pathZsh}
-	for _, own := range files {
+	for _, own := range ownFiles {
 		if err := in.make(own, text[own.name]); err != nil {
 			return err
 		}
@@ -120,10 +120,10 @@ func (in *installer) make(own own, text string) error {
 	if done != "" {
 		in.did(done, in.short(path))
 	}
-	now := content{true, text}
-	if text != "" {
-		now, err = read(path)
+	if text == "" {
+		return nil
 	}
+	now, err := read(path)
 	if err != nil || now.text == text {
 		return err
 	}

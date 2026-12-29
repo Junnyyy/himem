@@ -19,11 +19,12 @@ type own struct {
 	mode fs.FileMode
 }
 
-// What install makes in ~/.himem, in order, besides the shims. later is what comes when himem runs.
+// What himem has in ~/.himem besides the shims and the replies in run. Install makes the folders
+// and then the files, in this order.
 var (
-	folders = []own{{".", folder}, {"run", folder}, {"bin", folder}}
-	files   = []own{{"queue", 0o600}, {"daemon.lock", 0o600}, {"bell", pipe}, {"bin/himem", 0o755}, {"path.zsh", 0o600}}
-	later   = []own{{recordName, 0o600}, {"state.json", 0o600}, {"history.json", 0o600}, {"runs.jsonl", 0o600}}
+	ownFolders = []own{{".", folder}, {"run", folder}, {"bin", folder}}
+	ownFiles   = []own{{"queue", 0o600}, {"daemon.lock", 0o600}, {"bell", pipe}, {"bin/himem", 0o755}, {"path.zsh", 0o600}}
+	laterFiles = []own{{recordName, 0o600}, {"state.json", 0o600}, {"history.json", 0o600}, {"runs.jsonl", 0o600}}
 )
 
 var (
@@ -41,7 +42,7 @@ func (c Config) made(name string, kind fs.FileMode) bool {
 		name = temporary.ReplaceAllString(name, "")
 	}
 	return kind == fs.ModeNamedPipe && reply.MatchString(name) ||
-		slices.ContainsFunc(slices.Concat(folders, files, later), func(own own) bool { return own.name == name && own.mode.Type() == kind })
+		slices.ContainsFunc(slices.Concat(ownFolders, ownFiles, laterFiles), func(own own) bool { return own.name == name && own.mode.Type() == kind })
 }
 
 func isShim(path string) bool {

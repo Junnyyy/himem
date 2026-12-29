@@ -56,7 +56,7 @@ func (d *checkup) report(ok bool, good, bad, action string) {
 // files reports whether there is an installation to check further.
 func (d *checkup) files() bool {
 	before := d.failed
-	for _, own := range slices.Concat(folders, files) {
+	for _, own := range slices.Concat(ownFolders, ownFiles) {
 		path := d.at(own.name)
 		name := d.short(path)
 		info, err := os.Lstat(path)

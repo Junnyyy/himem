@@ -42,7 +42,7 @@ func (c Config) check() error {
 // realFolders fails when a folder of himem is something else, such as a link to a folder of the
 // person. Everything below it would then be theirs, the record included.
 func (c Config) realFolders() error {
-	for _, own := range folders {
+	for _, own := range ownFolders {
 		if info, err := os.Lstat(c.at(own.name)); err == nil && !info.IsDir() {
 			return notOurs(c.at(own.name))
 		}
@@ -50,8 +50,8 @@ func (c Config) realFolders() error {
 	return nil
 }
 
-// begin checks the configuration and the folders, and keeps other installs and uninstalls out until release. A
-// lock on the home folder itself needs no file, and ends with the process.
+// begin checks the configuration and the folders, and keeps other installs and uninstalls out until
+// release. A lock on the home folder itself needs no file, and ends with the process.
 func (c Config) begin() (release func(), err error) {
 	if err := c.check(); err != nil {
 		return nil, err
