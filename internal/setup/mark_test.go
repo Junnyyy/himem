@@ -3,7 +3,8 @@ package setup
 import (
 	"bytes"
 	"encoding/json"
-	"reflect"
+	"encoding/json/jsontext"
+	"errors"
 	"strings"
 	"testing"
 )
@@ -42,34 +43,33 @@ var settingsFiles = map[string]string{
 	"minified, hooks":  `{"hooks":{"SessionStart":[{"hooks":[]}],"SubagentStart":[]}}`,
 	"empty hooks":      "{\n    \"hooks\": {},\n    \"model\": \"opus\"\n}\n",
 	"empty lists":      "{\n  \"hooks\": {\n    \"SubagentStart\": [],\n    \"SessionStart\": [ ]\n  }\n}",
-	"repeated key":     `{"a": 1, "a": 2}`,
+	"stray return":     "{\n\r \"a\": {\n\r}, \"hooks\": {\n\r\"SessionStart\": [\n\r]}}",
 	"leading newline":  "\n\n{\n\t\"a\": 1}\n\n",
 	"hooks at the end": "{\"a\": 1,\n \"hooks\": {\"Stop\": [\n{}]}}",
 }
 
-func reversible(t *testing.T, m mark, text string) (after string, known []version) {
+// added returns text with today's entry and the entry that the record would hold.
+func added(t *testing.T, m mark, text string) (after string, e entry) {
 	t.Helper()
-	after, added, err := m.add(text, nil)
-	known = []version{added}
+	after, err := m.add(text)
 	if err != nil {
 		t.Fatalf("add: %v\n%s", err, text)
 	}
-	if !m.has(after) {
+	if !m.has(after) || !m.current(after) {
 		t.Fatalf("no entry in\n%s", after)
 	}
-	if again, _, err := m.add(after, known); err != nil || again != after {
-		t.Errorf("a second add changed the file: %v\n%s", err, again)
-	}
-	if back, err := m.cut(after, known); err != nil || back != text {
-		t.Errorf("cut gave %q, %v; want %q", back, err, text)
-	}
-	return after, known
+	return after, entry{Existed: true, Before: []byte(text), After: []byte(after)}
 }
 
+func hooksMark() mark { return Config{}.mark("claude") }
+
+func sameJSON(a, b string) bool { return same(jsontext.Value(a), b) }
+
 func TestHooksKeepEverythingElse(t *testing.T) {
+	t.Parallel()
 	for name, text := range settingsFiles {
 		t.Run(name, func(t *testing.T) {
-			after, added := reversible(t, hooks{}, text)
+			after, e := added(t, hooksMark(), text)
 			for _, event := range []string{"SessionStart", "SubagentStart"} {
 				if n := countOurs(t, after, event); n != 1 {
 					t.Errorf("%d himem hooks for %s in\n%s", n, event, after)
@@ -84,9 +84,8 @@ func TestHooksKeepEverythingElse(t *testing.T) {
 			if err := errorsOf(json.Indent(&wide, []byte(after), "", "      "), json.Compact(&narrow, []byte(after))); err != nil {
 				t.Fatal(err)
 			}
-			for _, again := range []string{wide.String(), narrow.String()} {
-				back, err := hooks{}.cut(again, added)
-				if err != nil || !reflect.DeepEqual(decode(back), decode(text)) {
+			for _, again := range []string{after, wide.String(), narrow.String()} {
+				if back, err := cutHooks(again, e); err != nil || !sameJSON(back, text) {
 					t.Errorf("after a rewrite, cut gave %s, %v", back, err)
 				}
 			}
@@ -122,7 +121,8 @@ func countOurs(t *testing.T, text, event string) (n int) {
 }
 
 func TestHooksMatchTheStyleOfTheFile(t *testing.T) {
-	after, _ := reversible(t, hooks{}, "{\n    \"model\": \"opus\"\n}\n")
+	t.Parallel()
+	after, _ := added(t, hooksMark(), "{\n    \"model\": \"opus\"\n}\n")
 	want := `{
     "model": "opus",
     "hooks": {
@@ -157,6 +157,7 @@ func TestHooksMatchTheStyleOfTheFile(t *testing.T) {
 }
 
 func TestSettingsThatAreLeftAlone(t *testing.T) {
+	t.Parallel()
 	for name, text := range map[string]string{
 		"nothing":        "",
 		"comments":       "{\n  // mine\n  \"a\": 1\n}",
@@ -164,116 +165,72 @@ func TestSettingsThatAreLeftAlone(t *testing.T) {
 		"byte order":     "\ufeff{}",
 		"a list":         "[]",
 		"null":           "null",
+		"two objects":    "{} {}",
 		"hooks list":     `{"hooks": []}`,
 		"event object":   `{"hooks": {"SessionStart": {}}}`,
 		"hooks twice":    `{"hooks": {}, "hooks": {}}`,
+		"another twice":  `{"a": 1, "a": 2}`,
+		"not UTF-8":      "{\"a\": \"\xff\"}",
 	} {
-		after, _, err := hooks{}.add(text, nil)
-		if _, ok := err.(leave); !ok || after != text {
+		if after, err := addHooks(text); !errors.As(err, new(leave)) {
 			t.Errorf("%s: got %q, %v", name, after, err)
 		}
 	}
 }
 
 func TestPersonChangedSettingsAfterInstall(t *testing.T) {
-	after, added := reversible(t, hooks{}, "{\n  \"model\": \"opus\"\n}\n")
-	swap := func(old, new string) string {
-		t.Helper()
-		if !strings.Contains(after, old) {
-			t.Fatalf("%q not in\n%s", old, after)
-		}
-		return strings.Replace(after, old, new, 1)
+	t.Parallel()
+	after, e := added(t, hooksMark(), "{\n  \"model\": \"opus\"\n}\n")
+	const group = `{"hooks":[{"type":"command","command":"mine"}]}`
+	var ours struct{ Hooks map[string][]jsontext.Value }
+	if err := json.Unmarshal([]byte(after), &ours); err != nil {
+		t.Fatal(err)
 	}
-
-	t.Run("another event stays", func(t *testing.T) {
-		text := swap("  }\n}\n", "  ,\"Stop\": [{\"hooks\": []}]}\n}\n")
-		back, err := hooks{}.cut(text, added)
-		want := map[string]any{"model": "opus", "hooks": map[string]any{"Stop": []any{map[string]any{"hooks": []any{}}}}}
-		if err != nil || !reflect.DeepEqual(decode(back), want) {
-			t.Errorf("got %s, %v", back, err)
-		}
-	})
-	t.Run("a hook beside ours stays", func(t *testing.T) {
-		text := swap(`"timeout": 5
-          }`, `"timeout": 5
-          }, {"type": "command", "command": "mine"}`)
-		back, err := hooks{}.cut(text, added)
-		if err != nil || (hooks{}).has(back) || !strings.Contains(back, `"mine"`) || !json.Valid([]byte(back)) {
-			t.Errorf("got %s, %v", back, err)
-		}
-	})
-	for name, text := range map[string]string{
-		"timeout": swap(`"timeout": 5`, `"timeout": 9`),
-		"matcher": swap(`"hooks": [`, `"matcher": "startup", "hooks": [`),
-		"command": swap("session-start ||", "session-start --mine ||"),
+	start, sub := string(ours.Hooks["SessionStart"][0]), string(ours.Hooks["SubagentStart"][0])
+	settings := func(start, sub string) string {
+		return `{"model": "opus", "hooks": {"SessionStart": ` + start + `, "SubagentStart": ` + sub + `}}`
+	}
+	for name, test := range map[string]struct{ text, want string }{
+		"another event":      {`{"hooks": {"SessionStart": [` + start + `], "Stop": [], "SubagentStart": [` + sub + `]}}`, `{"hooks": {"Stop": []}}`},
+		"groups beside ours": {settings("["+group+","+start+"]", "["+sub+", "+group+"]"), settings("["+group+"]", "["+group+"]")},
+		"ours in the middle": {settings("["+group+","+start+","+group+"]", "["+sub+"]"), `{"model": "opus", "hooks": {"SessionStart": [` + group + `,` + group + `]}}`},
+		"a hook in ours":     {settings(strings.Replace(start, `"hooks": [`, `"hooks": ["mine",`, 1), "[]"), "SAME"},
+		"another timeout":    {settings("["+strings.Replace(start, ": 5", ": 9", 1)+"]", "[]"), "SAME"},
+		"a matcher":          {settings("["+strings.Replace(start, `"hooks"`, `"matcher": "startup", "hooks"`, 1)+"]", "[]"), "SAME"},
+		"under other event":  {settings("["+sub+"]", "[]"), "SAME"},
+		"the lists emptied":  {settings("[]", "[]"), "SAME"},
+		"a text":             {settings(`"mine"`, "0"), "SAME"},
+		"an object":          {settings(`{"x": `+start+`}`, "null"), "SAME"},
+		"no hooks":           {`{"hooks": 7}`, "SAME"},
+		"ours twice":         {settings("["+start+","+start+"]", "["+sub+"]"), "SAME"},
 	} {
-		t.Run("edited "+name+" stays", func(t *testing.T) {
-			if again, _, err := (hooks{}).add(text, added); err != byHand || again != text {
-				t.Errorf("add gave %v", err)
-			}
-			back, err := hooks{}.cut(text, added)
-			if err != nil || countOurs(t, back, "SessionStart")+strings.Count(back, "--mine") == 0 || countOurs(t, back, "SubagentStart") != 0 {
-				t.Errorf("got %s, %v", back, err)
-			}
-		})
-	}
-}
-
-func TestAnOlderHookIsFoundAfterARewrite(t *testing.T) {
-	for name, text := range settingsFiles {
-		after, known := reversible(t, hooks{}, text)
-		old := strings.NewReplacer(`"timeout": 5`, `"timeout": 3`, `"timeout":5`, `"timeout":3`).Replace
-		for i, piece := range known[0] {
-			known[0][i] = old(piece)
+		if test.want == "SAME" {
+			test.want = test.text
 		}
-		var again bytes.Buffer
-		if err := json.Indent(&again, []byte(old(after)), "", "      "); err != nil {
-			t.Fatal(err)
-		}
-		if back, err := (hooks{}).cut(again.String(), known); err != nil || !reflect.DeepEqual(decode(back), decode(text)) {
-			t.Errorf("%s: cut gave %s, %v", name, back, err)
-		}
-		if newer, _, err := (hooks{}).add(again.String(), known); err != nil || strings.Contains(newer, `"timeout": 3`) || countOurs(t, newer, "SessionStart") != 1 {
-			t.Errorf("%s: add gave %s, %v", name, newer, err)
+		if back, err := cutHooks(test.text, e); !sameJSON(back, test.want) || (err != nil) != (name == "ours twice") {
+			t.Errorf("%s: got %s, %v", name, back, err)
 		}
 	}
 }
 
-func TestSettingsOfAnotherShapeStay(t *testing.T) {
-	_, known := reversible(t, hooks{}, "{}")
-	ours, _ := json.Marshal([]hookGroup{hookEvents[0].group()})
-	for _, value := range []string{
-		`"mine"`, `{}`, `null`, `0`,
-		`{"hooks":[{"type":"command","command":"mine"}]}`,
-		strings.Replace(string(ours), `{"hooks":[`, `{"hooks":["mine"],"hooks":[`, 1),
-		strings.Replace(string(ours), `"timeout"`, `"command":"mine","timeout"`, 1),
-	} {
-		text := `{"hooks":{"SessionStart":` + value + `}}`
-		if back, err := (hooks{}).cut(text, known); err != nil || back != text {
-			t.Errorf("%s became %s, %v", text, back, err)
-		}
-	}
-}
-
-func FuzzHooksAreReversible(f *testing.F) {
+func FuzzHooks(f *testing.F) {
 	for _, text := range settingsFiles {
 		f.Add(text)
 	}
 	f.Fuzz(func(t *testing.T, text string) {
-		after, added, err := hooks{}.add(text, nil)
-		if err == errNotReversible {
-			t.Fatalf("not reversible: %q", text)
-		}
-		if err != nil || hooks.has(hooks{}, text) {
+		after, err := addHooks(text)
+		if err != nil || hasHooks(text) {
 			return
 		}
-		if back, err := (hooks{}).cut(after, []version{added}); err != nil || back != text {
-			t.Fatalf("%q became %q, %v", text, back, err)
+		back, err := cutHooks(after, entry{Before: []byte(text), After: []byte(after)})
+		if err != nil || !sameJSON(back, text) || !currentHooks(after) {
+			t.Fatalf("%q became %q and then %q, %v", text, after, back, err)
 		}
 	})
 }
 
 func TestBlocksKeepEverythingElse(t *testing.T) {
+	t.Parallel()
 	for name, text := range map[string]string{
 		"nothing":         "",
 		"one line":        "export A=1\n",
@@ -282,60 +239,37 @@ func TestBlocksKeepEverythingElse(t *testing.T) {
 		"crlf, no end":    "a\r\nb",
 		"blank lines":     "\n\na\n\n\n",
 	} {
-		for kind, m := range map[string]block{"zsh": {text: zshLine, sign: zshMark.sign}, "codex": codexMark} {
+		for kind, m := range map[string]mark{"zsh": zshMark, "codex": codexMark} {
 			t.Run(kind+" "+name, func(t *testing.T) {
-				after, added := reversible(t, m, text)
+				after, e := added(t, m, text)
 				if !strings.HasPrefix(after, text) || !strings.HasSuffix(after, newline(text)) {
 					t.Errorf("got %q", after)
 				}
-				back, err := m.cut(after+"mine\n", added)
+				back, err := m.cut(after+"mine\n", e)
 				if err != nil || !strings.HasSuffix(back, "mine\n") || !strings.HasPrefix(back, text) || m.has(back) {
 					t.Errorf("a line added later: got %q, %v", back, err)
-				}
-				if back, err := m.cut(after, nil); err != nil || m.has(back) || !strings.HasPrefix(back, text) {
-					t.Errorf("without a record: got %q, %v", back, err)
 				}
 			})
 		}
 	}
 }
 
-func TestNewVersionReplacesItsOwnBlock(t *testing.T) {
-	old := block{text: "<!-- himem:begin -->\nold text\n<!-- himem:end -->", sign: codexMark.sign}
-	text, added, err := old.add("# Mine", nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	text += "# More\n"
-	known := []version{added}
-	after, added, err := codexMark.add(text, known)
-	if err != nil || strings.Contains(after, "old text") || !strings.HasSuffix(after, "# More\n") {
-		t.Fatalf("got %q, %v", after, err)
-	}
-	if back, _ := codexMark.cut(after, append(known, added)); back != "# Mine\n# More\n" {
-		t.Errorf("got %q", back)
-	}
-
-	edited := strings.Replace(text, "old text", "my text", 1)
-	if after, _, err := codexMark.add(edited, known); err != byHand || after != edited {
-		t.Errorf("an edited block: got %q, %v", after, err)
-	}
-}
-
-func TestAPersonsPrefixKeepsTheLine(t *testing.T) {
-	for _, text := range []string{"", "export A=1\n", "export A=1"} {
-		after, added := reversible(t, zshMark, text)
-		edited := strings.Replace(after, zshLine, "[[ -n $OPENCODE ]] && "+zshLine, 1)
-		if back, err := zshMark.cut(edited, added); err != nil || back != edited {
-			t.Errorf("cut gave %q, %v; want %q", back, err, edited)
+func TestZshWouldReadTheLineWithTheOneAbove(t *testing.T) {
+	t.Parallel()
+	for _, text := range []string{
+		"a &&\n", "a ||", "a && # mine\n\n", "a |\n", "alias a=b \\", "a \\\n", "if true; then\n", "for x in a b\n", "repeat 3\n",
+		"f()\n", "function f\n", "echo 'open\n", "x=$(\n", "cat <<E\n", "{\n", "}\n",
+	} {
+		if after, err := zshMark.add(text); !errors.As(err, new(leave)) {
+			t.Errorf("%q: got %q, %v", text, after, err)
+		}
+		if _, err := zshMark.cut(strings.TrimSuffix(text, "\n")+"\n"+zshLine+"\n", entry{After: []byte(zshLine + "\n")}); !errors.As(err, new(leave)) {
+			t.Errorf("%q: cut gave %v", text, err)
 		}
 	}
-}
-
-func TestDotfileThatWouldSwallowTheLine(t *testing.T) {
-	for _, text := range []string{"alias a=b \\", "if true; then\n", "echo 'open\n"} {
-		if after, _, err := zshMark.add(text, nil); err == nil || after != text {
-			t.Errorf("%q: got %q, %v", text, after, err)
+	for _, text := range []string{"# a &&\n", "a &\n", "f() { a }\n", "cat <<E\nx\nE\n", "a \\\\\n", "x=(\n  a\n)\n", "exit\n", "print 'a\nb'\n"} {
+		if _, err := zshMark.add(text); err != nil {
+			t.Errorf("%q: %v", text, err)
 		}
 	}
 }

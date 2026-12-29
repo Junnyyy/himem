@@ -39,7 +39,7 @@ Everything is under `~/.himem`. The installer creates it with mode 0700. `~/.him
 | `history.json` | The last five clean runs of each command, and its highest peak in 30 days. |
 | `runs.jsonl` | The last 2,000 runs: expected and measured memory, cores, and time. For calibration. |
 | `path.zsh` | The guard that puts `bin/` first in an agent's `PATH`. |
-| `installed.json` | What uninstall must reverse. |
+| `installed.json` | The text of each file that install edited, from before and after the edit. |
 | `bin/` | `himem`, and one symlink to it for each managed tool. |
 
 A file that himem replaces is first written as `<name>.himem-<digits>`. `himem uninstall` deletes only these names, and names anything else that it finds and leaves.
@@ -259,6 +259,18 @@ himem manages only the subcommands that do heavy work, such as `cargo build` and
 Two managed commands in one pipe can block each other when the second must wait. himem sees that neither makes progress and starts the second after about 15 s.
 
 These bypass himem: absolute paths, `xcrun xcodebuild`, `env -i`, `node_modules/.bin/x` by path, `zsh -lc` inside Claude Code for tools in `/etc/paths`, and `/bin/bash` in Codex. Their memory still counts.
+
+### Editing a person's files
+
+Install edits files that belong to a person: the settings of Claude Code, `AGENTS.md`, the zsh files, and a launchd plist. `installed.json` holds the whole text of each from before and after the edit, with mode 0600, because dotfiles can hold secrets.
+
+- **Taking himem out.** If a file still holds the text from after the edit, it gets the earlier text back, byte for byte. A file that himem made is deleted. If the person has changed the file since, only the recorded lines or hook groups go. If they are not there exactly once, or zsh would read them as part of the command above, the file stays as it is. himem names each file that still holds an entry, and says what to delete.
+- **Install, repair and upgrade are one path.** For a file without today's entry, install takes the old entry out, saves the record, and writes the new entry. A file never holds an entry that the record does not know.
+- **There is no rollback.** Undoing an install would mean deleting from files that a person may have saved in the meantime. A failed install stops, and says what is in place. `himem install` continues from there, and `himem uninstall` takes it out. The files of the agents come last, so a session never hears of a himem that does not work.
+- **Without a sound record, himem changes no file of the person's.** A version, a checksum, and the launchd job that every install has show whether it is sound. Uninstall then names the files that hold an entry, stops the job, and removes `~/.himem`.
+- **Some files are left alone:** read-only files, files with several hard links, and settings that are not plain JSON with unique keys. A launchd job with himem's label that himem did not make stops the install.
+
+These rules cover a person or a tool that changes files between two runs, or saves one during a run. They do not cover an attacker who swaps folders during a run.
 
 ## Modules
 

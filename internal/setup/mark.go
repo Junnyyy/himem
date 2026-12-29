@@ -1,120 +1,87 @@
 package setup
 
 import (
-	"errors"
 	"slices"
 	"strings"
 )
 
-// leave is the reason himem will not touch a person's file. It is reported and is not a failure.
-type leave string
+// leave is why himem will not change a person's file, and what the person can do about it. It is
+// said, and is not a failure.
+type leave struct{ why, cure string }
 
-func (l leave) Error() string { return string(l) }
+func (l leave) Error() string { return l.why }
 
-const byHand leave = "someone edited the himem entry in it"
-
-var errNotReversible = errors.New("himem could not work out how to undo its own edit, so it made none")
-
-// mark knows how himem's text goes into one kind of file and how it comes out.
-type mark interface {
-	// add returns the text with today's version in it, and the pieces of that version. It replaces
-	// a known version. Text that needs no edit comes back as it is.
-	add(text string, known []version) (string, version, error)
-	// cut removes every entry that is exactly today's or a known version. Others are for the
-	// person to decide on.
-	cut(text string, known []version) (string, error)
-	// has reports whether any himem entry is left, edited or not.
-	has(text string) bool
-	blank() string // a file with nothing in it
-	empty(text string) bool
+// mark knows himem's entry in one kind of file.
+type mark struct {
+	what    string                                     // the entry, for a person who has to delete it
+	blank   string                                     // the file with nothing in it
+	current func(text string) bool                     // the text holds today's entry
+	has     func(text string) bool                     // it holds any entry. By sight, so no reason to delete.
+	add     func(text string) (string, error)          // puts today's entry into a text without one
+	cut     func(text string, e entry) (string, error) // takes out what e put in, and nothing that only looks like it
 }
 
-// block is a run of whole lines at the end of a text file.
-type block struct {
-	text  string
-	sign  string // in every version of the block, and in nothing else
-	valid func(text string) error
+func (c Config) mark(kind string) mark {
+	switch kind {
+	case "claude":
+		return mark{"the hooks in it that run ~/.himem/bin/himem", "{}\n", currentHooks, hasHooks, addHooks, cutHooks}
+	case "codex":
+		return codexMark
+	case "zsh":
+		return zshMark
+	}
+	return c.plistMark()
 }
 
-func (b block) has(text string) bool   { return strings.Contains(text, b.sign) }
-func (b block) blank() string          { return "" }
-func (b block) empty(text string) bool { return strings.TrimSpace(text) == "" }
+// sessionText is written for an agent that has never heard of himem. It states facts, because
+// Claude Code may treat orders in a hook as an attack. It must not hold a phrase that Codex
+// reads as a denial. See TestTextNeverLooksLikeADenial.
+const sessionText = `Several coding agents share this Mac. A tool called himem starts their heavy commands, such as builds, tests and installs, when there is room for them. Type commands as usual; himem is already in the path.
+- A command may wait before it starts. Lines beginning "himem:" on stderr say why. A pipe or redirect hides them.
+- If a command is silent or slow, run ` + "`himem status`" + `. It lists what is running and what is waiting.
+- Waiting counts toward your tool's timeout, so a long timeout or a background run suits builds and tests.
+- A command stopped while it was queued did nothing, and can be run again.`
 
-func (b block) add(text string, known []version) (string, version, error) {
-	nl := newline(text)
-	ours := strings.ReplaceAll(b.text, "\n", nl)
-	if findLines(text, ours) >= 0 {
-		return text, nil, nil
-	}
-	for _, piece := range slices.Concat(known...) {
-		old := strings.Trim(piece, "\r\n")
-		if at := findLines(text, old); at >= 0 {
-			return text[:at] + ours + text[at+len(old):], version{strings.Replace(piece, old, ours, 1)}, nil
-		}
-	}
-	if b.has(text) {
-		return text, nil, byHand
-	}
-	piece := ours + nl
-	if text != "" && !strings.HasSuffix(text, "\n") {
-		piece = nl + piece
-	}
-	after := text + piece
-	if b.valid != nil {
-		if err := b.valid(after); err != nil {
-			return text, nil, err
-		}
-	}
-	if before, err := b.cut(after, []version{{piece}}); err != nil || before != text {
-		return text, nil, errNotReversible
-	}
-	return after, version{piece}, nil
-}
+const (
+	codexBegin = "<!-- himem:begin -->"
+	codexEnd   = "<!-- himem:end -->"
+	codexText  = codexBegin + "\n" + sessionText + "\n" + codexEnd
+)
 
-func (b block) cut(text string, known []version) (string, error) {
-	today := strings.ReplaceAll(b.text, "\n", newline(text))
-	for _, piece := range append(slices.Concat(known...), today) {
-		ours := strings.Trim(piece, "\r\n")
-		// himem's text begins with a newline when the file did not end with one.
-		lead := piece[:strings.Index(piece, ours)]
-		for at := findLines(text, ours); at >= 0; at = findLines(text, ours) {
-			before := text[:at]
-			_, rest, _ := strings.Cut(text[at+len(ours):], "\n")
-			if rest == "" {
-				before = strings.TrimSuffix(before, lead)
+var (
+	codexMark = block(codexText, codexBegin, "the block in it from "+codexBegin+" to "+codexEnd, func(string) error { return nil })
+	zshMark   = block(zshLine, ".himem/path.zsh", "the line in it that sources ~/.himem/path.zsh", standsAlone)
+)
+
+// block is the mark for whole lines at the end of a text. The sign is in every version of them.
+// fits refuses a place where the lines would be read as part of what is above them.
+func block(lines, sign, what string, fits func(above string) error) mark {
+	return mark{
+		what:    what,
+		current: func(text string) bool { return holdsLines(text, lines) },
+		has:     func(text string) bool { return strings.Contains(text, sign) },
+		add: func(text string) (string, error) {
+			nl := newline(text)
+			if text != "" && !strings.HasSuffix(text, "\n") {
+				text += nl
 			}
-			text = before + rest
-		}
+			return text + strings.ReplaceAll(lines+"\n", "\n", nl), fits(text)
+		},
+		cut: func(text string, e entry) (string, error) {
+			ours := strings.TrimLeft(string(e.After[len(e.Before):]), "\r\n")
+			start, end := findLines(text, ours)
+			if start < 0 {
+				return text, nil
+			}
+			if holdsLines(text[end:], ours) {
+				return text, twice
+			}
+			return text[:start] + text[end:], fits(text[:start])
+		},
 	}
-	return text, nil
 }
 
-// whole is a file that is himem's from the first byte to the last. Only the record can tell it
-// from a copy that a person put there.
-type whole struct{ text string }
-
-const notWritten leave = "someone changed it, or himem did not write it"
-
-func (w whole) has(text string) bool   { return text != "" }
-func (w whole) blank() string          { return "" }
-func (w whole) empty(text string) bool { return text == "" }
-
-func (w whole) add(text string, known []version) (string, version, error) {
-	if text == w.text {
-		return text, nil, nil
-	}
-	if _, err := w.cut(text, known); err != nil && text != "" {
-		return text, nil, err
-	}
-	return w.text, version{w.text}, nil
-}
-
-func (w whole) cut(text string, known []version) (string, error) {
-	if slices.ContainsFunc(known, func(v version) bool { return slices.Equal(v, version{text}) }) {
-		return "", nil
-	}
-	return text, notWritten
-}
+var twice = leave{"it holds the himem entry twice", "Delete one of the two"}
 
 func newline(text string) string {
 	if i := strings.IndexByte(text, '\n'); i > 0 && text[i-1] == '\r' {
@@ -123,22 +90,21 @@ func newline(text string) string {
 	return "\n"
 }
 
-// findLines returns where lines occurs as whole lines, or -1.
-func findLines(text, lines string) int {
-	if lines == "" {
-		return -1
-	}
-	for from := 0; ; {
-		at := strings.Index(text[from:], lines)
-		if at < 0 {
-			return -1
+func holdsLines(text, lines string) bool {
+	start, _ := findLines(text, lines)
+	return start >= 0
+}
+
+// findLines returns the first place where text has these whole lines, or -1. Line ends may
+// differ, because an editor can convert them all.
+func findLines(text, lines string) (start, end int) {
+	have, want := slices.Collect(strings.Lines(text)), slices.Collect(strings.Lines(lines))
+	same := func(a, b string) bool { return strings.TrimRight(a, "\r\n") == strings.TrimRight(b, "\r\n") }
+	for i := 0; i+len(want) <= len(have); i++ {
+		if here := have[i : i+len(want)]; slices.EqualFunc(here, want, same) {
+			return start, start + len(strings.Join(here, ""))
 		}
-		at += from
-		rest := text[at+len(lines):]
-		starts := at == 0 || text[at-1] == '\n'
-		if starts && (rest == "" || strings.HasPrefix(rest, "\n") || strings.HasPrefix(rest, "\r\n")) {
-			return at
-		}
-		from = at + 1
+		start += len(have[i])
 	}
+	return -1, -1
 }

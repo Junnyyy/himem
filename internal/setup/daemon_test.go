@@ -72,6 +72,7 @@ func startDaemon(t *testing.T, m *mac, kind string) *exec.Cmd {
 }
 
 func TestUninstallFreesAWaitingCommand(t *testing.T) {
+	t.Parallel()
 	for _, kind := range []string{"fcntl", "flock"} {
 		t.Run(kind, func(t *testing.T) {
 			m := newMac(t, nil)
@@ -123,5 +124,29 @@ func TestUninstallKeepsTheFilesOfALiveDaemon(t *testing.T) {
 		if _, err := os.Lstat(m.at(name)); err != nil {
 			t.Error(err)
 		}
+	}
+}
+
+func TestUninstallStopsWhenItCannotAskForTheDaemon(t *testing.T) {
+	t.Parallel()
+	for name, harm := range map[string]func(*mac) error{
+		"unreadable": func(m *mac) error { startDaemon(m.t, m, "fcntl"); return os.Chmod(m.at("daemon.lock"), 0) },
+		"a pipe":     func(m *mac) error { return os.Rename(m.at("bell"), m.at("daemon.lock")) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			m := newMac(t, nil)
+			m.install()
+			if err := harm(m); err != nil {
+				t.Fatal(err)
+			}
+			if err := m.Uninstall(); err == nil || !strings.Contains(err.Error(), "daemon.lock") || !strings.Contains(err.Error(), "Run uninstall again") {
+				t.Errorf("uninstall gave %v", err)
+			}
+			for _, name := range []string{"queue", "daemon.lock", "bin/himem"} {
+				if !exists(m.at(name)) {
+					t.Errorf("%s is gone", name)
+				}
+			}
+		})
 	}
 }

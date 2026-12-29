@@ -39,8 +39,19 @@ func (c Config) check() error {
 	return nil
 }
 
-// begin checks the configuration and keeps other installs and uninstalls out until release. A
-// lock on the home folder itself needs no file, and ends with the process.
+// realFolders fails when a folder of himem is something else, such as a link to a folder of the
+// person. Everything below it would then be theirs, the record included.
+func (c Config) realFolders() error {
+	for _, own := range ownFolders {
+		if info, err := os.Lstat(c.at(own.name)); err == nil && !info.IsDir() {
+			return notOurs(c.at(own.name))
+		}
+	}
+	return nil
+}
+
+// begin checks the configuration and the folders, and keeps other installs and uninstalls out until
+// release. A lock on the home folder itself needs no file, and ends with the process.
 func (c Config) begin() (release func(), err error) {
 	if err := c.check(); err != nil {
 		return nil, err
@@ -56,21 +67,21 @@ func (c Config) begin() (release func(), err error) {
 		}
 		return nil, fmt.Errorf("%s cannot be locked: %w", c.Home, err)
 	}
-	return func() {
+	release = func() {
 		// Closing is not enough while a child that has yet to exec holds a copy.
 		_ = unix.Flock(int(home.Fd()), unix.LOCK_UN)
 		home.Close()
-	}, nil
+	}
+	if err := c.realFolders(); err != nil {
+		release()
+		return nil, err
+	}
+	return release, nil
 }
 
 // at names a path inside himem's own folder.
 func (c Config) at(elem ...string) string {
 	return filepath.Join(append([]string{c.Home, ".himem"}, elem...)...)
-}
-
-// installed reports whether an install left something behind, complete or not.
-func (c Config) installed() bool {
-	return exists(c.at("bin", "himem")) || exists(c.at(recordName))
 }
 
 func (c Config) say(format string, args ...any) {

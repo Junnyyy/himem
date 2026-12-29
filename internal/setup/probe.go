@@ -87,10 +87,10 @@ func (c Config) explain(p probe, read []string) (why, cure string) {
 	name := c.short(p.file)
 	at := slices.Index(read, p.file)
 	switch {
-	case at < 0 && c.ZshDir != c.Home:
+	case at < 0 && c.ZshDir != c.Home && p.zdotdir == "":
 		return ". zsh does not read " + name, "Add `export ZDOTDIR=" + quote(c.ZshDir) + "` to ~/.zshenv, then run `himem install`"
 	case at < 0:
-		return ". zsh does not read " + name, "If ~/.zshenv sets ZDOTDIR, export it there, then run `himem install` in a new terminal"
+		return ". zsh does not read " + name, "If ~/.zshenv sets ZDOTDIR, export it there and run `himem install` in a new terminal. If not, look in your zsh files for `unsetopt RCS`, which makes zsh skip the later ones, and remove it"
 	case !slices.Contains(read[at:], c.at("path.zsh")):
 		return ". The himem line is in " + name + ", but zsh does not get to it",
 			"Look above it for a `return`, or for a here-document (<<) that does not end, and move the line in front of that"

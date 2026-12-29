@@ -58,7 +58,7 @@ func (c Config) enterSession(source, envFile string) bool {
 		return false
 	}
 	text, line := string(data), c.envLine()
-	if findLines(text, line) >= 0 {
+	if holdsLines(text, line) {
 		return true
 	}
 	if source == "compact" {
@@ -87,7 +87,7 @@ func (c Config) sessionLacksShims(session string) bool {
 		return false
 	}
 	for _, entry := range entries {
-		if data, err := os.ReadFile(filepath.Join(dir, entry.Name())); err != nil || findLines(string(data), c.envLine()) >= 0 {
+		if data, err := os.ReadFile(filepath.Join(dir, entry.Name())); err != nil || holdsLines(string(data), c.envLine()) {
 			return false
 		}
 	}
