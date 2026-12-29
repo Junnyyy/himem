@@ -1,7 +1,6 @@
 package setup
 
 import (
-	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
@@ -25,25 +24,27 @@ const pathZsh = `# Written by himem. A command that a coding agent runs finds hi
 }
 `
 
-var zshMark = block{text: zshLine, sign: ".himem/path.zsh", valid: zshParses}
-
-func zshParses(text string) error {
-	cmd := exec.Command("/bin/zsh", "-f", "-n", "/dev/stdin")
-	cmd.Stdin = strings.NewReader(text)
-	if cmd.Run() != nil {
-		return leave("zsh cannot parse it with a line added at the end")
+// standsAlone returns a leave when zsh would read the line after this text as part of a command
+// that the text began. zsh -n does not tell, because it accepts an && at the end. So zsh parses the text
+// and one more line as the body of a function, which does not run, and prints how it read them.
+func standsAlone(above string) error {
+	const line = "himem-line"
+	cmd := exec.Command("/bin/zsh", "-f", "-c", `functions[f]=$(</dev/stdin) && print -r -- "$functions[f]"`)
+	cmd.Stdin = strings.NewReader(above + line)
+	out, err := cmd.Output()
+	if err != nil || !strings.HasSuffix("\n"+string(out), "\n\t"+line+"\n") {
+		return leave{"zsh would read the himem line as part of the command above it", "Complete that command"}
 	}
 	return nil
 }
 
 // zshFiles are the files every agent shell reads. A login shell runs path_helper after .zshenv,
 // which moves the system folders back to the front, so .zlogin repeats the line.
-func (c Config) zshFiles() []string {
-	files := []string{filepath.Join(c.ZshDir, ".zshenv"), filepath.Join(c.ZshDir, ".zlogin")}
+func (c Config) zshFiles() []target {
+	files := []target{{filepath.Join(c.ZshDir, ".zshenv"), "zsh"}, {filepath.Join(c.ZshDir, ".zlogin"), "zsh"}}
 	// Often ~/.zshenv is what sets ZDOTDIR. An agent started from the Dock reads that one.
-	main := filepath.Join(c.Home, ".zshenv")
-	if _, err := os.Lstat(main); err == nil && main != files[0] {
-		files = append([]string{main}, files...)
+	if main := filepath.Join(c.Home, ".zshenv"); exists(main) && c.ZshDir != c.Home {
+		files = append([]target{{main, "zsh"}}, files...)
 	}
 	return files
 }

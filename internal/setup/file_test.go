@@ -10,12 +10,14 @@ import (
 )
 
 func TestFilesThatAnEditWouldHarmAreLeft(t *testing.T) {
+	t.Parallel()
 	for want, harm := range map[string]func(path string) error{
 		"several hard links": func(path string) error { return os.Link(path, path+".mine") },
 		"read-only":          func(path string) error { return os.Chmod(path, 0o444) },
 	} {
 		for _, installed := range []bool{false, true} {
 			t.Run(fmt.Sprintf("%s, installed %t", want, installed), func(t *testing.T) {
+				t.Parallel()
 				m := newMac(t, map[string]string{".claude/settings.json": "{}"})
 				path := m.ClaudeDir + "/settings.json"
 				if installed {
@@ -41,6 +43,7 @@ func TestFilesThatAnEditWouldHarmAreLeft(t *testing.T) {
 }
 
 func TestSpecialModeBitsStay(t *testing.T) {
+	t.Parallel()
 	m := newMac(t, map[string]string{".claude/settings.json": "{}"})
 	if err := os.Chmod(m.ClaudeDir+"/settings.json", os.ModeSticky|0o640); err != nil {
 		t.Fatal(err)
@@ -55,6 +58,7 @@ func TestSpecialModeBitsStay(t *testing.T) {
 }
 
 func TestSwapDoesNotFollowALinkThatMoved(t *testing.T) {
+	t.Parallel()
 	m := newMac(t, map[string]string{"old": "{}", "new": "{}"})
 	link := m.Home + "/link"
 	if err := errorsOf(os.Symlink("old", link), os.Symlink("new", m.Home+"/link2")); err != nil {

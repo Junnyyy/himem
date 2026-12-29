@@ -18,6 +18,7 @@ func (m *mac) zsh(flag, script string, env ...string) string {
 }
 
 func TestShimsAreFoundByAgentsOnly(t *testing.T) {
+	t.Parallel()
 	files := map[string]string{
 		".codex/x": "", ".zshrc": "", ".zprofile": "",
 		".zshenv": "setopt sh_word_split glob_subst extended_glob no_unset\nexport A=1",

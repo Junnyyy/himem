@@ -1,72 +1,133 @@
 package setup
 
 import (
-	"fmt"
+	"errors"
+	"os"
 	"path/filepath"
+	"strings"
 )
 
-func (c Config) claudeFile() (path, kind string) {
-	return filepath.Join(c.ClaudeDir, "settings.json"), "claude"
+// target is a file outside ~/.himem that install edits.
+type target struct{ path, kind string }
+
+func (c Config) claudeFile() target {
+	return target{filepath.Join(c.ClaudeDir, "settings.json"), "claude"}
+}
+func (c Config) codexFile() target { return target{filepath.Join(c.CodexDir, "AGENTS.md"), "codex"} }
+
+// agentFiles returns the files of the installed agents, and what it skips. The Codex text comes
+// after the zsh files that make it true.
+func (c Config) agentFiles() (files []target, skipped []string) {
+	if files = c.zshFiles(); len(c.zshAgents()) == 0 {
+		files, skipped = nil, []string{"the zsh files: neither Codex nor OpenCode is installed"}
+	}
+	for _, file := range []target{c.codexFile(), c.claudeFile()} {
+		if dir := filepath.Dir(file.path); isDir(dir) {
+			files = append(files, file)
+		} else {
+			skipped = append(skipped, c.short(file.path)+": there is no such folder")
+		}
+	}
+	return files, skipped
 }
 
-func (c Config) codexFile() (path, kind string) {
-	return filepath.Join(c.CodexDir, "AGENTS.md"), "codex"
+// edit is what install has to do to one file.
+type edit struct {
+	now, without content // as it is, and with an old entry taken out
+	entry        entry   // the new one
 }
 
-func (c Config) plistFile() (path, kind string) {
-	return c.plistPath(), "launchd"
+// plan returns nil for a file that holds today's entry, and a leave for one that the person has to
+// correct first.
+func (c Config) plan(rec *record, file target) (*edit, error) {
+	mark := c.mark(file.kind)
+	now, err := read(file.path)
+	if err != nil || mark.current(now.text) {
+		return nil, err
+	}
+	without := now
+	if old := rec.file(file.path); old != nil {
+		if without, err = c.takeOut(*old, now); err != nil {
+			return nil, err
+		}
+	}
+	if mark.has(without.text) {
+		return nil, leave{"it holds a himem entry that is not the one himem wrote", "Delete " + mark.what}
+	}
+	if now.exists {
+		if err := editable(file.path); err != nil {
+			return nil, err
+		}
+	}
+	before := without.text
+	if !without.exists {
+		before = mark.blank
+	}
+	after, err := mark.add(before)
+	if err != nil {
+		return nil, err
+	}
+	return &edit{now, without, entry{file.path, file.kind, without.exists, []byte(before), []byte(after)}}, nil
 }
 
-// mark returns nil for a kind that this himem does not know.
-func (c Config) mark(kind string) mark {
-	switch kind {
-	case "claude":
-		return hooks{}
-	case "codex":
-		return codexMark
-	case "zsh":
-		return zshMark
-	case "launchd":
-		return whole{c.plist()}
+// takeOut returns what a file holds without the entry e: the text from before the edit if nobody
+// has changed the file since, and otherwise the text of now without the lines or hooks of e.
+func (c Config) takeOut(e entry, now content) (content, error) {
+	if !now.exists {
+		return now, nil
+	}
+	before := string(e.Before)
+	rest := before
+	if now.text != string(e.After) {
+		var err error
+		if rest, err = c.mark(e.Kind).cut(now.text, e); err != nil {
+			return now, err
+		}
+	}
+	if rest == now.text || e.Existed || strings.TrimSpace(rest) != strings.TrimSpace(before) {
+		return content{true, rest}, nil
+	}
+	// himem made the file, and nothing of the person's is in it. A link is the person's.
+	if info, err := os.Lstat(e.Path); err != nil || info.Mode().IsRegular() {
+		return content{}, err
+	}
+	if e.Kind == "launchd" {
+		return now, nil
+	}
+	return content{true, rest}, nil
+}
+
+// clean takes one recorded entry out of its file.
+func (c Config) clean(e entry) error {
+	now, err := read(e.Path)
+	if err != nil {
+		return err
+	}
+	rest, err := c.takeOut(e, now)
+	if err == nil {
+		err = swap(e.Path, now, rest, 0)
+	}
+	if why := (leave{}); errors.As(err, &why) {
+		c.say("Left %s alone: %s.", c.short(e.Path), why)
+		return nil
+	}
+	switch {
+	case err != nil || rest == now:
+		return err
+	case rest.exists:
+		c.say("Removed himem from %s", c.short(e.Path))
+	default:
+		c.say("Deleted %s", c.short(e.Path))
 	}
 	return nil
 }
 
-// edit is a change that install would make to a file outside ~/.himem.
-type edit struct {
-	file     edited // how the record will describe the file
-	from, to content
-}
-
-// plan returns nil when the file is right already, and a leave when it is the person's to correct.
-func (c Config) plan(rec record, path, kind string) (*edit, error) {
-	mark := c.mark(kind)
-	from, err := read(path)
-	if err != nil {
-		return nil, err
+// nameLeft says where an entry still is that himem could not or must not take out.
+func (c Config) nameLeft(file target) (left bool) {
+	mark := c.mark(file.kind)
+	if now, err := read(file.path); err != nil || !mark.has(now.text) {
+		return false
 	}
-	text := from.text
-	if !from.exists {
-		text = mark.blank()
-	}
-	file := edited{Path: path, Kind: kind}
-	if known := rec.file(path); known != nil {
-		file = *known
-	}
-	// A file without an entry is not the one himem made, whatever the record says.
-	file.Created = !from.exists || file.Created && mark.has(from.text)
-	after, added, err := mark.add(text, file.Versions)
-	if err != nil {
-		return nil, fmt.Errorf("%s: %w", path, err)
-	}
-	if after == text {
-		return nil, nil
-	}
-	if from.exists {
-		if err := editable(path); err != nil {
-			return nil, err
-		}
-	}
-	file.learn(added)
-	return &edit{file, from, content{exists: true, text: after}}, nil
+	c.say("himem is still in %s. If you do not want that, delete %s.", c.short(file.path), mark.what)
+	return true
 }

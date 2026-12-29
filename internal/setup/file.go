@@ -17,10 +17,11 @@ type content struct {
 	text   string
 }
 
-// read returns a person's file. A missing file is not an error, but a link to a missing file is.
+// read returns a person's file. A missing file is not an error, but a link to a missing file is,
+// and so is a folder of the path that has become something else: the file may come back.
 func read(path string) (content, error) {
 	info, err := os.Stat(path)
-	if errors.Is(err, fs.ErrNotExist) || errors.Is(err, unix.ENOTDIR) {
+	if errors.Is(err, fs.ErrNotExist) {
 		if _, err := os.Lstat(path); err == nil {
 			return content{}, fmt.Errorf("%s is a link to a missing file", path)
 		}
@@ -110,10 +111,10 @@ func editable(path string) error {
 		return err
 	}
 	if st.Nlink > 1 {
-		return leave("it has several hard links, and an edit would part them")
+		return leave{"it has several hard links, and an edit would part them", "Replace it with a copy or a symbolic link"}
 	}
 	if unix.Access(path, unix.W_OK) != nil {
-		return leave("it is read-only")
+		return leave{"it is read-only", "Run `chmod u+w " + quote(path) + "`"}
 	}
 	return nil
 }

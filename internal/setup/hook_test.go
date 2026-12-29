@@ -30,6 +30,7 @@ func (m *mac) hook(event, input, envFile string) string {
 }
 
 func TestSessionStartPutsShimsOnPath(t *testing.T) {
+	t.Parallel()
 	m := newMac(t, map[string]string{".claude/x": ""})
 	m.install()
 	for _, before := range []string{"", "export B=2\n", "export B=2"} {
@@ -65,6 +66,7 @@ func TestSessionStartPutsShimsOnPath(t *testing.T) {
 }
 
 func TestHookSaysNothingWithoutShims(t *testing.T) {
+	t.Parallel()
 	m := newMac(t, nil)
 	dir := filepath.Join(m.ClaudeDir, "session-env", "s1")
 	env := filepath.Join(dir, "sessionstart-hook-0.sh")
@@ -98,6 +100,7 @@ func TestHookSaysNothingWithoutShims(t *testing.T) {
 }
 
 func TestHookCommandNeverBlocks(t *testing.T) {
+	t.Parallel()
 	m := newMac(t, map[string]string{".claude/x": ""})
 	var settings struct {
 		Hooks map[string][]hookGroup
@@ -137,7 +140,8 @@ func TestHookCommandNeverBlocks(t *testing.T) {
 
 // Codex takes a failed command whose output holds one of these for a blocked one.
 func TestTextNeverLooksLikeADenial(t *testing.T) {
-	if phrase := words.Denial.FindString(codexMark.text); phrase != "" {
+	t.Parallel()
+	if phrase := words.Denial.FindString(codexText); phrase != "" {
 		t.Errorf("the session text holds %q", phrase)
 	}
 	if n := len(strings.Fields(sessionText)); n > 135 {

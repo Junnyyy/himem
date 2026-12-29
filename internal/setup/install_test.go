@@ -2,6 +2,7 @@ package setup
 
 import (
 	"bytes"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -167,6 +168,7 @@ var bothAgents = map[string]string{
 }
 
 func TestInstallOnAnEmptyHome(t *testing.T) {
+	t.Parallel()
 	m := newMac(t, nil)
 	out := m.install()
 	var got []string
@@ -188,7 +190,7 @@ func TestInstallOnAnEmptyHome(t *testing.T) {
 	if !m.loaded {
 		t.Error("launchd does not know the job")
 	}
-	for _, skipped := range []string{"Skipped Claude Code", "Skipped Codex", "Skipped the zsh files"} {
+	for _, skipped := range []string{"Skipped ~/.claude/settings.json", "Skipped ~/.codex/AGENTS.md", "Skipped the zsh files"} {
 		if !strings.Contains(out, skipped) {
 			t.Errorf("%q not in\n%s", skipped, out)
 		}
@@ -202,6 +204,7 @@ func TestInstallOnAnEmptyHome(t *testing.T) {
 }
 
 func TestInstallTwiceChangesNothing(t *testing.T) {
+	t.Parallel()
 	m := newMac(t, bothAgents)
 	first := m.install()
 	if strings.Count(first, "\n") != len(slices.Collect(strings.Lines(first))) || strings.Contains(first, "\n\n") {
@@ -215,6 +218,7 @@ func TestInstallTwiceChangesNothing(t *testing.T) {
 }
 
 func TestUninstallRestoresEveryByte(t *testing.T) {
+	t.Parallel()
 	homes := map[string]map[string]string{
 		"empty":           nil,
 		"both agents":     bothAgents,
@@ -222,12 +226,14 @@ func TestUninstallRestoresEveryByte(t *testing.T) {
 		"empty files":     {".claude/settings.json": "{}", ".codex/AGENTS.md": "", ".zshenv": "", ".zlogin": "\n"},
 		"launchd folder":  {"Library/LaunchAgents/other.plist": "x"},
 		"invalid setting": {".claude/settings.json": "{ // mine\n}", ".codex/AGENTS.md": "a\r\nb"},
+		"open commands":   {".codex/x": "", ".zshenv": "a &&\n", ".zlogin": "cat <<EOF\n"},
 	}
 	for name, text := range settingsFiles {
 		homes["settings, "+name] = map[string]string{".claude/settings.json": text}
 	}
 	for name, files := range homes {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			m := newMac(t, files)
 			before := m.tree()
 			m.install()
@@ -251,17 +257,8 @@ func TestUninstallRestoresEveryByte(t *testing.T) {
 	}
 }
 
-func TestInvalidSettingsAreReported(t *testing.T) {
-	m := newMac(t, map[string]string{".claude/settings.json": "{,}"})
-	if out := m.install(); !strings.Contains(out, "Left ~/.claude/settings.json alone: it is not valid JSON.\n") {
-		t.Errorf("install said\n%s", out)
-	}
-	if got := m.read(".claude/settings.json"); got != "{,}" {
-		t.Errorf("settings are %q", got)
-	}
-}
-
 func TestUninstallStopsWhenLaunchdDoesNotAnswer(t *testing.T) {
+	t.Parallel()
 	m := newMac(t, bothAgents)
 	m.install()
 	before := m.tree()
@@ -276,23 +273,32 @@ func TestUninstallStopsWhenLaunchdDoesNotAnswer(t *testing.T) {
 }
 
 func TestWhatWasThereBeforeInstallStays(t *testing.T) {
-	const plist = "Library/LaunchAgents/dev.himem.plist"
+	t.Parallel()
 	for name, prepare := range map[string]func(*mac) error{
 		"a copy of the plist": func(m *mac) error { return os.WriteFile(m.plistPath(), []byte(m.plist()), 0o600) },
 		"a link to a copy": func(m *mac) error {
 			return errorsOf(os.WriteFile(m.Home+"/job", []byte(m.plist()), 0o600), os.Symlink(m.Home+"/job", m.plistPath()))
 		},
+		"himem's own text": func(m *mac) error {
+			m.write(m.CodexDir+"/AGENTS.md", "An example:\n```md\n"+codexText+"\n```\n", 0o644)
+			m.write(m.Home+"/.zshenv", zshLine+"\n", 0o644)
+			return nil
+		},
+		"text that is not UTF-8": func(m *mac) error {
+			m.write(m.CodexDir+"/AGENTS.md", "caf\xe9\n", 0o644)
+			m.write(m.Home+"/.zshenv", "export A=\xff", 0o644)
+			return nil
+		},
 	} {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			m := newMac(t, map[string]string{"Library/LaunchAgents/x": ""})
 			if err := prepare(m); err != nil {
 				t.Fatal(err)
 			}
 			before := m.tree()
 			m.install()
-			if out := m.uninstall(); !strings.Contains(out, "Left ~/"+plist+" alone: ") {
-				t.Errorf("uninstall said\n%s", out)
-			}
+			m.uninstall()
 			m.same("uninstall", before)
 		})
 	}
@@ -322,6 +328,7 @@ func TestWhatWasThereBeforeInstallStays(t *testing.T) {
 }
 
 func TestUninstallCanBeRepeatedAfterAnUnreadableFile(t *testing.T) {
+	t.Parallel()
 	m := newMac(t, map[string]string{".codex/x": "", "custom/x": ""})
 	m.ZshDir = m.Home + "/custom"
 	before := m.tree()
@@ -342,41 +349,85 @@ func TestUninstallCanBeRepeatedAfterAnUnreadableFile(t *testing.T) {
 }
 
 func TestUninstallIsNotStoppedByAFileHimemNeverTouched(t *testing.T) {
+	t.Parallel()
 	m := newMac(t, nil)
 	m.install()
 	m.write(m.CodexDir+"/AGENTS.md/x", "", 0o644)
-	if out := m.uninstall(); !strings.Contains(out, "Left ~/.codex/AGENTS.md alone: ") || !strings.Contains(out, "himem is removed") {
+	if out := m.uninstall(); !strings.Contains(out, "himem is removed") {
 		t.Errorf("uninstall said\n%s", out)
 	}
 }
 
-func TestALostRecordIsSaid(t *testing.T) {
+func TestWithoutARecordAPersonsFilesStay(t *testing.T) {
+	t.Parallel()
 	for name, lose := range map[string]func(*mac) error{
 		"missing": func(m *mac) error { return os.Remove(m.at(recordName)) },
-		"damaged": func(m *mac) error { return os.WriteFile(m.at(recordName), []byte(`{"Folders": [`), 0o600) },
+		"cut off": func(m *mac) error { return os.Truncate(m.at(recordName), 40) },
+		"empty":   func(m *mac) error { return os.WriteFile(m.at(recordName), []byte("{}"), 0o600) },
+		"changed": func(m *mac) error {
+			text := strings.Replace(m.read(".himem/installed.json"), `"Existed": true`, `"Existed": false`, 1)
+			return os.WriteFile(m.at(recordName), []byte(text), 0o600)
+		},
+		"without a job": func(m *mac) error {
+			return os.WriteFile(m.at(recordName), []byte(record{Version: recordVersion}.encode()), 0o600)
+		},
 	} {
-		t.Run(name, func(t *testing.T) {
-			m := newMac(t, bothAgents)
-			m.install()
-			if err := lose(m); err != nil {
-				t.Fatal(err)
-			}
-			if out := m.uninstall(); !strings.Contains(out, "record of what himem changed is lost") {
-				t.Errorf("uninstall said\n%s", out)
-			}
-			for name, kind := range map[string]string{".claude/settings.json": "claude", ".codex/AGENTS.md": "codex", ".zshenv": "zsh", ".zlogin": "zsh"} {
-				if m.mark(kind).has(m.read(name)) {
-					t.Errorf("%s is %q", name, m.read(name))
+		for _, again := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s, install again %t", name, again), func(t *testing.T) {
+				t.Parallel()
+				m := newMac(t, bothAgents)
+				m.install()
+				if err := lose(m); err != nil {
+					t.Fatal(err)
 				}
-			}
-			if out := m.install(); strings.Contains(out, "lost") {
-				t.Errorf("a new install said\n%s", out)
-			}
-		})
+				if again {
+					if out := m.install(); !strings.Contains(out, "Started a new ~/.himem/installed.json") {
+						t.Errorf("install said\n%s", out)
+					}
+				}
+				want := m.tree()
+				maps.DeleteFunc(want, func(path, _ string) bool { return strings.HasPrefix(path, "/.himem") })
+				out := m.uninstall()
+				m.same("uninstall", want)
+				if m.loaded || !again && !strings.Contains(out, "himem has no record of what it changed") {
+					t.Errorf("job loaded %t, uninstall said\n%s", m.loaded, out)
+				}
+				for _, line := range []string{
+					"~/.zshenv. If you do not want that, delete the line in it that sources ~/.himem/path.zsh.",
+					"~/.zlogin. If you do not want that, delete the line in it",
+					"~/.codex/AGENTS.md. If you do not want that, delete the block in it from <!-- himem:begin --> to <!-- himem:end -->.",
+					"~/.claude/settings.json. If you do not want that, delete the hooks in it that run ~/.himem/bin/himem.",
+					"~/Library/LaunchAgents/dev.himem.plist. If you do not want that, delete that file.",
+				} {
+					if !strings.Contains(out, "himem is still in "+line) {
+						t.Errorf("uninstall did not say %q:\n%s", line, out)
+					}
+				}
+			})
+		}
+	}
+}
+
+func TestANewerRecordStopsEverything(t *testing.T) {
+	t.Parallel()
+	m := newMac(t, bothAgents)
+	m.install()
+	rec, _ := m.loadRecord()
+	rec.Version++
+	m.write(m.at(recordName), rec.encode(), 0o600)
+	m.write(m.Binary, "himem, an older version", 0o755)
+	before := m.tree()
+	for name, run := range map[string]func() error{"install": m.Install, "uninstall": m.Uninstall, "doctor": m.Doctor} {
+		m.out.Reset()
+		if err := run(); err == nil || !strings.Contains(m.out.String()+err.Error(), "a newer himem wrote") {
+			t.Errorf("%s gave %v", name, err)
+		}
+		m.same(name, before)
 	}
 }
 
 func TestLinkedFilesAreEditedThroughTheLink(t *testing.T) {
+	t.Parallel()
 	m := newMac(t, map[string]string{
 		"dotfiles/settings.json": richSettings, "dotfiles/zshenv": "export A=1\n", "dotfiles/agents.md": "# Mine\n",
 		".claude/x": "", ".codex/x": "",
@@ -413,6 +464,7 @@ func TestLinkedFilesAreEditedThroughTheLink(t *testing.T) {
 }
 
 func TestUpgradeKeepsWhatADaemonHolds(t *testing.T) {
+	t.Parallel()
 	m := newMac(t, bothAgents)
 	m.install()
 	inode := func(name string) uint64 {
@@ -447,134 +499,295 @@ func TestUpgradeKeepsWhatADaemonHolds(t *testing.T) {
 	}
 }
 
-// age turns an installation into one that an earlier himem made. If interrupted, today's himem
-// then saved its record of an upgrade and did nothing else.
-func (m *mac) age(interrupted bool) {
+// age turns an installation into one that an earlier himem made, as older changes its texts.
+func (m *mac) age(older func(string) string) {
 	m.t.Helper()
-	old := strings.NewReplacer(`"timeout": 5`, `"timeout": 3`, "Several coding agents", "Many agents",
-		"fi # himem", "fi # by himem", "Interactive", "Standard").Replace
-	rec, _, err := m.loadRecord()
-	if err != nil {
-		m.t.Fatal(err)
+	rec, err := m.loadRecord()
+	if err != nil || rec == nil {
+		m.t.Fatalf("no record, %v", err)
 	}
-	for _, file := range rec.Files {
-		data, err := os.ReadFile(file.Path)
-		if err != nil || old(string(data)) == string(data) {
-			m.t.Fatalf("%s holds no older text, %v", file.Path, err)
+	for i, e := range rec.Files {
+		text := string(e.Before) + older(string(e.After[len(e.Before):]))
+		if e.Kind == "claude" {
+			text = older(string(e.After))
 		}
-		m.write(file.Path, old(string(data)), 0o644)
-		for i, piece := range file.Versions[0] {
-			file.Versions[0][i] = old(piece)
+		if now, _ := read(e.Path); now.text != string(e.After) || text == now.text {
+			m.t.Fatalf("%s holds no older text", e.Path)
+		}
+		rec.Files[i].After = []byte(text)
+		if err := os.WriteFile(e.Path, []byte(text), 0); err != nil {
+			m.t.Fatal(err)
 		}
 	}
 	m.write(m.at(recordName), rec.encode(), 0o600)
-	if !interrupted {
-		return
-	}
-	in := installer{Config: m.Config, rec: rec, saved: content{exists: true, text: rec.encode()}}
-	for _, file := range slices.Clone(rec.Files) {
-		edit, err := in.Config.plan(rec, file.Path, file.Kind)
-		if err != nil || edit == nil {
-			m.t.Fatalf("no upgrade for %s, %v", file.Path, err)
-		}
-		in.rec.set(edit.file)
-	}
-	if err := in.save(); err != nil {
-		m.t.Fatal(err)
-	}
 }
 
-func TestAnOlderHimemIsReplacedAndRemoved(t *testing.T) {
-	for _, interrupted := range []bool{false, true} {
-		t.Run(fmt.Sprintf("interrupted %t", interrupted), func(t *testing.T) {
-			m := newMac(t, bothAgents)
-			before := m.tree()
-			m.install()
-			today := m.tree()
-			m.age(interrupted)
-			m.uninstall()
-			m.same("uninstall", before)
+var older = strings.NewReplacer(`"timeout": 5`, `"timeout": 3`, " hook claude ", " claude-hook ", "Several coding agents", "Many agents",
+	"fi # himem", "fi # by himem", "Interactive", "Standard").Replace
 
-			m.install()
-			m.age(interrupted)
-			out := m.install()
-			for _, name := range []string{".claude/settings.json", ".codex/AGENTS.md", ".zshenv", "Library/LaunchAgents/dev.himem.plist"} {
-				if m.tree()["/"+name] != today["/"+name] {
-					t.Errorf("%s is %q after\n%s", name, m.read(name), out)
+func TestAnOlderHimemIsReplacedAndRemoved(t *testing.T) {
+	t.Parallel()
+	for name, edit := range map[string]func(string) string{
+		"as it was": func(text string) string { return text },
+		"changed around it": func(text string) string {
+			if strings.HasPrefix(text, "{") {
+				return strings.Replace(text, "{", "{\"mine\": 1,", 1)
+			}
+			return "export MINE=1\n" + text
+		},
+		"with other line ends": func(text string) string { return strings.ReplaceAll(text, "\n", "\r\n") },
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			files := []string{".claude/settings.json", ".codex/AGENTS.md", ".zshenv"}
+			var after, want [2]map[string]string
+			for i, upgrade := range []bool{false, true} {
+				m := newMac(t, bothAgents)
+				m.write(m.Home+"/.zshenv", ". ~/.cargo/env\n", 0o644)
+				original := map[string]string{}
+				for _, name := range files {
+					original[name] = edit(m.read(name))
+				}
+				m.install()
+				m.age(older)
+				for _, name := range files {
+					m.write(filepath.Join(m.Home, name), edit(m.read(name)), 0o644)
+				}
+				if upgrade {
+					if out := m.install(); strings.Count(out, "Updated himem in ") != 5 {
+						t.Errorf("install said\n%s", out)
+					}
+					if failures, _ := m.doctor(); len(failures) > 0 {
+						t.Errorf("doctor said %q", failures)
+					}
+					for _, name := range files {
+						if text := m.read(name); older(text) == text || strings.Contains(text, "claude-hook") || strings.Contains(text, "Many agents") {
+							t.Errorf("%s is %q", name, text)
+						}
+					}
+				}
+				if out := m.uninstall(); strings.Contains(out, "still in") {
+					t.Errorf("uninstall said\n%s", out)
+				}
+				after[i], want[i] = map[string]string{}, original
+				for _, name := range files {
+					after[i][name] = m.read(name)
+				}
+				if exists(m.plistPath()) || exists(m.Home+"/.zlogin") {
+					t.Error("a file that himem made is left")
 				}
 			}
-			m.uninstall()
-			m.same("upgrade and uninstall", before)
+			for i := range after {
+				for name, text := range after[i] {
+					if text != want[i][name] {
+						t.Errorf("run %d: %s is %q, want %q", i, name, text, want[i][name])
+					}
+				}
+			}
 		})
 	}
 }
 
-func TestAFailedStepUndoesTheRun(t *testing.T) {
+// Every line that himem says marks a finished change, so the writer can stop a run at each of
+// them, as a crash would.
+type stopAt struct {
+	n    int
+	line string
+}
+
+func (s *stopAt) Write(b []byte) (int, error) {
+	if s.n--; s.n == 0 {
+		s.line = strings.TrimSpace(string(b))
+		panic(s)
+	}
+	return len(b), nil
+}
+
+func (m *mac) stopped(n int, run func() error) (stop *stopAt) {
+	stop = &stopAt{n: n}
+	m.Out = stop
+	defer func() {
+		m.Out = &m.out
+		if v := recover(); v != nil && v != stop {
+			panic(v)
+		}
+	}()
+	if err := run(); err != nil {
+		m.t.Error(err)
+	}
+	return stop
+}
+
+func TestARunThatStopsCanBeContinuedOrRemoved(t *testing.T) {
+	t.Parallel()
+	for _, kind := range []string{"install", "upgrade", "uninstall"} {
+		for _, again := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s, install again %t", kind, again), func(t *testing.T) {
+				t.Parallel()
+				for n := 1; ; n++ {
+					m := newMac(t, bothAgents)
+					before := m.tree()
+					run := m.Config.Install
+					if kind != "install" {
+						m.install()
+					}
+					if kind == "upgrade" {
+						m.age(older)
+						m.write(m.Binary, "himem, second version", 0o755)
+					}
+					stop := m.stopped(n, func() error {
+						if kind == "uninstall" {
+							return m.Uninstall()
+						}
+						run = m.Install
+						return run()
+					})
+					if stop.n > 0 {
+						if n < 6 {
+							t.Errorf("only %d places to stop", n-1)
+						}
+						return
+					}
+					if again {
+						m.install()
+						if failures, _ := m.doctor(); len(failures) > 0 {
+							t.Errorf("stopped after %q, installed again, and doctor said %q", stop.line, failures)
+						}
+					}
+					if out := m.uninstall(); strings.Contains(out, "still in") {
+						t.Errorf("uninstall said\n%s", out)
+					}
+					m.same("stopped after "+stop.line, before)
+				}
+			})
+		}
+	}
+}
+
+// The moments between the three writes of an upgrade say nothing, so each is made by hand.
+func TestAStopInsideOneEdit(t *testing.T) {
+	t.Parallel()
+	for _, moment := range []string{"the old entry is out", "the record is new"} {
+		for _, again := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s, install again %t", moment, again), func(t *testing.T) {
+				t.Parallel()
+				m := newMac(t, bothAgents)
+				before := m.tree()
+				m.install()
+				m.age(older)
+				rec, err := m.loadRecord()
+				if err != nil {
+					t.Fatal(err)
+				}
+				in := installer{Config: m.Config, rec: rec}
+				for _, e := range slices.Clone(rec.Files) {
+					change, err := m.plan(rec, target{e.Path, e.Kind})
+					if err != nil || change == nil {
+						t.Fatalf("no upgrade for %s, %v", e.Path, err)
+					}
+					if err := swap(e.Path, change.now, change.without, 0); err != nil {
+						t.Fatal(err)
+					}
+					if moment == "the record is new" {
+						rec.set(change.entry, nil)
+						if err := in.save(); err != nil {
+							t.Fatal(err)
+						}
+					}
+				}
+				if again {
+					m.install()
+				}
+				m.uninstall()
+				m.same("uninstall", before)
+			})
+		}
+	}
+}
+
+func TestAFailedStepSaysWhatIsInPlace(t *testing.T) {
+	t.Parallel()
 	folder := func(name string) func(*mac) {
 		return func(m *mac) { m.write(filepath.Join(m.Home, name, "x"), "", 0o644) }
 	}
-	for name, breakIt := range map[string]func(*mac){
-		"bell is a file":        func(m *mac) { m.write(m.at("bell"), "", 0o644) },
-		"no binary":             func(m *mac) { m.Binary += "-missing" },
-		"a shim is a real file": func(m *mac) { m.write(m.at("bin", "xcodebuild"), "", 0o755) },
-		"LaunchAgents":          func(m *mac) { m.write(m.Home+"/Library/LaunchAgents", "", 0o644) },
-		"bootstrap":             func(m *mac) { m.refuse = "bootstrap" },
-		"AGENTS.md":             folder(".codex/AGENTS.md"),
-		".zshenv":               folder(".zshenv"),
-		".zlogin, the last":     folder(".zlogin"),
+	for name, test := range map[string]struct {
+		harm func(*mac)
+		cure func(*mac) error
+		done string
+	}{
+		"bell is a file": {func(m *mac) { m.write(m.at("bell"), "", 0o644) }, func(m *mac) error { return os.Remove(m.at("bell")) }, "nothing."},
+		"no binary":      {func(m *mac) { m.Binary += "x" }, func(m *mac) error { m.Binary = strings.TrimSuffix(m.Binary, "x"); return nil }, "nothing."},
+		"a file for a shim": {func(m *mac) { m.write(m.at("bin", "xcodebuild"), "", 0o755) },
+			func(m *mac) error { return os.Remove(m.at("bin", "xcodebuild")) }, "~/.himem."},
+		"LaunchAgents is a file": {func(m *mac) { m.write(m.Home+"/Library/LaunchAgents", "", 0o644) },
+			func(m *mac) error { return os.Remove(m.Home + "/Library/LaunchAgents") }, "~/.himem, the shims."},
+		"bootstrap": {func(m *mac) { m.refuse = "bootstrap" }, func(m *mac) error { m.refuse = ""; return nil }, "~/.himem, the shims."},
+		".zlogin":   {folder(".zlogin"), func(m *mac) error { return os.RemoveAll(m.Home + "/.zlogin") }, "the launchd job, ~/.zshenv."},
+		"AGENTS.md": {folder(".codex/AGENTS.md"), func(m *mac) error { return os.RemoveAll(m.CodexDir + "/AGENTS.md") }, "~/.zshenv, ~/.zlogin."},
+		"settings.json": {folder(".claude/settings.json"), func(m *mac) error { return os.RemoveAll(m.ClaudeDir + "/settings.json") },
+			"~/.zlogin, ~/.codex/AGENTS.md."},
 	} {
-		t.Run("first install, "+name, func(t *testing.T) {
-			m := newMac(t, map[string]string{".claude/x": "", ".codex/x": ""})
-			breakIt(m)
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			m := newMac(t, map[string]string{".claude/x": "", ".codex/x": "", "Library/x": ""})
+			clean := m.tree()
+			test.harm(m)
 			before := m.tree()
-			err := m.Install()
-			if err == nil || !strings.HasSuffix(err.Error(), "Every change this run made was undone") {
-				t.Fatalf("install gave %v\n%s", err, &m.out)
+			for range 2 {
+				err := m.Install()
+				if err == nil || !strings.Contains(err.Error(), "Done before that: ") || !strings.Contains(err.Error(), test.done+" `himem install` continues") {
+					t.Fatalf("install gave %v", err)
+				}
 			}
-			m.same("failed install", before)
-			if m.loaded {
-				t.Error("launchd still knows the job")
+			if name != "bell is a file" && name != "a file for a shim" { // both keep ~/.himem there
+				m.uninstall()
+				m.same("failed install and uninstall", before)
+				if m.loaded {
+					t.Error("launchd still knows the job")
+				}
+				_ = m.Install()
 			}
+			if err := test.cure(m); err != nil {
+				t.Fatal(err)
+			}
+			m.install()
+			if failures, _ := m.doctor(); len(failures) > 0 {
+				t.Errorf("doctor said %q", failures)
+			}
+			m.uninstall()
+			m.same("continued install and uninstall", clean)
 		})
 	}
+}
 
-	t.Run("damaged installation", func(t *testing.T) {
-		m := newMac(t, nil)
-		m.install()
-		if err := os.Remove(m.at("bell")); err != nil {
-			t.Fatal(err)
-		}
-		m.write(m.at("bell"), "", 0o600)
-		before := m.tree()
-		if err := m.Install(); err == nil || !strings.HasSuffix(err.Error(), "Every change this run made was undone") {
-			t.Errorf("install gave %v", err)
-		}
-		m.same("failed repair", before)
-	})
-
-	t.Run("upgrade", func(t *testing.T) {
-		m := newMac(t, map[string]string{".claude/x": "", ".codex/x": ""})
-		m.install()
-		if err := os.Remove(m.Home + "/.zlogin"); err != nil {
-			t.Fatal(err)
-		}
-		folder(".zlogin")(m)
-		old := strings.Replace(m.plist(), "Interactive", "Standard", 1)
-		m.write(m.plistPath(), old, 0o644)
-		rec, _, _ := m.loadRecord()
-		rec.file(m.plistPath()).Versions = []version{{old}}
-		m.write(m.at("installed.json"), rec.encode(), 0o600)
-		m.write(m.Binary, "himem, second version", 0o755)
-		m.write(m.at("path.zsh"), "# old\n", 0o600)
-		before := m.tree()
-		if err := m.Install(); err == nil {
-			t.Fatal("install worked")
-		}
-		m.same("failed upgrade", before)
-		if !m.loaded {
-			t.Error("the job was not put back")
-		}
-	})
+func TestAForeignJobStopsInstall(t *testing.T) {
+	t.Parallel()
+	const plist = "/Library/LaunchAgents/dev.himem.plist"
+	for name, harm := range map[string]func(*mac){
+		"file":          func(m *mac) { m.write(m.plistPath(), "<plist>mine</plist>", 0o644) },
+		"file, loaded":  func(m *mac) { m.write(m.plistPath(), "<plist>mine</plist>", 0o644); m.loaded = true },
+		"only launchd":  func(m *mac) { m.loaded = true },
+		"after himem's": func(m *mac) { m.install(); m.write(m.plistPath(), "<plist>mine</plist>", 0o644) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			m := newMac(t, map[string]string{"Library/LaunchAgents/x": "", ".codex/AGENTS.md": "# Mine\n"})
+			harm(m)
+			loaded, before := m.loaded, m.tree()[plist]
+			err := m.Install()
+			if err == nil || !strings.Contains(err.Error(), "launchctl bootout gui/") || !strings.Contains(err.Error(), "~"+plist+" away") {
+				t.Errorf("install gave %v", err)
+			}
+			m.uninstall()
+			if m.loaded != loaded || m.tree()[plist] != before || m.read(".codex/AGENTS.md") != "# Mine\n" {
+				t.Errorf("loaded %t, plist %q", m.loaded, m.tree()[plist])
+			}
+			// What the message says to do.
+			_ = os.Remove(m.plistPath())
+			m.loaded = false
+			m.install()
+		})
+	}
 }
 
 // onSay runs f once, when himem has said a line that holds text.
@@ -591,36 +804,28 @@ func (o *onSay) Write(b []byte) (int, error) {
 	return len(b), nil
 }
 
-func TestAFailedStepKeepsWhatAPersonSavedMeanwhile(t *testing.T) {
+func TestAFileThatIsSavedDuringARunStays(t *testing.T) {
+	t.Parallel()
 	const theirs = `{"model": "opus"}`
-	for name, files := range map[string]map[string]string{
-		"new file": {".claude/x": ""}, "old file": {".claude/settings.json": "{}"},
-	} {
-		t.Run(name, func(t *testing.T) {
-			m := newMac(t, files)
-			m.write(m.CodexDir+"/AGENTS.md/x", "", 0o644) // the step after the settings fails
-			settings := m.ClaudeDir + "/settings.json"
-			m.write(m.Home+"/theirs", theirs, 0o600)
-			m.Out = &onSay{"~/.claude/settings.json", func() { _ = os.Rename(m.Home+"/theirs", settings) }}
-			before := m.tree()
-			delete(before, "/theirs")
-			before["/.claude/settings.json"] = "-rw------- " + theirs
-
-			err := m.Install()
-			if err == nil || !strings.Contains(err.Error(), settings+" changed while himem was working") || strings.Contains(err.Error(), "Every change") {
-				t.Errorf("install gave %v", err)
-			}
-			if !m.installed() {
-				t.Error("the record is gone")
-			}
-			m.Out = &m.out
-			m.uninstall()
-			m.same("failed install and uninstall", before)
-		})
+	m := newMac(t, map[string]string{".claude/settings.json": "{}"})
+	settings := m.ClaudeDir + "/settings.json"
+	change, err := m.plan(nil, m.claudeFile())
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.write(settings, theirs, 0o644)
+	in := installer{Config: m.Config, rec: &record{Version: recordVersion}}
+	m.write(m.at("x"), "", 0o600)
+	if err := in.apply(change); err == nil || !strings.Contains(err.Error(), settings+" changed while himem was working") {
+		t.Errorf("apply gave %v", err)
+	}
+	if got := m.read(".claude/settings.json"); got != theirs {
+		t.Errorf("settings are %q", got)
 	}
 }
 
 func TestOneRunAtATime(t *testing.T) {
+	t.Parallel()
 	m := newMac(t, bothAgents)
 	before := m.tree()
 	other := m.Config
@@ -637,41 +842,137 @@ func TestOneRunAtATime(t *testing.T) {
 }
 
 func TestEditedEntriesStay(t *testing.T) {
+	t.Parallel()
 	m := newMac(t, bothAgents)
 	m.install()
-	edit := func(name, old, new string) {
+	for name, edit := range map[string][2]string{
+		".zshenv":                              {"if [[ -r ~/.himem", "# if [[ -r ~/.himem"},
+		".zlogin":                              {"if [[ -r ~/.himem", "[[ -n $OPENCODE ]] && if [[ -r ~/.himem"},
+		".codex/AGENTS.md":                     {"Several coding agents", "My agents"},
+		".claude/settings.json":                {`"timeout": 5`, `"timeout": 60`},
+		"Library/LaunchAgents/dev.himem.plist": {"<integer>1<", "<integer>9<"},
+	} {
 		text := m.read(name)
-		if !strings.Contains(text, old) {
-			t.Fatalf("%q not in %s", old, name)
+		if !strings.Contains(text, edit[0]) {
+			t.Fatalf("%q not in %s", edit[0], name)
 		}
-		m.write(filepath.Join(m.Home, name), strings.Replace(text, old, new, 1), 0o644)
+		m.write(filepath.Join(m.Home, name), strings.Replace(text, edit[0], edit[1], 1), 0o644)
 	}
-	edit(".zshenv", "if [[ -r ~/.himem", "# if [[ -r ~/.himem")
-	edit(".codex/AGENTS.md", "Several coding agents", "Many agents")
-	edit(".claude/settings.json", `"timeout": 5`, `"timeout": 60`)
-	edit("Library/LaunchAgents/dev.himem.plist", "<integer>1<", "<integer>9<")
 	tree := m.tree()
-	m.install()
+	if out := m.install(); strings.Count(out, " alone: it holds a himem entry that is not the one himem wrote. Delete ") != 5 {
+		t.Errorf("install said\n%s", out)
+	}
 	m.same("install over edits", tree)
 
 	out := m.uninstall()
-	for name, text := range map[string]string{
-		".zshenv": "# if [[ -r ~/.himem", ".codex/AGENTS.md": "Many agents",
-		".claude/settings.json": `"timeout": 60`, "Library/LaunchAgents/dev.himem.plist": "<integer>9<",
-	} {
-		if !strings.Contains(m.read(name), text) {
-			t.Errorf("%s lost %q", name, text)
-		}
-		if !strings.Contains(out, "~/"+name) {
-			t.Errorf("uninstall did not mention %s:\n%s", name, out)
+	if strings.Count(out, "himem is still in ") != 5 || m.loaded {
+		t.Errorf("job loaded %t, uninstall said\n%s", m.loaded, out)
+	}
+	// The hook that nobody edited goes.
+	if text := m.read(".claude/settings.json"); !strings.Contains(text, `"timeout": 60`) || strings.Contains(text, "subagent-start") {
+		t.Errorf("settings are %s", text)
+	}
+	for _, name := range []string{".zshenv", ".zlogin", ".codex/AGENTS.md", "Library/LaunchAgents/dev.himem.plist"} {
+		if got := m.tree()["/"+name]; got != tree["/"+name] {
+			t.Errorf("%s is %q", name, got)
 		}
 	}
-	if strings.Contains(m.read(".claude/settings.json"), "subagent-start") {
-		t.Error("the entry that was not edited is still there")
+}
+
+func TestAPersonsChangesBetweenRunsStay(t *testing.T) {
+	t.Parallel()
+	const settings, agents, env = ".claude/settings.json", ".codex/AGENTS.md", ".zshenv"
+	for name, test := range map[string]struct{ file, before, edit, want string }{
+		"text below":            {agents, "a", "NOW\nb", "a\n\nb"},
+		"text above":            {agents, "a\n", "b\nNOW", "b\na\n"},
+		"line ends":             {agents, "a\nb\n", "CRLF", "a\r\nb\r\n"},
+		"himem's text quoted":   {agents, "a\n", "NOW```\n" + codexText + "\n```\n", "SAME"},
+		"replaced by its own":   {agents, "a", "new\n", "new\n"},
+		"zsh replaced":          {env, "export A=1", "export B=2\n", "export B=2\n"},
+		"zsh emptied":           {env, "export A=1", "", ""},
+		"zsh continued":         {env, "", "[[ -n $OPENCODE ]] &&\n" + zshLine + "\nexport A=1\n", "SAME"},
+		"zsh in an if":          {env, "", "if true; then\n" + zshLine + "\nfi\n", "SAME"},
+		"zsh after a function":  {env, "", "f() {\n  a &&\n    b\n}\n" + zshLine + "\n", "f() {\n  a &&\n    b\n}\n"},
+		"settings replaced":     {settings, "", `{"hooks":{"SessionStart":[],"SubagentStart":[]}}`, `{"hooks":{"SessionStart":[],"SubagentStart":[]}}`},
+		"settings broken":       {settings, "{}", "NOW,", "SAME"},
+		"settings in one line":  {settings, `{"a": 1, "hooks": {"SessionStart": []}}`, "COMPACT", `{"a":1,"hooks":{"SessionStart":[]}}`},
+		"settings, only ours":   {settings, "", "COMPACT", ""},
+		"settings with escapes": {settings, `{}`, "ESCAPED", "{}"},
+	} {
+		for _, again := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s, install again %t", name, again), func(t *testing.T) {
+				t.Parallel()
+				m := newMac(t, map[string]string{".claude/x": "", ".codex/x": ""})
+				path := filepath.Join(m.Home, test.file)
+				if test.before != "" {
+					m.write(path, test.before, 0o644)
+				}
+				m.install()
+				text := strings.ReplaceAll(test.edit, "NOW", m.read(test.file))
+				switch test.edit {
+				case "CRLF":
+					text = strings.ReplaceAll(m.read(test.file), "\n", "\r\n")
+				case "COMPACT":
+					var b bytes.Buffer
+					if err := json.Compact(&b, []byte(m.read(test.file))); err != nil {
+						t.Fatal(err)
+					}
+					text = b.String()
+				case "ESCAPED":
+					text = strings.ReplaceAll(m.read(test.file), " hook claude ", `\u0020hook\u0020claude `)
+				}
+				m.write(path, text, 0o644)
+				if again {
+					m.install()
+				}
+				out := m.uninstall()
+				want := test.want
+				if want == "SAME" {
+					want = text
+					if !strings.Contains(out, "himem is still in ~/"+test.file) {
+						t.Errorf("uninstall said\n%s", out)
+					}
+				}
+				if name == "settings, only ours" {
+					if exists(path) {
+						t.Errorf("%s is %q", path, m.read(test.file))
+					}
+				} else if got := m.read(test.file); got != want {
+					t.Errorf("got %q, want %q", got, want)
+				}
+			})
+		}
+	}
+}
+
+func TestAFileThatBecameALinkIsNotUnlinked(t *testing.T) {
+	t.Parallel()
+	m := newMac(t, map[string]string{".claude/x": "", ".codex/x": "", "dotfiles/x": ""})
+	m.install()
+	files := []string{".claude/settings.json", ".codex/AGENTS.md", ".zshenv", "Library/LaunchAgents/dev.himem.plist"}
+	for _, name := range files {
+		path, moved := filepath.Join(m.Home, name), filepath.Join(m.Home, "dotfiles", filepath.Base(name))
+		if err := errorsOf(os.Rename(path, moved), os.Symlink(moved, path)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	plist := m.plist()
+	out := m.uninstall()
+	for i, want := range []string{"{}\n", "", "", plist} {
+		if got := m.read(files[i]); got != want {
+			t.Errorf("%s is %q", files[i], got)
+		}
+		if info, err := os.Lstat(filepath.Join(m.Home, files[i])); err != nil || info.Mode().Type() != fs.ModeSymlink {
+			t.Errorf("%s is no link any more, %v", files[i], err)
+		}
+	}
+	if !strings.Contains(out, "himem is still in ~/Library/LaunchAgents/dev.himem.plist") {
+		t.Errorf("uninstall said\n%s", out)
 	}
 }
 
 func TestUninstallKeepsAStrangersFile(t *testing.T) {
+	t.Parallel()
 	m := newMac(t, nil)
 	m.install()
 	names := []string{
@@ -680,10 +981,11 @@ func TestUninstallKeepsAStrangersFile(t *testing.T) {
 	for _, name := range names {
 		m.write(m.at(name), "keep", 0o755)
 	}
-	if err := os.Symlink("../bin/mine", m.at("bin/tool")); err != nil {
+	if err := errorsOf(os.Symlink("../bin/mine", m.at("bin/tool")), os.Symlink("himem", m.at("bin/other"))); err != nil {
 		t.Fatal(err)
 	}
-	want := "Left ~/.himem: it holds bin/himem.old, bin/mine, bin/tool, " + strings.Join(names[2:], ", ") + ", which himem did not make."
+	m.install()
+	want := "Left ~/.himem: it holds bin/himem.old, bin/mine, bin/other, bin/tool, " + strings.Join(names[2:], ", ") + ", which himem did not make."
 	if out := m.uninstall(); !strings.Contains(out, want) {
 		t.Errorf("uninstall said\n%s", out)
 	}
@@ -698,6 +1000,7 @@ func TestUninstallKeepsAStrangersFile(t *testing.T) {
 }
 
 func TestLinkedFoldersAreNotFollowed(t *testing.T) {
+	t.Parallel()
 	for link, files := range map[string]map[string]string{
 		".himem":     {"mine/run/notes": "mine", "mine/queue": "mine", "mine/bin/himem": "mine"},
 		".himem/bin": {"mine/himem": "mine", ".himem/run/811": "mine"},
@@ -725,6 +1028,7 @@ func TestLinkedFoldersAreNotFollowed(t *testing.T) {
 }
 
 func TestAnotherHomesRecordIsNotRead(t *testing.T) {
+	t.Parallel()
 	other, m := newMac(t, map[string]string{".claude/x": ""}), newMac(t, nil)
 	other.install()
 	before := other.tree()
@@ -741,6 +1045,7 @@ func TestAnotherHomesRecordIsNotRead(t *testing.T) {
 }
 
 func TestSeparateZshFolder(t *testing.T) {
+	t.Parallel()
 	m := newMac(t, map[string]string{".codex/x": "", ".zshenv": "export ZDOTDIR=~/.config/zsh\n", ".config/zsh/.zshrc": ""})
 	m.ZshDir = filepath.Join(m.Home, ".config/zsh")
 	before := m.tree()

@@ -2,6 +2,7 @@ package setup
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -21,6 +22,7 @@ func (m *mac) doctor() (failures []string, err error) {
 }
 
 func TestDoctorIsContentAfterInstall(t *testing.T) {
+	t.Parallel()
 	for name, files := range map[string]map[string]string{"empty": nil, "both agents": bothAgents} {
 		m := newMac(t, files)
 		m.install()
@@ -55,7 +57,18 @@ func (m *mac) follow(failure string, hand func(*mac)) {
 	}
 }
 
+// shell runs the command that begins like this in what doctor said.
+func (m *mac) shell(command string) {
+	m.t.Helper()
+	_, line, ok := strings.Cut(m.out.String(), "`"+command)
+	line, _, _ = strings.Cut(line, "`")
+	if out, err := exec.Command("/bin/sh", "-c", command+line).CombinedOutput(); !ok || err != nil {
+		m.t.Fatalf("%s: %v %s", command+line, err, out)
+	}
+}
+
 func TestDoctorNamesTheProblemAndTheCure(t *testing.T) {
+	t.Parallel()
 	edit := func(name string, f func(string) string) func(*mac) {
 		return func(m *mac) { m.write(filepath.Join(m.Home, name), f(m.read(name)), 0o644) }
 	}
@@ -127,20 +140,31 @@ func TestDoctorNamesTheProblemAndTheCure(t *testing.T) {
 		"no job":        {harm: func(m *mac) { m.loaded = false }, want: []string{"launchd does not know dev.himem", "System Settings"}},
 		"no answer from launchd": {harm: func(m *mac) { m.refuse = "print" }, want: []string{"launchd did not say"},
 			hand: func(m *mac) { m.refuse = "" }},
-		"plist": {harm: after("Library/LaunchAgents/dev.himem.plist", " "), want: []string{"dev.himem.plist", "changed"}},
+		"plist": {harm: after("Library/LaunchAgents/dev.himem.plist", " "), want: []string{"dev.himem.plist", "Delete that file"},
+			hand: func(m *mac) { _ = os.Remove(m.plistPath()) }},
 		"settings broken": {harm: after(".claude/settings.json", ","), want: []string{"settings.json", "not valid JSON"},
 			hand: set(".claude/settings.json", richSettings)},
-		"settings empty": {harm: set(".claude/settings.json", ""), want: []string{"settings.json", "empty", "{}"},
+		"settings empty": {harm: set(".claude/settings.json", ""), want: []string{"settings.json", "empty", "Put {} in it"},
 			hand: set(".claude/settings.json", "{}")},
-		"hook edited": {harm: swap(".claude/settings.json", `"timeout": 5`, `"timeout": 9`), want: []string{"settings.json", "edited", "Delete that entry"},
+		"hook edited": {harm: swap(".claude/settings.json", `"timeout": 5`, `"timeout": 9`), want: []string{"settings.json", "not the one himem wrote", "Delete the hooks in it"},
 			hand: set(".claude/settings.json", richSettings)},
 		"hooks off": {harm: swap(".claude/settings.json", "{", `{"disableAllHooks": true,`), want: []string{"turns all hooks off", "disableAllHooks"},
 			hand: swap(".claude/settings.json", `"disableAllHooks": true,`, "")},
+		"settings read-only": {harm: func(m *mac) { m.write(m.ClaudeDir+"/settings.json", "{}", 0o444) }, want: []string{"it is read-only", "Run `chmod u+w '"},
+			hand: func(m *mac) { m.shell("chmod u+w ") }},
+		"settings with a hard link": {harm: func(m *mac) {
+			set(".claude/settings.json", "{}")(m)
+			_ = os.Link(m.ClaudeDir+"/settings.json", m.Home+"/mine")
+		}, want: []string{"several hard links", "Replace it"}, hand: func(m *mac) { _ = os.Remove(m.Home + "/mine") }},
+		"a hook under the other event": {harm: edit(".claude/settings.json", func(text string) string { return strings.ReplaceAll(text, "session-start", "subagent-start") }),
+			want: []string{"settings.json", "not the one himem wrote"}, hand: set(".claude/settings.json", richSettings)},
+		"zshenv ends in &&": {harm: set(".zshenv", "true &&\n"), want: []string{"~/.zshenv", "part of the command above it", "Complete that command"},
+			hand: set(".zshenv", "true && true\n")},
 		"codex text": {harm: set(".codex/AGENTS.md", "# Mine\n"), want: []string{"~/.codex/AGENTS.md lacks", "`himem install`"}},
 		"codex override": {harm: set(".codex/AGENTS.override.md", "# Mine\n"), want: []string{"AGENTS.override.md in place of", "Copy"},
-			hand: after(".codex/AGENTS.override.md", codexMark.text+"\n")},
-		"part of an override": {harm: set(".codex/AGENTS.override.md", codexMark.sign+"\nmine\n"), want: []string{"lacks the whole himem block"},
-			hand: set(".codex/AGENTS.override.md", codexMark.text+"\nmine\n")},
+			hand: after(".codex/AGENTS.override.md", codexText+"\n")},
+		"part of an override": {harm: set(".codex/AGENTS.override.md", codexBegin+"\nmine\n"), want: []string{"lacks the whole himem block"},
+			hand: set(".codex/AGENTS.override.md", codexText+"\nmine\n")},
 		"zlogin hides": {harm: after(".zlogin", early), want: []string{"(zsh -lc)", "xcodebuild (/usr/bin/xcodebuild)", "last one in ~/.zlogin"}, hand: lineLast(".zlogin")},
 		"zshenv hides": {harm: after(".zshenv", early), want: []string{"(zsh -c)", "xcodebuild (/usr/bin/xcodebuild)", "last one in ~/.zshenv"}, hand: lineLast(".zshenv")},
 		"return":       {harm: before(".zshenv", "[[ -o interactive ]] || return\n"), want: []string{"a Codex command (zsh -c)", "is in ~/.zshenv, but zsh does not get to it"}, hand: lineFirst},
@@ -193,6 +217,7 @@ func TestDoctorNamesTheProblemAndTheCure(t *testing.T) {
 }
 
 func TestInstallSaysThatZshDoesNotReachTheLine(t *testing.T) {
+	t.Parallel()
 	m := newMac(t, map[string]string{".codex/x": "", ".zshenv": "[[ -o interactive ]] || return\n"})
 	if out := m.install(); !strings.Contains(out, "Not working yet: a Codex command (zsh -c)") {
 		t.Errorf("install said\n%s", out)

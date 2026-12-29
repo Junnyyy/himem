@@ -1,11 +1,13 @@
 package setup
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 )
 
@@ -16,7 +18,7 @@ const (
 
 type checkup struct {
 	Config
-	rec    record
+	rec    *record
 	failed int
 	broken bool // a fault in ~/.himem, which would make every shell miss the shims
 }
@@ -30,21 +32,12 @@ func (c Config) Doctor() error {
 	if d.files() {
 		tools := d.shims()
 		d.job()
-		d.claude(tools)
-		d.codex()
-		d.zsh(tools)
+		d.agents(tools)
 	}
-	return d.result()
-}
-
-func (d *checkup) result() error {
-	switch d.failed {
-	case 0:
-		return nil
-	case 1:
-		return fmt.Errorf("1 check failed")
+	if d.failed > 0 {
+		return fmt.Errorf("failed checks: %d", d.failed)
 	}
-	return fmt.Errorf("%d checks failed", d.failed)
+	return nil
 }
 
 func (d *checkup) fail(what, action string) {
@@ -63,20 +56,16 @@ func (d *checkup) report(ok bool, good, bad, action string) {
 // files reports whether there is an installation to check further.
 func (d *checkup) files() bool {
 	before := d.failed
-	for _, own := range layout {
+	for _, own := range slices.Concat(folders, files) {
 		path := d.at(own.name)
 		name := d.short(path)
 		info, err := os.Lstat(path)
 		switch {
 		case errors.Is(err, fs.ErrPermission):
 			return false // the folder above has the wrong mode, which is reported
-		case err != nil && own.name == recordName:
-			continue
 		case err != nil && (own.name == "." || own.name == "bin/himem"):
 			d.fail("himem is not installed", reinstall)
 			return false
-		case err != nil && own.name == "path.zsh":
-			d.fail(name+" is missing", reinstall)
 		case err != nil:
 			d.fail(name+" is missing", "Run `himem uninstall`, then `himem install`")
 		case info.Mode().Type() != own.mode.Type():
@@ -93,11 +82,11 @@ func (d *checkup) files() bool {
 	if path, err := read(d.at("path.zsh")); err == nil && path.exists && path.text != pathZsh {
 		d.fail(d.short(d.at("path.zsh"))+" has changed", reinstall)
 	}
-	if rec, saved, err := d.loadRecord(); err == nil {
-		d.rec = rec
-		if d.lostRecord(saved) {
-			d.fail(d.short(d.at(recordName))+" is missing or damaged, so himem no longer knows every change it made", reinstall+" to start a new one")
-		}
+	var err error
+	if d.rec, err = d.loadRecord(); err != nil {
+		d.fail(err.Error(), "Correct that, then run `himem doctor`")
+	} else if d.rec == nil {
+		d.fail(d.short(d.at(recordName))+" is missing or damaged, so uninstall cannot take out what himem put in your files until now", reinstall+" to start a new one")
 	}
 	if d.broken = d.failed > before; d.broken {
 		d.say("skip  what a shell finds, until these files are right")
@@ -109,29 +98,31 @@ func (d *checkup) files() bool {
 
 // shims returns the tools that should resolve to a shim.
 func (d *checkup) shims() []string {
-	var tools, missing []string
-	wanted := d.managed()
-	for _, tool := range wanted {
+	var good, missing, stale []string
+	for _, tool := range d.Tools {
 		path := d.at("bin", tool)
+		_, wanted := d.find(tool)
 		switch {
-		case isShim(path):
-			tools = append(tools, tool)
-		case exists(path):
+		case wanted && isShim(path):
+			good = append(good, tool)
+		case wanted && exists(path):
 			d.fail(d.short(path)+" is not what himem made", "Move it away, then run `himem install`")
-		default:
+		case wanted:
 			missing = append(missing, tool)
+		case isShim(path):
+			stale = append(stale, tool)
 		}
 	}
-	d.report(len(missing) == 0, fmt.Sprintf("%d tools have a shim", len(tools)),
+	d.report(len(missing) == 0, fmt.Sprintf("%d tools have a shim", len(good)),
 		"no shim for "+strings.Join(missing, ", "), reinstall)
-	if stale, err := d.staleShims(wanted); err == nil && len(stale) > 0 {
+	if len(stale) > 0 {
 		d.fail("a shim is left for a tool that is not on PATH: "+strings.Join(stale, ", "), reinstall)
 	}
-	return tools
+	return good
 }
 
 func (d *checkup) job() {
-	d.entry(d.plistFile())
+	d.entry(target{d.plistPath(), "launchd"})
 	on, err := d.loaded()
 	if err != nil {
 		d.fail(err.Error(), "Log in to this Mac's desktop and run `himem doctor` in a terminal there")
@@ -142,74 +133,55 @@ func (d *checkup) job() {
 }
 
 // entry asks what install would do to the file.
-func (d *checkup) entry(path, kind string) (ok bool) {
-	name, why := d.short(path), leave("")
-	edit, err := d.plan(d.rec, path, kind)
+func (d *checkup) entry(file target) (ok bool) {
+	name, why := d.short(file.path), leave{}
+	change, err := d.plan(d.rec, file)
 	switch {
-	case errors.Is(err, byHand):
-		d.fail(fmt.Sprintf("himem has no working entry in %s: %s", name, byHand), "Delete that entry, then run `himem install`")
-	case errors.Is(err, notWritten):
-		d.fail(fmt.Sprintf("himem cannot use %s: %s", name, notWritten), "Move it away, then run `himem install`")
 	case errors.As(err, &why):
-		d.fail(fmt.Sprintf("himem has no entry in %s: %s", name, why), "Correct the file, then run `himem install`")
+		d.fail("himem does not work in "+name+": "+why.why, why.cure+", then run `himem install`")
 	case err != nil:
 		d.fail(err.Error(), "Correct that, then run `himem install`")
 	default:
-		d.report(edit == nil, name+" has himem's entry", name+" lacks himem's entry, or has an old one", reinstall)
-		return edit == nil
+		d.report(change == nil, name+" has himem's entry", name+" lacks himem's entry, or has an old one", reinstall)
 	}
-	return false
+	return change == nil && err == nil
 }
 
-func (d *checkup) claude(tools []string) {
-	if !isDir(d.ClaudeDir) {
-		return
-	}
-	d.entry(d.claudeFile())
-	path, _ := d.claudeFile()
-	if now, err := read(path); err == nil {
-		if settings, ok := decode(now.text).(map[string]any); ok && settings["disableAllHooks"] == true {
-			d.fail(d.short(path)+" turns all hooks off, himem's included", "Remove disableAllHooks from it")
+func (d *checkup) agents(tools []string) {
+	files, _ := d.agentFiles()
+	broken := map[string]bool{}
+	for _, file := range files {
+		broken[file.path] = !d.entry(file)
+		now, err := read(file.path)
+		var settings struct{ DisableAllHooks bool }
+		if err == nil && file.kind == "claude" && json.Unmarshal([]byte(now.text), &settings) == nil && settings.DisableAllHooks {
+			d.fail(d.short(file.path)+" turns all hooks off, himem's included", "Remove disableAllHooks from it")
+		}
+		if file.kind == "codex" {
+			d.override()
 		}
 	}
-	d.probe(probe{who: "a Claude Code command", env: "CLAUDECODE=1", zdotdir: d.ZshDir, flag: "-c", prelude: d.envLine() + "\n"}, tools)
-}
-
-func (d *checkup) codex() {
-	if !isDir(d.CodexDir) {
-		return
+	probes := d.zshProbes()
+	if isDir(d.ClaudeDir) {
+		probes = append(probes, probe{who: "a Claude Code command", env: "CLAUDECODE=1", zdotdir: d.ZshDir, flag: "-c", prelude: d.envLine() + "\n"})
 	}
-	d.entry(d.codexFile())
-	other := filepath.Join(d.CodexDir, "AGENTS.override.md")
-	now, err := read(other)
-	if err != nil || strings.TrimSpace(now.text) == "" {
-		return
-	}
-	if after, _, err := codexMark.add(now.text, nil); err != nil || after != now.text {
-		d.fail("Codex reads "+d.short(other)+" in place of AGENTS.md, and it lacks the whole himem block",
-			"Copy the block from "+d.short(d.CodexDir)+"/AGENTS.md into it, in place of any part of one")
-	}
-}
-
-func (d *checkup) zsh(tools []string) {
-	if len(d.zshAgents()) == 0 {
-		return
-	}
-	lacking := map[string]bool{}
-	for _, path := range d.zshFiles() {
-		lacking[path] = !d.entry(path, "zsh")
-	}
-	for _, p := range d.zshProbes() {
-		if !lacking[p.file] {
-			d.probe(p, tools)
+	for _, p := range probes {
+		if !d.broken && !broken[p.file] {
+			problem, cure := d.ask(p, tools)
+			d.report(problem == "", p.who+" finds the shims", problem, cure)
 		}
 	}
 }
 
-func (d *checkup) probe(p probe, tools []string) {
-	if d.broken {
-		return
+// override checks the file that Codex reads in place of AGENTS.md if there is any text in it.
+func (d *checkup) override() {
+	path := filepath.Join(d.CodexDir, "AGENTS.override.md")
+	now, err := read(path)
+	what := "Codex reads " + d.short(path) + " in place of AGENTS.md, and "
+	switch {
+	case err != nil:
+	case strings.TrimSpace(now.text) != "" && !codexMark.current(now.text):
+		d.fail(what+"it lacks the whole himem block",
+			"Copy the block from "+d.short(d.codexFile().path)+" into it, in place of any part of one")
 	}
-	problem, cure := d.ask(p, tools)
-	d.report(problem == "", p.who+" finds the shims", problem, cure)
 }

@@ -42,9 +42,9 @@ func (c Config) check() error {
 // realFolders fails when a folder of himem is something else, such as a link to a folder of the
 // person. Everything below it would then be theirs, the record included.
 func (c Config) realFolders() error {
-	for _, dir := range []string{".", "bin", "run"} {
-		if info, err := os.Lstat(c.at(dir)); err == nil && !info.IsDir() {
-			return notOurs(c.at(dir))
+	for _, own := range folders {
+		if info, err := os.Lstat(c.at(own.name)); err == nil && !info.IsDir() {
+			return notOurs(c.at(own.name))
 		}
 	}
 	return nil
@@ -82,11 +82,6 @@ func (c Config) begin() (release func(), err error) {
 // at names a path inside himem's own folder.
 func (c Config) at(elem ...string) string {
 	return filepath.Join(append([]string{c.Home, ".himem"}, elem...)...)
-}
-
-// installed reports whether an install left something behind, complete or not.
-func (c Config) installed() bool {
-	return exists(c.at("bin", "himem")) || exists(c.at(recordName))
 }
 
 func (c Config) say(format string, args ...any) {

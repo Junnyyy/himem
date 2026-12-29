@@ -1,14 +1,12 @@
 package setup
 
 import (
-	"errors"
 	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
 	"regexp"
 	"slices"
-	"strings"
 )
 
 const (
@@ -21,11 +19,12 @@ type own struct {
 	mode fs.FileMode
 }
 
-// layout is what install makes in ~/.himem, in order, folders first. Shims go in bin, and the daemon adds more.
-var layout = []own{
-	{".", folder}, {"run", folder}, {"bin", folder}, {"queue", 0o600}, {"daemon.lock", 0o600}, {"bell", pipe},
-	{"bin/himem", 0o755}, {"path.zsh", 0o600}, {recordName, 0o600},
-}
+// What install makes in ~/.himem, in order, besides the shims. later is what comes when himem runs.
+var (
+	folders = []own{{".", folder}, {"run", folder}, {"bin", folder}}
+	files   = []own{{"queue", 0o600}, {"daemon.lock", 0o600}, {"bell", pipe}, {"bin/himem", 0o755}, {"path.zsh", 0o600}}
+	later   = []own{{recordName, 0o600}, {"state.json", 0o600}, {"history.json", 0o600}, {"runs.jsonl", 0o600}}
+)
 
 var (
 	temporary = regexp.MustCompile(`\.himem-[0-9]+$`) // a file on its way to its name
@@ -35,18 +34,14 @@ var (
 // made reports whether himem or its daemon puts an entry with this name and type in ~/.himem.
 func (c Config) made(name string, kind fs.FileMode) bool {
 	if kind == fs.ModeSymlink {
-		return filepath.Dir(name) == "bin" && isShim(c.at(name))
+		dir, tool := filepath.Split(name)
+		return dir == "bin/" && slices.Contains(c.Tools, tool) && isShim(c.at(name))
 	}
-	final := name
 	if kind != fs.ModeDir {
-		final = temporary.ReplaceAllString(name, "")
+		name = temporary.ReplaceAllString(name, "")
 	}
-	for _, own := range append(layout, own{"state.json", 0}, own{"history.json", 0}, own{"runs.jsonl", 0}) {
-		if final == own.name {
-			return kind == own.mode.Type()
-		}
-	}
-	return kind == fs.ModeNamedPipe && reply.MatchString(final)
+	return kind == fs.ModeNamedPipe && reply.MatchString(name) ||
+		slices.ContainsFunc(slices.Concat(folders, files, later), func(own own) bool { return own.name == name && own.mode.Type() == kind })
 }
 
 func isShim(path string) bool {
@@ -60,43 +55,8 @@ func (c Config) managed() []string {
 	return slices.DeleteFunc(slices.Clone(c.Tools), func(tool string) bool { _, ok := c.find(tool); return !ok })
 }
 
-func (c Config) staleShims(wanted []string) (stale []string, err error) {
-	entries, err := os.ReadDir(c.at("bin"))
-	for _, entry := range entries {
-		if isShim(c.at("bin", entry.Name())) && !slices.Contains(wanted, entry.Name()) {
-			stale = append(stale, entry.Name())
-		}
-	}
-	return stale, err
-}
-
 func notOurs(path string) error {
 	return fmt.Errorf("%s is not what himem made. Move it away and run this again", path)
-}
-
-// removeOwn deletes what himem made in ~/.himem and names what it leaves. The record goes last,
-// so an interrupted run can be repeated.
-func (c Config) removeOwn() error {
-	root := c.at()
-	if !exists(root) {
-		return nil
-	}
-	left, err := c.sweep(".")
-	if err != nil {
-		return err
-	}
-	if err := removeIfThere(c.at(recordName)); err != nil {
-		return err
-	}
-	if len(left) > 0 {
-		c.say("Left %s: it holds %s, which himem did not make.", c.short(root), strings.Join(left, ", "))
-		return nil
-	}
-	if err := os.Remove(root); err != nil {
-		return err
-	}
-	c.say("Deleted %s", c.short(root))
-	return nil
 }
 
 // sweep empties a folder of what himem made, apart from the record, and returns the rest. It
@@ -129,11 +89,4 @@ func (c Config) sweep(dir string) (left []string, err error) {
 		}
 	}
 	return left, nil
-}
-
-func removeIfThere(path string) error {
-	if err := os.Remove(path); !errors.Is(err, fs.ErrNotExist) {
-		return err
-	}
-	return nil
 }
