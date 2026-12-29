@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/Junnyyy/himem/internal/words"
 )
 
 func (m *mac) hook(event, input, envFile string) string {
@@ -135,14 +137,8 @@ func TestHookCommandNeverBlocks(t *testing.T) {
 
 // Codex takes a failed command whose output holds one of these for a blocked one.
 func TestTextNeverLooksLikeADenial(t *testing.T) {
-	text := strings.ToLower(codexMark.text)
-	for _, phrase := range []string{
-		"sandbox", "permission denied", "operation not permitted", "read-only file system",
-		"failed to write file", "seccomp", "landlock",
-	} {
-		if strings.Contains(text, phrase) {
-			t.Errorf("the session text holds %q", phrase)
-		}
+	if phrase := words.Denial.FindString(codexMark.text); phrase != "" {
+		t.Errorf("the session text holds %q", phrase)
 	}
 	if n := len(strings.Fields(sessionText)); n > 135 {
 		t.Errorf("the session text has %d words, and every session pays for them", n)
