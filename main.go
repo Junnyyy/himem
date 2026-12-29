@@ -8,15 +8,30 @@ import (
 	"os/exec"
 	"os/signal"
 	"path/filepath"
+	"slices"
 	"syscall"
 	"time"
 
 	"github.com/Junnyyy/himem/internal/caller"
 	"github.com/Junnyyy/himem/internal/daemon"
 	"github.com/Junnyyy/himem/internal/setup"
+	"github.com/Junnyyy/himem/internal/top"
 )
 
 var label = "dev.himem"
+
+const help = `himem queues the heavy commands of coding agents, and starts each one when this Mac has memory for it.
+Commands such as "cargo test" go through it by themselves. There is nothing to call first.
+
+  himem status         what runs, what waits and why, and what ended lately
+  himem status --json  the same as JSON
+  himem top            the same as a live screen
+  himem doctor         checks the installation and says how to repair it
+  himem install        sets himem up for Claude Code, Codex, and OpenCode
+  himem uninstall      puts every file back
+
+  HIMEM=off cargo test  runs one command without the queue
+`
 
 func main() {
 	if err := run(); err != nil {
@@ -36,7 +51,7 @@ func run() error {
 	}
 	args := os.Args[1:]
 	if len(args) == 0 || args[0] == "--help" || args[0] == "help" {
-		fmt.Println("himem schedules heavy agent commands when the Mac has room.\nUsage: himem install | uninstall | doctor | daemon")
+		fmt.Print(help)
 		return nil
 	}
 	home, _ := os.UserHomeDir()
@@ -63,7 +78,8 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	if len(args) != 1 {
+	asJSON := slices.Equal(args, []string{"status", "--json"})
+	if len(args) != 1 && !asJSON {
 		return fmt.Errorf("expected one command. Run himem help")
 	}
 	switch args[0] {
@@ -75,7 +91,10 @@ func run() error {
 		return c.Uninstall()
 	case "doctor":
 		return c.Doctor()
-	// status and top read root + "/state.json".
+	case "status":
+		return top.Status(os.Stdout, root, asJSON)
+	case "top":
+		return top.Run(root)
 	default:
 		return fmt.Errorf("unknown command %q. Run himem help", args[0])
 	}
