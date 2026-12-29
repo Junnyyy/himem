@@ -144,7 +144,9 @@ func queue(b *strings.Builder, s state.State, waiting []state.Job, now time.Time
 	b.WriteString(fold("", "A waiting command starts by itself. Keep it running and do not start a second copy."))
 }
 
-func memory(r sched.Reason) bool { return r == sched.NeedsMemory || r == sched.NeedsApps || r == sched.NeedsMac }
+func memory(r sched.Reason) bool {
+	return r == sched.NeedsMemory || r == sched.NeedsApps || r == sched.NeedsMac
+}
 
 func start(j state.Job, updated, now time.Time) string {
 	if j.Decision.Wait == 0 {
