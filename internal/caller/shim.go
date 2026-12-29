@@ -70,7 +70,7 @@ func Shim(exe, name, root, label string, notices Notices) int {
 	path := os.Getenv("PATH")
 	tool := cmp.Or(realTool(exe, name, path), realTool(exe, name, installPath(root, path)))
 	if tool == "" {
-		writeLine(notices.Missing)
+		writeLine(2, notices.Missing, 0)
 		return 127
 	}
 	absent := missingInterpreter(tool)
@@ -78,7 +78,7 @@ func Shim(exe, name, root, label string, notices Notices) int {
 		if wait(root, label, notices) {
 			argv := scheduled(tool)
 			unix.Exec(argv[0], argv, os.Environ())
-			printLine(notices.Unscheduled)
+			printLine(notices.Unscheduled, 0)
 		}
 	}
 	err := unix.Exec(tool, os.Args, os.Environ())
@@ -89,7 +89,7 @@ func Shim(exe, name, root, label string, notices Notices) int {
 	if absent != "" {
 		why = absent + ": bad interpreter: " + why
 	}
-	writeLine(notices.Failed + " " + words.Name(tool+": "+why))
+	writeLine(2, notices.Failed+" "+words.Name(tool+": "+why), 0)
 	return 126
 }
 
@@ -147,7 +147,7 @@ func wait(root, label string, n Notices) bool {
 	done := make(chan struct{})
 	go func() {
 		if sig, ok := <-stop; ok {
-			printLine(n.Stopped)
+			printLine(n.Stopped, 0)
 			os.Exit(128 + int(sig.(unix.Signal)))
 		}
 		close(done)
@@ -162,15 +162,19 @@ func wait(root, label string, n Notices) bool {
 	if admit(root, label, func(line string) {
 		queued = true
 		starting = strings.HasPrefix(line, "himem: starting ")
-		printLine(line)
+		if starting {
+			printLine(line, patience)
+		} else {
+			printLine(line, 0)
+		}
 	}) {
 		// The replacement daemon may have lost the state file, too.
 		if queued && !starting {
-			printLine(n.Starting)
+			printLine(n.Starting, patience)
 		}
 		return true
 	}
-	printLine(n.Unscheduled)
+	printLine(n.Unscheduled, patience)
 	return false
 }
 
@@ -183,23 +187,33 @@ func merged(out, err int) bool {
 	return (kind == unix.S_IFIFO || kind == unix.S_IFSOCK) && a.Dev == b.Dev && a.Ino == b.Ino
 }
 
+// patience is how long a command waits for a full stderr before the line that says it starts. An
+// agent has read that without this line the command did nothing.
+const patience = time.Second
+
 // printLine is for a line beside the output of the tool, which it must not mix with.
-func printLine(line string) {
+func printLine(line string, patience time.Duration) {
 	if !merged(1, 2) {
-		writeLine(line)
+		writeLine(2, line, patience)
 	}
 }
 
-func writeLine(line string) {
+// writeLine drops the line if the file has no room for it in time.
+func writeLine(file int, line string, patience time.Duration) {
 	// Changing O_NONBLOCK here would also change the shell's open file.
 	// Bound even a write that races another writer for the last space.
-	fd := []unix.PollFd{{Fd: 2, Events: unix.POLLOUT}}
-	if n, _ := unix.Poll(fd, 0); n != 1 || fd[0].Revents&unix.POLLOUT == 0 {
+	fd := []unix.PollFd{{Fd: int32(file), Events: unix.POLLOUT}}
+	end := time.Now().Add(patience)
+	n, err := unix.Poll(fd, int(patience.Milliseconds()))
+	for err == unix.EINTR {
+		n, err = unix.Poll(fd, max(0, int(time.Until(end).Milliseconds())))
+	}
+	if n != 1 || fd[0].Revents&unix.POLLOUT == 0 {
 		return
 	}
 	done := make(chan struct{})
 	go func() {
-		unix.Write(2, []byte(line+"\n"))
+		unix.Write(file, []byte(line+"\n"))
 		close(done)
 	}()
 	select {

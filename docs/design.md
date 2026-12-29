@@ -43,7 +43,7 @@ Everything is under `~/.himem`. The installer creates it with mode 0700. `~/.him
 | `installed.json` | The text of each file that install edited, from before and after the edit. |
 | `bin/` | `himem`, and one symlink to it for each managed tool. |
 
-himem forgets a command that did not run for 30 days, and keeps the 2,000 latest. A longer history would take the daemon over 20 MB.
+himem forgets a command that did not run for 30 days, and keeps about the 2,000 latest. It sorts them out when it starts, and when there are 2,500. A longer history would take the daemon over 20 MB.
 
 A file that himem replaces is first written as `<name>.himem-<digits>`. `himem uninstall` deletes only these names, and names anything else that it finds and leaves.
 
@@ -83,9 +83,9 @@ Five traps that need a standing test:
 
 - A job is identified by pid and process start time, so a reused pid never matches.
 - A job waits only while its process holds the lock on `queue`. The lock ends at exec and at the end of the process. The kernel event tells which. A job that did the exec without a `run` is running unscheduled. The daemon then counts its memory and processor use and reserves nothing for it.
-- The daemon publishes a start before it sends `run`, so a crash in between does not lose the reservation.
+- The daemon publishes a start before it sends `run`, so a crash in between does not lose the reservation. If the disk is full, commands still start, and a crash then loses it.
 - A command whose ancestor is an admitted job runs at once. A job never waits for itself.
-- A job lasts while any of its processes still makes progress, even after the command itself exits. A script that leaves a build running in the background keeps its reservation. If what it leaves behind does no work for 4 s, as with a compiler server, the job ends at once. himem misses a program that was started less than 2 s before the command ended, unless it is a managed one.
+- A job lasts while any of its processes still makes progress, even after the command itself exits. A script that leaves a build running in the background keeps its reservation. If what it leaves behind does no work for about 4 s, as with a compiler server, the job ends. Once it has done some work, it gets 15 s without any. himem misses a program that was started less than 2 s before the command ended, unless it is a managed one.
 - A restarted daemon reloads `state.json` and keeps the jobs that still match, and the turns of each session. Waiting callers ring again and keep their arrival time and start tag. A job whose own process has ended is not restored, and what it left behind counts only through free memory.
 
 ## Admission
@@ -134,7 +134,7 @@ An unknown command never passes. himem does not limit passing by the time that t
 
 ### What a running job holds
 
-A **claim** is memory that a job has yet to use: `max(0, estimate - footprint)`. Builds measured here had reached 7 to 31 % of their peak after 2 s, so free memory alone admits too much.
+A **claim** is memory that a job has yet to use: `max(0, estimate - footprint)`. After 2 s, three of five full builds measured here had reached 7 to 31 % of their peak, so free memory alone admits too much.
 
 **An estimate that proves too low goes up.** When a job passes its estimate, the new estimate is the larger of its 30-day peak and 1.2 x its highest footprint. This repeats. A job that outgrows its estimate is the one that needs a claim most.
 
@@ -193,7 +193,7 @@ On a 16 GB Mac with apps open, a command that himem has never seen usually runs 
 
 ### Priority
 
-Agent commands run through `taskpolicy -c utility`. macOS puts the person's apps ahead of utility work, however many threads that work has. In a short test with every core busy, a foreground probe's 99th percentile wake-up delay fell from 5.05 ms to 0.50 ms, and the background work lost 4.3 % of its throughput. The person's own heavy work can slow an agent command by over 90 %. `himem status` reports that as slow, not stuck.
+Agent commands run through `taskpolicy -c utility`. macOS puts the person's apps ahead of utility work, however many threads that work has. In a short test with 18 busy threads on 18 cores, a foreground probe's 99th percentile wake-up delay fell from 5.05 ms to 0.50 ms, and the background work lost 4.3 % of its throughput. The person's own heavy work can slow an agent command by over 90 %. `himem status` reports that as slow, not stuck.
 
 The clamp reaches only what the command starts. Docker's virtual machine and a build service that was already running keep their own priority. Agent work also shares the clock speed of the cores with the person's apps.
 
@@ -235,7 +235,7 @@ Rules for every message:
 - A position can get worse, because sessions take turns. The text says `for now`, and an expected start is an estimate.
 - himem gives a time only when each running job it depends on has a history. Otherwise it says that the time is not known. It never names a cause that `Decide` did not find.
 - No message holds a phrase that Codex reads as a sandbox denial. A test checks this.
-- After any queue message, a line with the word "starting" always comes before the command runs.
+- After any queue message, a line with the word "starting" comes before the command runs. If stderr is full, the command waits up to 1 s for a reader to take that line, and then runs without it.
 - himem shows the tool and the plain words before the first flag, and nothing after. Other agents can read this text, and flags can hold secrets.
 - A closed or full stderr never stops a command. The shim ignores `SIGPIPE` while it waits and restores it before exec. Agents often add `2>&1 | head -n 20`.
 - himem never exits by itself while a command waits, and never invents an exit code. A shim stopped by signal *n* exits with 128 + *n*. `SIGALRM` stops it too, because `perl -e 'alarm 60; exec @ARGV'` is how macOS users set a time limit. A signal that the parent ignores, as `nohup` does, does not.
@@ -249,7 +249,7 @@ Rules for every message:
 | `current` | `false` when himem last looked over 90 s ago. The lists then hold what it saw, and commands can have ended since. |
 | `reason` | Why a command waits: `memory`, `apps`, `size`, `cores`, `hot`, `short`, `behind`, or `turn`. In the order of the list above. |
 | `progress` | `working`, `slow` (other work holds the processor), `idle`, or `elsewhere` (the work runs in a process that himem did not start). |
-| `exit` | The exit code, or 128 plus the signal. `null` when the command never ran. |
+| `exit` | The exit code, or 128 plus the signal. `null` when the command never ran, and also when himem missed its end. `started_at` tells which. |
 
 Two other channels cover the silent case. `himem status` works in every sandbox, and lists recent commands with the time each one waited. A short text at session start tells the agent that himem is in the path, that a piped command can wait without a message, and that `himem status` explains it.
 
@@ -266,7 +266,7 @@ himem uses `PATH` shims and never rewrites a command. Rewriting let a denied com
 
 The two zsh files are in `$ZDOTDIR`, or in the home folder when it is not set. With `$ZDOTDIR` set, an existing `~/.zshenv` gets the line too, because an agent started from the Dock reads that one.
 
-The guarded line acts only when an agent's variable is set and the shell is not interactive, so the person's terminal is unchanged. Hooks end in `|| exit 0`, so a himem that is gone or broken shows no error in every session.
+The guarded line acts only when an agent's variable is set and the shell is not interactive, so the person's terminal finds the same tools as before. An interactive shell only gets a `himem` command, for `himem top` and `himem doctor`. Hooks end in `|| exit 0`, so a himem that is gone or broken shows no error in every session.
 
 himem manages only the subcommands that do heavy work, such as `cargo build` and `cargo test`. `cargo --version`, `cargo metadata`, and every subcommand that is not in the table run the real tool at once. So do questions to a managed subcommand, such as `cargo build --help`, `make -n`, and `xcodebuild -list`.
 
@@ -347,8 +347,8 @@ These were set before himem was measured. The README reports each result, also a
 | The daemon is killed at any moment | no waiting command is lost, and none starts twice |
 | A waiting command that fits | is never held back without a reason that `himem status` names |
 | One session starts many commands | the 95th percentile wait of the other sessions is at most 60 % of that in order of arrival (simulated) |
-| Commands with a history | together stay within memory at least 99 % of the time (simulated) |
-| `himem uninstall` | gives every file back byte for byte |
+| Commands with a history | together stay within memory at least 99 % of the time (simulated, and counted with first runs included, which is stricter) |
+| `himem uninstall` | gives every file that nobody changed since back byte for byte |
 | Outside code | one Go module, and no third-party action in CI |
 
 ## Not in version 1

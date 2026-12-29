@@ -2,6 +2,7 @@ package caller
 
 import (
 	"errors"
+	"io"
 	"os"
 	"testing"
 	"time"
@@ -108,5 +109,48 @@ func TestBlockingReadEndsAtWriterDeath(t *testing.T) {
 		}
 	case <-time.After(2 * time.Second):
 		t.Fatal("missed EOF")
+	}
+}
+
+func TestTheStartLineWaitsForAFullPipe(t *testing.T) {
+	const line = "himem: starting"
+	for _, reads := range []bool{true, false} {
+		r, w, err := os.Pipe()
+		if err != nil {
+			t.Fatal(err)
+		}
+		fd := int(w.Fd())
+		if err := unix.SetNonblock(fd, true); err != nil {
+			t.Fatal(err)
+		}
+		full := 0
+		for {
+			n, err := unix.Write(fd, make([]byte, 512))
+			if err != nil {
+				break
+			}
+			full += n
+		}
+		_ = unix.SetNonblock(fd, false)
+		got := make(chan string, 1)
+		if reads {
+			go func() {
+				time.Sleep(100 * time.Millisecond)
+				text := make([]byte, full+len(line)+1)
+				_, _ = io.ReadFull(r, text)
+				got <- string(text[full:])
+			}()
+		}
+		start := time.Now()
+		writeLine(fd, line, 300*time.Millisecond)
+		if d := time.Since(start); d > 2*time.Second {
+			t.Errorf("a command waited %v for a reader", d)
+		}
+		if reads {
+			if text := <-got; text != line+"\n" {
+				t.Errorf("the reader got %q", text)
+			}
+		}
+		_, _ = r.Close(), w.Close()
 	}
 }
