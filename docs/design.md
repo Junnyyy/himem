@@ -266,7 +266,7 @@ himem uses `PATH` shims and never rewrites a command. Rewriting let a denied com
 
 The two zsh files are in `$ZDOTDIR`, or in the home folder when it is not set. With `$ZDOTDIR` set, an existing `~/.zshenv` gets the line too, because an agent started from the Dock reads that one.
 
-The guarded line acts only when an agent's variable is set and the shell is not interactive, so the person's terminal finds the same tools as before. An interactive shell only gets a `himem` command, for `himem top` and `himem doctor`. Hooks end in `|| exit 0`, so a himem that is gone or broken shows no error in every session.
+The guarded line acts only when an agent's variable is set and the shell is not interactive, so the person's terminal is unchanged. There, `himem` is `~/.himem/bin/himem`, and `install`, `uninstall` and `doctor` print commands with the path that they were started by. Hooks end in `|| exit 0`, so a himem that is gone or broken shows no error in every session.
 
 himem manages only the subcommands that do heavy work, such as `cargo build` and `cargo test`. `cargo --version`, `cargo metadata`, and every subcommand that is not in the table run the real tool at once. So do questions to a managed subcommand, such as `cargo build --help`, `make -n`, and `xcodebuild -list`.
 
@@ -292,7 +292,7 @@ Install edits files that belong to a person: the settings of Claude Code, `AGENT
 - **A running daemon stops before its files are replaced.** When the queue, the bell or the lock is missing, install stops the job first, because a daemon that holds the old file would never hear from new callers. An install that stops in between then leaves a job that the next one starts.
 - **Without a sound record, himem changes no file of the person's.** A version, a checksum, and the launchd job that every install has show whether it is sound. Uninstall then names the files that hold an entry, stops the job, and removes `~/.himem`.
 - **A killed run leaves at most a stray copy.** himem writes the new text to `<name>.himem-<digits>` beside the file and swaps the two. The next install or uninstall names such a copy. It does not delete it, because a person's backup can have the same kind of name.
-- **Some files cannot be changed yet:** they or their folder are read-only, locked, or closed by an access list, or they have several hard links. himem names the cause and the command that lifts it. Install goes on without the file. Uninstall takes himem out of the other files and stops there, because it needs the record until the last entry is out.
+- **Some files cannot be changed yet:** they or their folder are read-only, locked, or closed by an access list, they have several hard links, or a link to them leads to a disk that is away. himem names the cause and the command that lifts it. Install goes on without the file. Uninstall takes himem out of the other files and stops there, because it needs the record until the last entry is out.
 - **Some files are left alone:** settings that are not plain JSON with unique keys, files of another user, and entries that the person has edited. A launchd job with himem's label that himem did not make stops the install.
 
 These rules cover a person or a tool that changes files between two runs, or saves one during a run. They do not cover an attacker who swaps folders during a run.

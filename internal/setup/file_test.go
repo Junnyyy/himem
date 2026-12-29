@@ -91,6 +91,48 @@ func TestObstacles(t *testing.T) {
 	}
 }
 
+// The folder of a link can be on a disk that is away. The entry in it comes back with the disk.
+func TestUninstallWaitsForALinkedFolder(t *testing.T) {
+	t.Parallel()
+	m := newMac(t, map[string]string{"disk/claude/settings.json": "{}"})
+	if err := os.Symlink("disk/claude", m.ClaudeDir); err != nil {
+		t.Fatal(err)
+	}
+	before := m.tree()
+	m.install()
+	move := func(from, to string) {
+		if err := os.Rename(m.Home+"/"+from, m.Home+"/"+to); err != nil {
+			t.Fatal(err)
+		}
+	}
+	move("disk", "away")
+	if err := m.Uninstall(); err == nil || !strings.Contains(err.Error(), "/.claude is a link to something that is missing") || !exists(m.at(recordName)) {
+		t.Errorf("record there %t, uninstall gave %v", exists(m.at(recordName)), err)
+	}
+	move("away", "disk")
+	m.uninstall()
+	m.same("uninstall", before)
+}
+
+// An agent runs himem in a sandbox. No change of the file would help there.
+func TestAClosedProcessIsNotTheFilesFault(t *testing.T) {
+	if path := os.Getenv("HIMEM_TEST_CLOSED"); path != "" {
+		fmt.Println(editable(path))
+		return
+	}
+	t.Parallel()
+	const profile = "(version 1)(allow default)(deny file-write*)"
+	if err := exec.Command("/usr/bin/sandbox-exec", "-p", profile, "/usr/bin/true").Run(); err != nil {
+		t.Skip("in a sandbox already: ", err)
+	}
+	m := newMac(t, map[string]string{".zshenv": "export A=1\n"})
+	cmd := exec.Command("/usr/bin/sandbox-exec", "-p", profile, os.Args[0], "-test.run", "^"+t.Name()+"$")
+	cmd.Env = append(os.Environ(), "HIMEM_TEST_CLOSED="+m.Home+"/.zshenv")
+	if out, err := cmd.CombinedOutput(); !strings.HasPrefix(string(out), "it is closed to this process\n") {
+		t.Errorf("%v %s", err, out)
+	}
+}
+
 func TestRightsThatHimemDoesNotNeed(t *testing.T) {
 	t.Parallel()
 	for _, rule := range []string{"everyone deny add_subdirectory", "everyone allow add_file,delete_child"} {

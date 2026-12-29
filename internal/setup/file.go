@@ -26,15 +26,21 @@ type content struct {
 	text   string
 }
 
-// read returns a person's file. A missing file is not an error, but a link to a missing file is,
-// and so is a folder of the path that has become something else: the file may come back.
+// read returns a person's file. A missing file is not an error, but a link on the way to it that
+// leads nowhere is, and so is a folder of the path that has become something else: the file may
+// come back.
 func read(path string) (content, error) {
 	info, err := os.Stat(path)
 	if errors.Is(err, fs.ErrNotExist) {
-		if _, err := os.Lstat(path); err == nil {
-			return content{}, fmt.Errorf("%s is a link to a missing file", path)
+		for at := path; ; at = filepath.Dir(at) {
+			if _, err := os.Lstat(at); err != nil {
+				continue
+			}
+			if _, err := os.Stat(at); err != nil {
+				return content{}, fmt.Errorf("%s is a link to something that is missing", at)
+			}
+			return content{}, nil
 		}
-		return content{}, nil
 	}
 	if err != nil {
 		return content{}, err
@@ -124,32 +130,33 @@ func editable(path string) error {
 		return err
 	}
 	dir := filepath.Dir(path)
+	write, replace, remove := unix.Access(path, unix.W_OK), unix.Access(path, deleteOK), unix.Access(dir, removeOK)
 	switch {
 	case int(st.Uid) != os.Getuid(): // an edit would make it the person's
 		return leave{"it belongs to another user", "Put a file of your own in its place"}
 	case st.Nlink > 1:
 		return leave{"it has several hard links, and an edit would part them", "Replace it with a copy or a symbolic link"}
-	case unix.Access(path, unix.W_OK) != nil:
-		return obstacle("it", path)
-	case unix.Access(path, deleteOK) == nil:
+	case write != nil:
+		return obstacle("it", path, write)
+	case replace == nil:
 		return roomIn(dir)
-	case unix.Access(dir, removeOK) != nil:
-		return obstacle("its folder", dir)
+	case remove != nil:
+		return obstacle("its folder", dir, remove)
 	}
-	return obstacle("it", path)
+	return obstacle("it", path, replace)
 }
 
 // roomIn returns a leave for a folder in which himem cannot make a file. W_OK would also ask for
 // the right to make folders, which himem does not need.
 func roomIn(dir string) error {
-	if isDir(dir) && unix.Access(dir, addOK) != nil {
-		return obstacle("its folder", dir)
+	if err := unix.Access(dir, addOK); err != nil && isDir(dir) {
+		return obstacle("its folder", dir, err)
 	}
 	return nil
 }
 
-// obstacle finds out why macOS does not let himem change what is at path.
-func obstacle(what, path string) error {
+// obstacle finds out why macOS answered no to a change of what is at path.
+func obstacle(what, path string, no error) error {
 	var st unix.Stat_t
 	if err := unix.Stat(path, &st); err != nil {
 		return err
@@ -161,6 +168,10 @@ func obstacle(what, path string) error {
 		return leave{what + " is locked", "Run `chflags nouchg,nouappnd " + quote(path) + "`"}
 	case st.Mode&unix.S_IWUSR == 0:
 		return leave{what + " is read-only", "Run `chmod u+w " + quote(path) + "`"}
+	case no == unix.EROFS:
+		return leave{what + " is on a volume that takes no changes", "Make that volume writable"}
+	case no == unix.EPERM: // as in the sandbox of an agent
+		return leave{what + " is closed to this process", "Run the same command in a terminal of your own"}
 	}
 	return leave{what + " has an access list that forbids the change", "Run `chmod -N " + quote(path) + "`, which removes the list"}
 }

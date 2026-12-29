@@ -14,7 +14,7 @@
 - A forked child holds a copy of a `flock` until it execs. Unlock explicitly before you close the file.
 - Doctor's cures are tested by following them. Give a new failure a case in `TestDoctorNamesTheProblemAndTheCure`.
 - Add a file that can hold an entry to `everywhere`. The search for entries at the end of uninstall and the search for stray copies go by it.
-- A `leave` in uninstall may drop the record only if himem could never take the entry out. If the person can lift the obstacle, `clean` has to fail, or the record goes while the entry stays. `TestObstacles` covers each one.
+- A `leave` from `takeOut` means that the person changed the entry or the text around it. Uninstall names what to delete and drops the record. A `leave` from `swap` means that the file itself is closed for now. Then `clean` has to fail, or the record goes while himem could still restore every byte. `TestObstacles` covers each one.
 - `access` with `W_OK` on a folder also asks for the right to make folders and to delete. Ask for the single right that an edit needs, by its bit from `sys/unistd.h`.
 - A name does not prove who made a file outside `~/.himem`. Name such a file, never delete it.
 - `defaults write` turns a plist into a binary one, so an entry in it cannot be found as XML.

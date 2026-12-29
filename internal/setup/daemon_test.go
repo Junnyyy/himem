@@ -139,7 +139,7 @@ func TestUninstallStopsWhenItCannotAskForTheDaemon(t *testing.T) {
 			if err := harm(m); err != nil {
 				t.Fatal(err)
 			}
-			if err := m.Uninstall(); err == nil || !strings.Contains(err.Error(), "daemon.lock") || !strings.Contains(err.Error(), "Run uninstall again") {
+			if err := m.Uninstall(); err == nil || !strings.Contains(err.Error(), "daemon.lock") || !strings.Contains(err.Error(), "Run `himem uninstall` again") {
 				t.Errorf("uninstall gave %v", err)
 			}
 			for _, name := range []string{"queue", "daemon.lock", "bin/himem"} {

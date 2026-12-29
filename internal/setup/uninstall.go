@@ -47,7 +47,7 @@ func (c Config) Uninstall() error {
 		}
 	}
 	if err := errors.Join(errs...); err != nil {
-		return fmt.Errorf("%w. himem is still installed. Correct this and run uninstall again", err)
+		return fmt.Errorf("%w. himem is still installed. Correct this and run `himem uninstall` again", err)
 	}
 	if loaded && !foreign {
 		if err := c.bootout(); err != nil {
@@ -60,11 +60,11 @@ func (c Config) Uninstall() error {
 	}
 	if plist := rec.file(c.plistPath()); plist != nil {
 		if err := c.clean(*plist); err != nil {
-			return fmt.Errorf("%w. Correct this and run uninstall again", err)
+			return fmt.Errorf("%w. Correct this and run `himem uninstall` again", err)
 		}
 	}
 	if err := c.daemonGone(); err != nil {
-		return fmt.Errorf("%w. %s was kept. Run uninstall again", err, c.short(c.at()))
+		return fmt.Errorf("%w. %s was kept. Run `himem uninstall` again", err, c.short(c.at()))
 	}
 	if err := c.removeOwn(rec.Folders); err != nil {
 		return err
