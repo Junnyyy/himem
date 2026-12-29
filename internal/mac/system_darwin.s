@@ -34,3 +34,8 @@ TEXT timebase<>(SB),NOSPLIT,$0-0
 	JMP libc_mach_timebase_info(SB)
 GLOBL ·machTimebaseInfo(SB), RODATA, $8
 DATA ·machTimebaseInfo(SB)/8, $timebase<>(SB)
+
+TEXT absolute<>(SB),NOSPLIT,$0-0
+	JMP libc_mach_absolute_time(SB)
+GLOBL ·machAbsoluteTime(SB), RODATA, $8
+DATA ·machAbsoluteTime(SB)/8, $absolute<>(SB)

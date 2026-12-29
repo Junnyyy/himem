@@ -24,3 +24,7 @@ var machHostSelf, hostStatistics, notifyRegisterCheck, notifyGetState uintptr
 //go:cgo_import_dynamic libc_mach_timebase_info mach_timebase_info "/usr/lib/libSystem.B.dylib"
 
 var procPIDRusage, procPIDInfo, machTimebaseInfo uintptr
+
+//go:cgo_import_dynamic libc_mach_absolute_time mach_absolute_time "/usr/lib/libSystem.B.dylib"
+
+var machAbsoluteTime uintptr
