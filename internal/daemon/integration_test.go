@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -249,7 +250,15 @@ func crash(l *lab) {
 	}
 	in.Close()
 	must(l.t, w.Wait())
-	eventually(l.t, "unscheduled exit", func() bool { r := l.state().Recent; return len(r) > 0 && r[0].Unscheduled })
+	defer func() {
+		if l.t.Failed() {
+			l.t.Logf("jobs %+v, recent %+v", l.state().Jobs, l.state().Recent)
+		}
+	}()
+	// Two exits that the daemon sees at once have no order.
+	eventually(l.t, "unscheduled exit", func() bool {
+		return slices.ContainsFunc(l.state().Recent, func(p state.Past) bool { return p.PID == w.Process.Pid && p.Unscheduled })
+	})
 }
 
 func restart(l *lab) {
