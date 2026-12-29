@@ -35,12 +35,15 @@ func (s *server) event(e mac.Event, now time.Time) bool {
 		for _, parent := range s.jobs {
 			if _, ok := parent.children[e.PID]; ok {
 				delete(parent.children, e.PID)
-				return parent.exited
+				parent.delegate()
+				return true
 			}
 		}
 		return false
 	}
 	j.exited = true
+	j.external = false
+	j.delegate()
 	j.exit = -1
 	if e.StatusKnown {
 		if e.Status.Signaled() {
@@ -50,7 +53,7 @@ func (s *server) event(e mac.Event, now time.Time) bool {
 		}
 	}
 	if j.Waiting() {
-		s.history.Places[j.keys.Folder] = place{j.Submitted, now}
+		s.history.Places[j.keys.Folder] = place{j.Place, now}
 		s.saveHistory = true
 		s.finish(j, now)
 	}
@@ -59,9 +62,12 @@ func (s *server) event(e mac.Event, now time.Time) bool {
 
 func (s *server) finish(j *job, now time.Time) {
 	delete(s.jobs, j.PID)
+	// What himem did not watch can raise a record, and must not lower it.
+	unseen := !j.samples.last.IsZero() && now.Sub(j.samples.last) > 2*often
+	j.calibration.Incomplete = j.samples.missed || unseen
 	s.record(j, now)
 	if !j.Waiting() && !j.unscheduled && !j.samples.missed && j.keys.Command != "" {
-		run := j.samples.result(j.Job, now, j.exit == 0, s.machine.Machine)
+		run := j.samples.result(j.Job, now, j.exit == 0 && !unseen, s.machine.Machine)
 		s.history.learn(j.keys, run, s.machine.Machine, now)
 		s.saveHistory = true
 	}
@@ -93,12 +99,12 @@ func (s *server) step(now time.Time) error {
 		list = append(list, j)
 	}
 	slices.SortFunc(list, func(a, b *job) int {
-		if c := a.Submitted.Compare(b.Submitted); c != 0 {
+		if c := a.Place.Compare(b.Place); c != 0 {
 			return c
 		}
 		return cmp.Compare(a.PID, b.PID)
 	})
-	s.schedule(now, list)
+	granted := s.schedule(now, list)
 	running := len(s.roots())
 	for _, j := range list {
 		if j.Waiting() {
@@ -109,10 +115,16 @@ func (s *server) step(now time.Time) error {
 		c.Pressure = max(c.Pressure, r.Pressure)
 		c.Thermal = max(c.Thermal, r.Thermal)
 	}
+	s.publish(now, list)
+	for _, g := range granted {
+		// When the caller cannot take it, it rings again and is told to run.
+		if !s.send(g.pid, g.text) {
+			s.closeReply(g.pid)
+		}
+	}
 	if s.saveHistory {
 		s.saveHistory = replace(s.root+"/history.json", s.history) != nil
 	}
-	s.publish(now, list)
 	return nil
 }
 
@@ -146,10 +158,10 @@ func (s *server) sample(now time.Time) error {
 			// A snapshot can straddle reparenting. An admitted child still
 			// belongs to this job even while its parent link is unavailable.
 			for pid, id := range j.children {
-				if slices.ContainsFunc(tree, func(u mac.Usage) bool { return u.ID == id }) {
+				if slices.ContainsFunc(tree, func(u mac.Usage) bool { return u.ID == id.ID }) {
 					continue
 				}
-				if u, err := mac.ReadUsage(pid); err == nil && u.ID == id {
+				if u, err := mac.ReadUsage(pid); err == nil && u.ID == id.ID {
 					tree = append(tree, u)
 				}
 			}
@@ -162,14 +174,18 @@ func (s *server) sample(now time.Time) error {
 			j.Demand, j.Cores = 0, 0
 		}
 		if j.exited && (len(tree) == 0 || len(tree) == 1 && tree[0].ID == j.id()) {
-			s.finish(j, now)
+			end := now
+			if !j.end.IsZero() && !j.lives {
+				end = j.end
+			}
+			s.finish(j, end)
 			continue
 		}
 		old := j.Footprint
-		j.samples.observe(&j.Job, now, tree)
+		j.samples.observe(&j.Job, now, s.machine.CPUs, tree)
 		growth += max(0, j.Footprint-old)
-		if j.exited && now.Sub(j.ProgressAt) >= window {
-			s.finish(j, now)
+		if j.exited {
+			s.leftovers(j, now)
 		}
 	}
 	quiet := true
@@ -178,14 +194,14 @@ func (s *server) sample(now time.Time) error {
 			j.samples.outside(j.samples.free-s.machine.Free, growth)
 			j.samples.free = s.machine.Free
 		}
-		if j.Waiting() || j.Delegates || now.Sub(j.ProgressAt) < window {
+		if j.Waiting() || j.exited || j.Delegates || now.Sub(j.ProgressAt) < resting {
 			quiet = false
 		}
 	}
 
-	s.next = now.Add(2 * time.Second)
+	s.next = now.Add(often)
 	if quiet {
-		s.next = now.Add(30 * time.Second)
+		s.next = now.Add(seldom)
 	}
 	for _, j := range s.jobs {
 		if !j.Waiting() {
@@ -193,6 +209,24 @@ func (s *server) sample(now time.Time) error {
 		}
 	}
 	return nil
+}
+
+// leftovers ends a job whose own process has ended. Build tools leave idle helpers behind, which
+// hold nothing back. A build in the background gets the same time as any other job.
+func (s *server) leftovers(j *job, now time.Time) {
+	switch {
+	case j.end.IsZero(): // this interval still holds work of the command itself
+		j.end = now
+	case j.samples.busy:
+		j.end, j.lives = now, true
+	}
+	grace := often * 3 / 2
+	if j.lives {
+		grace = window
+	}
+	if now.Sub(j.end) >= grace {
+		s.finish(j, j.end)
+	}
 }
 
 func (s *server) startup(j *job, now time.Time) {
@@ -216,6 +250,7 @@ func (s *server) snapshot(now time.Time, list []*job) sched.Snapshot {
 			continue
 		}
 		item := j.Job.Job
+		item.Submitted = j.Place
 		if j.unscheduled {
 			item.Estimate.Cores = item.Demand
 		}
@@ -224,7 +259,14 @@ func (s *server) snapshot(now time.Time, list []*job) sched.Snapshot {
 	return snap
 }
 
-func (s *server) schedule(now time.Time, list []*job) {
+type grant struct {
+	pid  int
+	text string
+}
+
+// schedule decides, and tells the callers that wait. The caller of schedule publishes the state
+// before it sends the grants, so a daemon that dies in between leaves no job that nobody knows.
+func (s *server) schedule(now time.Time, list []*job) (granted []grant) {
 	snap := s.snapshot(now, list)
 	s.turns.Observe(snap)
 	snap.Turns = s.turns
@@ -247,10 +289,7 @@ func (s *server) schedule(now time.Time, list []*job) {
 			if line != "" {
 				reply = "say " + line + "\n" + reply
 			}
-			if !s.send(j.PID, reply) {
-				s.closeReply(j.PID)
-				continue
-			}
+			granted = append(granted, grant{j.PID, reply})
 			s.turns.Start(s.machine.Machine, j.Job.Job, d)
 			j.Started, j.GrewAt, j.ProgressAt = now, now, now
 			j.samples.free = s.machine.Free
@@ -268,9 +307,10 @@ func (s *server) schedule(now time.Time, list []*job) {
 			j.sent = now
 		}
 	}
-	if count > 0 && s.next.After(now.Add(2*time.Second)) {
-		s.next = now.Add(2 * time.Second)
+	if count > 0 && s.next.After(now.Add(often)) {
+		s.next = now.Add(often)
 	}
+	return granted
 }
 
 func (s *server) publish(now time.Time, list []*job) {
@@ -294,19 +334,28 @@ func (s *server) restore() {
 		s.turns = saved.Turns
 	}
 	s.recent = saved.Recent[:min(20, len(saved.Recent))]
+	now := time.Now()
 	for _, old := range saved.Jobs {
 		u, err := mac.ReadUsage(old.PID)
 		if err != nil || u.Start != old.ProcessStart || old.PID <= 1 || mac.Watch(s.kq, old.PID) != nil {
 			continue
 		}
+		// The clock can have gone back since. A time in the future would count as progress.
+		for _, at := range []*time.Time{&old.Submitted, &old.Place, &old.Started, &old.GrewAt, &old.ProgressAt} {
+			if at.After(now) {
+				*at = now
+			}
+		}
 		j := &job{Job: old, notice: old.Submitted.Add(time.Second)}
+		j.external = caller.External(strings.Fields(old.Command + " -")[0])
 		j.samples.missed = true
 		j.calibration.Estimate = j.Estimate
 		j.calibration.Family, _, _ = strings.Cut(j.Command, " ")
 		j.samples.growthBase = old.Highest
 		if !j.Waiting() && old.Estimate.Memory == 0 && !old.Decision.Start {
-			j.unscheduled = true
+			j.unscheduled, j.external = true, false
 		}
+		j.delegate()
 		s.jobs[j.PID] = j
 	}
 }

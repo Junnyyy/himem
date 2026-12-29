@@ -34,6 +34,8 @@ case "$1" in
   test) if test "$2" = child; then echo $$ > child; read line; echo done > finished; fi ;;
   send) exec dd if=/dev/zero bs=65536 count=16 2>/dev/null ;;
   receive) exec wc -c ;;
+  leave) sleep 60 </dev/null >/dev/null 2>&1 & sleep 1; echo $! > left ;;
+  image) docker build .; read line ;;
   check) read line; echo "$$:$line:$MARK:$PWD" >&3 ;;
 esac
 exit 0
@@ -65,6 +67,7 @@ func TestCommands(t *testing.T) {
 	for name, check := range map[string]func(*lab){
 		"restart": restart, "order": order, "signals": signals, "crash": crash, "nested": nested, "orphan": orphan,
 		"pipe": pipeline, "head": head, "burst": burst, "exec": execution, "stderr": stderr, "bypass": bypass, "unchanged": unchanged, "limits": limits,
+		"cancel": cancel, "retry": retried, "leftover": leftover, "delegate": delegated,
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -219,7 +222,7 @@ func signals(l *lab) {
 	eventually(l.t, "cancelled job", func() bool { r := l.state().Recent; return len(r) > 0 && r[0].Started.IsZero() })
 	retry := l.cmd("make", "victim")
 	l.launch(retry)
-	if j := l.queued(retry.Process.Pid); !j.Submitted.Equal(old.Submitted) {
+	if j := l.queued(retry.Process.Pid); !j.Place.Equal(old.Place) || !j.Submitted.After(old.Submitted) {
 		l.t.Fatal("lost place", j)
 	}
 	must(l.t, running.Process.Signal(unix.SIGTERM))
@@ -558,4 +561,87 @@ func limits(l *lab) {
 	if l.read("ran") != "block\nnohup\n" {
 		l.t.Error(l.read("ran"))
 	}
+}
+
+// cancel stops several waiting commands at once, as an agent does. A dying process loses its lock
+// before its exit event, and must not count as one that ran.
+func cancel(l *lab) {
+	_, release := l.block()
+	const n = 40
+	for round := range 3 {
+		var commands []*exec.Cmd
+		for i := range n {
+			c := l.cmd("make", fmt.Sprintf("victim%d.%d", round, i))
+			l.launch(c)
+			commands = append(commands, c)
+		}
+		eventually(l.t, "victims", func() bool { return len(l.state().Jobs) == n+1 })
+		for _, c := range commands {
+			c.Process.Signal(unix.SIGTERM)
+		}
+		for _, c := range commands {
+			c.Wait()
+		}
+		eventually(l.t, "an empty queue", func() bool { return len(l.state().Jobs) == 1 })
+		for _, p := range l.state().Recent {
+			if p.Unscheduled || !p.Started.IsZero() {
+				l.t.Error("never ran, but is listed as started", p)
+			}
+		}
+	}
+	release()
+	eventually(l.t, "the places", func() bool { return len(loadHistory(l.dir+"/history.json").Places) == 3*n })
+}
+
+// retried starts a stopped command again when nothing holds it back.
+func retried(l *lab) {
+	_, release := l.block()
+	first := l.cmd("make", "again")
+	l.launch(first)
+	l.queued(first.Process.Pid)
+	time.Sleep(1100 * time.Millisecond)
+	must(l.t, first.Process.Signal(unix.SIGTERM))
+	first.Wait()
+	release()
+	eventually(l.t, "an empty queue", func() bool { return len(l.state().Jobs) == 0 })
+	second := l.cmd("make", "again")
+	l.output(second, "again")
+	must(l.t, second.Run())
+	if out := l.read("again"); out != "" {
+		l.t.Error("it did not wait, and said ", out)
+	}
+}
+
+func leftover(l *lab) {
+	c := l.cmd("make", "leave")
+	must(l.t, c.Run())
+	defer func() {
+		pid, _ := strconv.Atoi(strings.TrimSpace(l.read("left")))
+		if pid > 1 {
+			unix.Kill(pid, unix.SIGKILL)
+		}
+	}()
+	end := time.Now()
+	eventually(l.t, "the end of the job", func() bool { return len(l.state().Recent) == 1 })
+	took := l.state().Recent[0]
+	if waited := time.Since(end); waited > 7*time.Second || took.Ended.Sub(took.Started) > 2500*time.Millisecond {
+		l.t.Errorf("an idle helper held the job for %v, and it counts as %v", waited, took.Ended.Sub(took.Started))
+	}
+}
+
+func delegated(l *lab) {
+	must(l.t, os.Symlink("himem", l.dir+"/bin/docker"))
+	must(l.t, os.WriteFile(l.dir+"/real/docker", []byte("#!/bin/sh\necho $$ > docker\nexec sleep 60\n"), 0700))
+	c := l.cmd("make", "image")
+	in, err := c.StdinPipe()
+	must(l.t, err)
+	l.launch(c)
+	delegates := func() bool { jobs := l.state().Jobs; return len(jobs) == 1 && jobs[0].Delegates }
+	eventually(l.t, "a job whose work is in Docker", delegates)
+	var pid int
+	eventually(l.t, "docker", func() bool { pid, _ = strconv.Atoi(strings.TrimSpace(l.read("docker"))); return pid > 1 })
+	must(l.t, unix.Kill(pid, unix.SIGTERM))
+	eventually(l.t, "the end of that work", func() bool { return len(l.state().Jobs) == 1 && !delegates() })
+	in.Close()
+	c.Wait()
 }

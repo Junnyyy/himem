@@ -16,6 +16,7 @@ const (
 
 // Expect predicts a command from its own record, then from its family's, then from the machine.
 func Expect(m Machine, command, family Record, now time.Time) Estimate {
+	command.Runs = command.Runs[max(0, len(command.Runs)-keptRuns):] // a file can hold more
 	if len(command.Runs) > 0 {
 		e := Estimate{
 			Memory:   command.withElsewhere(max(command.recent(), command.high(now)*3/4), m),

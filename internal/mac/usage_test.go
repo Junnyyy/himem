@@ -2,6 +2,7 @@ package mac_test
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"testing"
 
@@ -48,5 +49,24 @@ func TestUsageKeepsPeakAndDisk(t *testing.T) {
 	}
 	if grown := after.Disk - before.Disk; grown < 8*sched.MiB {
 		t.Errorf("wrote 8 MiB, disk use grew by %d", grown)
+	}
+}
+
+func TestUsageOfReapedChildren(t *testing.T) {
+	before, err := mac.ReadUsage(os.Getpid())
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := exec.Command("/usr/bin/awk", "BEGIN { while (i < 3000000) i++ }")
+	if err := c.Run(); err != nil {
+		t.Fatal(err)
+	}
+	after, err := mac.ReadUsage(os.Getpid())
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := c.ProcessState.UserTime() + c.ProcessState.SystemTime()
+	if got := after.Children - before.Children; got < want*9/10 || got > want*2 {
+		t.Errorf("the child used %v, and ReadUsage says %v", want, got)
 	}
 }

@@ -9,7 +9,13 @@ import (
 	"github.com/Junnyyy/himem/internal/state"
 )
 
-const window = 15 * time.Second
+const (
+	window = 15 * time.Second
+	often  = 2 * time.Second
+	seldom = 30 * time.Second // between samples when every job has been idle for the time of resting
+	// A wait for a lock or a download is often shorter than this, and the work after it matters.
+	resting = 2 * time.Minute
+)
 
 var startup = []time.Duration{50 * time.Millisecond, 100 * time.Millisecond, 250 * time.Millisecond, 500 * time.Millisecond, time.Second}
 
@@ -61,19 +67,24 @@ type samples struct {
 	free, growthBase, unexplained, elsewhere sched.Bytes
 	work                                     time.Duration
 	missed                                   bool
+	busy                                     bool // in the last interval
 }
 
-func (s *samples) observe(j *state.Job, now time.Time, tree []mac.Usage) {
+// observe takes the tree of j. A short-lived child is seen only in what its parent waited for, so
+// that counts too, without what earlier samples saw of the children that are gone.
+func (s *samples) observe(j *state.Job, now time.Time, cpus int, tree []mac.Usage) {
 	if s.last.IsZero() {
 		s.last = j.Started
 	}
 	i := interval{from: s.last, to: now}
 	next := make(map[mac.ID]mac.Usage, len(tree))
 	j.Footprint = 0
+	var reaped time.Duration
 	for _, u := range tree {
 		old := s.previous[u.ID]
 		cpu := max(0, u.CPU-old.CPU)
 		i.cpu += cpu
+		reaped += max(0, u.Children-old.Children)
 		// Runnable includes time on a CPU. Summing the two would count it twice.
 		i.demand += max(cpu, u.Runnable-old.Runnable)
 		// A page-in can also appear in the disk counters.
@@ -83,6 +94,13 @@ func (s *samples) observe(j *state.Job, now time.Time, tree []mac.Usage) {
 		j.Footprint += u.Footprint
 		next[u.ID] = u
 	}
+	for id, old := range s.previous {
+		if _, lives := next[id]; !lives {
+			reaped -= old.CPU + old.Children
+		}
+	}
+	i.cpu += max(0, reaped)
+	i.demand += max(0, reaped)
 	s.previous = next
 	s.last = now
 	j.Highest = max(j.Highest, j.Footprint)
@@ -94,6 +112,8 @@ func (s *samples) observe(j *state.Job, now time.Time, tree []mac.Usage) {
 		return
 	}
 	s.work += i.demand
+	seconds := now.Sub(i.from).Seconds()
+	s.busy = progress(i.demand.Seconds()/seconds, float64(i.input)/seconds)
 	s.recent = append(s.recent, i)
 	cut := now.Add(-window)
 	for len(s.recent) > 0 && !s.recent[0].to.After(cut) {
@@ -110,8 +130,8 @@ func (s *samples) observe(j *state.Job, now time.Time, tree []mac.Usage) {
 	span := min(window, now.Sub(s.recent[0].from))
 	j.Cores = cpu / float64(span)
 	j.Demand = demand / float64(span)
-	j.Slowed = j.Demand >= .1 && j.Cores < j.Demand*.5
-	if j.Demand >= .1 || input/span.Seconds() >= 1e6 {
+	j.Slowed = j.Demand >= .1 && j.Cores < min(j.Demand, float64(cpus))*.5
+	if progress(j.Demand, input/span.Seconds()) {
 		j.ProgressAt = now
 	} else if span == window && j.ProgressAt.After(cut) {
 		// The scheduler already gives ProgressAt a full window of grace.
@@ -119,6 +139,8 @@ func (s *samples) observe(j *state.Job, now time.Time, tree []mac.Usage) {
 		j.ProgressAt = cut
 	}
 }
+
+func progress(cores, bytesPerSecond float64) bool { return cores >= .1 || bytesPerSecond >= 1e6 }
 
 func (s *samples) outside(fall, growth sched.Bytes) {
 	s.unexplained += fall - growth

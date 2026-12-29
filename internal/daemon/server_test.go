@@ -3,6 +3,8 @@ package daemon
 import (
 	"os"
 	"runtime"
+	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -143,6 +145,7 @@ func TestQueueOrdersBySessionAndChargesGrants(t *testing.T) {
 		j.PID = i + 10
 		j.Session = session
 		j.Submitted = now.Add(time.Duration(i) * time.Millisecond)
+		j.Place = j.Submitted
 		j.notice = now.Add(time.Second)
 		j.Estimate = sched.Estimate{Memory: 3 * sched.GiB, Cores: 2, Duration: time.Minute}
 		s.jobs[j.PID] = j
@@ -174,5 +177,73 @@ func TestDamagedHistory(t *testing.T) {
 	must(t, os.WriteFile(path, []byte(`{"Version":1,"Records":{"partial":{}}`), 0600))
 	if h := loadHistory(path); len(h.Records) > 0 {
 		t.Fatal("read partial history")
+	}
+}
+
+func TestANewBellDoesNotKeepTheDaemonUp(t *testing.T) {
+	t.Parallel()
+	root := files(t)
+	done := make(chan error, 1)
+	go func() { done <- Run(root, time.Second) }()
+	var st state.State
+	eventually(t, "state", func() bool { return readJSON(root+"/state.json", &st) })
+	must(t, os.Remove(root+"/bell"))
+	must(t, unix.Mkfifo(root+"/bell", 0600))
+	select {
+	case err := <-done:
+		must(t, err)
+	case <-time.After(5 * time.Second):
+		t.Fatal("the daemon waits for the old bell")
+	}
+}
+
+func TestHistoryForgets(t *testing.T) {
+	now, run := time.Now(), sched.Run{Peak: sched.GiB, Duration: time.Minute, Clean: true}
+	h := loadHistory("")
+	h.learn(h.identify(1, "/old", []string{"make"}), run, sched.Machine{}, now.Add(-forgetAfter-time.Hour))
+	for i := range maxRecords * 3 / 2 {
+		h.learn(h.identify(1, "/new", []string{"pytest", strconv.Itoa(i)}), run, sched.Machine{}, now.Add(time.Duration(i-maxRecords*2)*time.Second))
+	}
+	if n := max(len(h.Records), len(h.Seen)); n > maxRecords*5/4 {
+		t.Error("a busy daemon keeps", n)
+	}
+	path := t.TempDir() + "/history.json"
+	must(t, replace(path, h))
+	h = loadHistory(path)
+	if len(h.Records) != maxRecords || len(h.Seen) != maxRecords {
+		t.Error("kept", len(h.Records), len(h.Seen))
+	}
+	last := h.identify(1, "/new", []string{"pytest", strconv.Itoa(maxRecords*3/2 - 1)})
+	if e, _ := h.estimate(last, sched.Machine{RAM: 16 * sched.GiB}, now); e.Memory != sched.GiB || e.Duration == 0 {
+		t.Error("the newest command is gone", e)
+	}
+	if k := h.identify(1, "/old", []string{"make"}); len(h.Records[k.Command].Runs) != 0 || !strings.HasPrefix(k.Command, "first/") {
+		t.Error("a command from last month is still here")
+	}
+	h = loadHistory("")
+	h.learn(h.identify(1, "/new", []string{"make"}), sched.Run{Peak: sched.MiB, Duration: time.Second}, sched.Machine{}, now)
+	if len(h.Records) != 0 {
+		t.Error("an empty record is kept")
+	}
+}
+
+func TestAnUnwatchedRunOnlyRaises(t *testing.T) {
+	now := time.Now()
+	s := server{jobs: map[int]*job{}, history: loadHistory("")}
+	s.machine.Machine = sched.Machine{RAM: 16 * sched.GiB, CPUs: 10}
+	run := func(peak sched.Bytes, gap time.Duration) sched.Record {
+		j := &job{keys: keys{Command: "again/x", Family: "again/family/x"}}
+		j.PID, j.Started, j.Highest = 7, now.Add(-time.Minute), peak
+		j.samples.last = now.Add(-gap)
+		s.jobs[7] = j
+		s.finish(j, now)
+		return s.history.Records["again/x"]
+	}
+	run(sched.GiB, time.Second)
+	if r := run(sched.MiB, seldom); len(r.Runs) != 1 {
+		t.Error("a run that ended long after its last sample counts as a small one", r)
+	}
+	if r := run(3*sched.GiB, seldom); r.Highest(s.machine.Machine, now) != 3*sched.GiB {
+		t.Error("it did not raise the peak", r)
 	}
 }

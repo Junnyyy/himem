@@ -19,17 +19,35 @@ type job struct {
 	state.Job
 	keys                keys
 	samples             samples
-	children            map[int]mac.ID
+	children            map[int]child
+	external            bool      // its work runs in a process that himem did not start
+	end                 time.Time // its own process ended by then, or its leftovers last did work
+	lives               bool      // it left something behind that does work
 	calibration         calibration
 	notice, sent        time.Time
+	unlocked            time.Time // when it was seen to wait no more
 	queued              bool
 	unscheduled, exited bool
 	exit                int
 }
 
+// child is a managed command that a job started. It runs at once.
+type child struct {
+	mac.ID
+	external bool
+}
+
+// delegate is true while the work of the job, or of a command inside it, runs elsewhere.
+func (j *job) delegate() {
+	j.Delegates = j.external
+	for _, c := range j.children {
+		j.Delegates = j.Delegates || c.external
+	}
+}
+
 func (j *job) id() mac.ID { return mac.ID{PID: j.PID, Start: j.ProcessStart} }
 
-type place struct{ Submitted, Left time.Time }
+type place struct{ Since, Left time.Time }
 
 type server struct {
 	root        string
@@ -178,8 +196,8 @@ func (s *server) wake(now time.Time, idle time.Duration) time.Time {
 // An open for writing sleeps until a reader rings. Darwin does not report
 // new readers through EVFILT_VNODE. This goroutine owns no scheduling state.
 func watchBell(kq int, path string) (func(), error) {
-	st, err := os.Lstat(path)
-	if err != nil || st.Mode()&os.ModeNamedPipe == 0 {
+	var st unix.Stat_t
+	if unix.Lstat(path, &st) != nil || st.Mode&unix.S_IFMT != unix.S_IFIFO {
 		return nil, errors.New("missing bell FIFO")
 	}
 	k := unix.Kevent_t{Ident: 1, Filter: unix.EVFILT_USER, Flags: unix.EV_ADD | unix.EV_CLEAR | unix.EV_RECEIPT}
@@ -225,7 +243,10 @@ func watchBell(kq int, path string) (func(), error) {
 		close(done)
 		fd, err := unix.Open(path, unix.O_RDONLY|unix.O_NONBLOCK|unix.O_CLOEXEC|unix.O_NOFOLLOW, 0)
 		if err == nil {
-			<-stopped
+			var now unix.Stat_t
+			if unix.Fstat(fd, &now) == nil && now.Ino == st.Ino && now.Dev == st.Dev {
+				<-stopped // it does not wake for a new bell
+			}
 			unix.Close(fd)
 		}
 	}, nil
@@ -310,9 +331,15 @@ func (s *server) scan(now time.Time) (bool, error) {
 	}
 	for pid, j := range s.jobs {
 		if j.Waiting() && !found[pid] {
-			s.closeReply(pid)
-			j.bypass(now)
-			changed = true
+			// It loses the lock at exec, and also when it dies. An event tells which, except when
+			// the exec came before this daemon watched the process.
+			if _, greeted := s.replies[pid]; greeted {
+				s.closeReply(pid)
+				j.unlocked = now
+			} else if now.Sub(j.unlocked) >= time.Second {
+				j.bypass(now)
+				changed = true
+			}
 		}
 	}
 	return changed, nil
@@ -334,9 +361,10 @@ func (s *server) arrive(pid int, project int64, now time.Time, members map[mac.I
 	}
 	if parent := members[p.ID]; parent != nil {
 		if parent.children == nil {
-			parent.children = make(map[int]mac.ID)
+			parent.children = make(map[int]child)
 		}
-		parent.children[pid] = p.ID
+		parent.children[pid] = child{p.ID, caller.External(p.Argv[0])}
+		parent.delegate()
 		s.send(pid, "run\n")
 		return true
 	}
@@ -344,23 +372,24 @@ func (s *server) arrive(pid int, project int64, now time.Time, members map[mac.I
 	j := &job{keys: k, sent: now}
 	j.PID, j.ProcessStart = pid, p.Start
 	j.Session = session(p)
-	j.Submitted = now
+	j.Submitted, j.Place = now, now
 	if place, ok := s.history.Places[k.Folder]; ok {
 		if now.Sub(place.Left) < 10*time.Minute {
-			j.Submitted = place.Submitted
+			j.Place = place.Since
 		}
 		delete(s.history.Places, k.Folder)
 		s.saveHistory = true
 	}
 	if old != nil && old.id() == p.ID {
-		j.Submitted = old.Submitted
+		j.Submitted, j.Place = old.Submitted, old.Place
 	}
 	j.notice = j.Submitted.Add(time.Second)
 	j.Command, j.Folder = display(p.Argv), p.Dir
 	// A family may itself be a script name after a flag. Apply the same
 	// display boundary to the calibration file as to queue notices.
 	words := strings.Fields(j.Command)
-	j.Delegates = caller.External(words[0])
+	j.external = caller.External(words[0])
+	j.delegate()
 	j.calibration.Family = caller.Family(words)
 	if j.calibration.Family == "" {
 		j.calibration.Family = words[0]
@@ -386,7 +415,8 @@ func (s *server) arrive(pid int, project int64, now time.Time, members map[mac.I
 
 func (j *job) bypass(now time.Time) {
 	j.unscheduled = true
-	j.Delegates = false
+	j.external = false
+	j.delegate()
 	j.Started = now
 	j.Estimate = sched.Estimate{}
 	j.High = 0

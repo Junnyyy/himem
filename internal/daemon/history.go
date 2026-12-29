@@ -5,8 +5,10 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"io"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -32,6 +34,7 @@ func loadHistory(path string) history {
 	if h.Places == nil {
 		h.Places = make(map[string]place)
 	}
+	h.prune(time.Now())
 	return h
 }
 
@@ -109,10 +112,43 @@ func (h history) estimate(k keys, m sched.Machine, now time.Time) (sched.Estimat
 }
 
 func (h history) learn(k keys, run sched.Run, m sched.Machine, now time.Time) {
-	if run.Clean {
-		h.Seen[k.Folder] = now
-	}
+	// A failed run counts as the first one here. It can have built everything.
+	h.Seen[k.Folder] = now
 	for _, key := range []string{k.Command, k.Family} {
-		h.Records[key] = h.Records[key].Add(run, m, now)
+		if r := h.Records[key].Add(run, m, now); len(r.Peaks) > 0 {
+			h.Records[key] = r
+		}
+	}
+	if max(len(h.Records), len(h.Seen)) > maxRecords*5/4 {
+		h.prune(now)
+	}
+}
+
+const (
+	maxRecords  = 2000 // keeps the daemon under 20 MB, because it writes the file after each run
+	forgetAfter = 30 * 24 * time.Hour
+)
+
+func (h history) prune(now time.Time) {
+	forget(h.Seen, now, func(at time.Time) time.Time { return at })
+	forget(h.Records, now, func(r sched.Record) (last time.Time) {
+		for _, p := range r.Peaks { // every kept run leaves or renews one
+			if p.At.After(last) {
+				last = p.At
+			}
+		}
+		return last
+	})
+}
+
+// forget drops what is too old, and then the oldest above maxRecords.
+func forget[V any](m map[string]V, now time.Time, used func(V) time.Time) {
+	maps.DeleteFunc(m, func(_ string, v V) bool { return now.Sub(used(v)) > forgetAfter })
+	if len(m) <= maxRecords {
+		return
+	}
+	keys := slices.SortedFunc(maps.Keys(m), func(a, b string) int { return used(m[a]).Compare(used(m[b])) })
+	for _, key := range keys[:len(m)-maxRecords] {
+		delete(m, key)
 	}
 }

@@ -69,18 +69,18 @@ func TestProgress(t *testing.T) {
 		u.CPU += 20 * time.Millisecond
 		u.Runnable += 150 * time.Millisecond
 		u.Footprint += sched.MiB
-		s.observe(&j, now.Add(time.Duration(n)*time.Second), []mac.Usage{u})
+		s.observe(&j, now.Add(time.Duration(n)*time.Second), 10, []mac.Usage{u})
 	}
 	if j.Demand != .15 || j.Cores != .02 || !j.Slowed || j.ProgressAt != s.last || now == j.GrewAt || j.GrewAt == s.last {
 		t.Fatal(j)
 	}
 	u.PageIns++
-	s.observe(&j, now.Add(36*time.Second), []mac.Usage{u})
+	s.observe(&j, now.Add(36*time.Second), 10, []mac.Usage{u})
 	if j.Demand != 0 || j.ProgressAt == s.last {
 		t.Fatal("one page held up the queue", j)
 	}
 	u.PageIns += 2048
-	s.observe(&j, now.Add(37*time.Second), []mac.Usage{u})
+	s.observe(&j, now.Add(37*time.Second), 10, []mac.Usage{u})
 	if j.ProgressAt != s.last {
 		t.Fatal("missed page-ins", j)
 	}
@@ -129,11 +129,11 @@ func TestPeakBetweenSamplesAndDiskProgress(t *testing.T) {
 	start := time.Now()
 	j := state.Job{Job: sched.Job{Started: start}}
 	u := mac.Usage{Footprint: 2 * sched.MiB, Highest: 200 * sched.MiB, Disk: 20 * sched.MiB}
-	s.observe(&j, start.Add(window), []mac.Usage{u})
+	s.observe(&j, start.Add(window), 10, []mac.Usage{u})
 	if j.ProgressAt != s.last || j.Footprint != 2*sched.MiB || j.Highest != 200*sched.MiB {
 		t.Fatal(j)
 	}
-	s.observe(&j, start.Add(2*window), []mac.Usage{u})
+	s.observe(&j, start.Add(2*window), 10, []mac.Usage{u})
 	if s.last.Sub(j.ProgressAt) < window {
 		t.Fatal("disk activity counted twice")
 	}
@@ -150,5 +150,51 @@ func TestARepeatRunStartsFromWhatTheFirstOneShowed(t *testing.T) {
 	h.learn(again, sched.Run{Peak: 40 * sched.MiB, Cores: 1, Duration: time.Second, Clean: true}, m, now)
 	if e, _ := h.estimate(again, m, now); e.Memory != 40*sched.MiB {
 		t.Errorf("third run: %+v", e)
+	}
+}
+
+func TestShortLivedChildrenCount(t *testing.T) {
+	now := time.Now()
+	j := state.Job{Job: sched.Job{Started: now, ProgressAt: now}}
+	var s samples
+	shell := mac.Usage{ID: mac.ID{PID: 7}}
+	for n := 1; n <= 20; n++ {
+		// A second goes to children that no sample sees. Then one lives through two samples, and
+		// the shell gets its time again when it ends.
+		tree := []mac.Usage{shell}
+		if n <= 10 {
+			tree[0].Children = time.Duration(n) * time.Second
+		} else if n < 15 {
+			tree[0].Children = 10 * time.Second
+			tree = append(tree, mac.Usage{ID: mac.ID{PID: 8}, CPU: time.Duration(n-10) * time.Second})
+		} else {
+			tree[0].Children = time.Duration(n) * time.Second
+		}
+		s.observe(&j, now.Add(time.Duration(n)*time.Second), 10, tree)
+	}
+	if j.Cores < .99 || j.Cores > 1.01 || j.Demand != j.Cores || s.work != 20*time.Second || j.ProgressAt != s.last {
+		t.Error(j.Cores, j.Demand, s.work)
+	}
+}
+
+func TestAFullMacIsNotSlowedByOthers(t *testing.T) {
+	now := time.Now()
+	for cpus, want := range map[int]bool{10: false, 24: true} {
+		j := state.Job{Job: sched.Job{Started: now}}
+		var s samples
+		s.observe(&j, now.Add(window), cpus, []mac.Usage{{CPU: 10 * window, Runnable: 24 * window}})
+		if j.Slowed != want {
+			t.Errorf("10 cores of %d with work for 24: slowed %v", cpus, j.Slowed)
+		}
+	}
+}
+
+func TestAFailedFirstRunIsTheFirstOne(t *testing.T) {
+	h, m, now := loadHistory(""), sched.Machine{CPUs: 10, RAM: 16 * sched.GiB}, time.Now()
+	argv := []string{"cargo", "test"}
+	h.learn(h.identify(1, "a", argv), sched.Run{Peak: 800 * sched.MiB, Duration: 3 * time.Second}, m, now)
+	h.learn(h.identify(1, "a", argv), sched.Run{Peak: 2 * sched.MiB, Duration: time.Second, Clean: true}, m, now)
+	if e, _ := h.estimate(h.identify(1, "b", argv), m, now); e.Memory < 3*sched.GiB {
+		t.Error("a fresh folder expects only", e.Memory)
 	}
 }

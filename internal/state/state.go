@@ -38,8 +38,9 @@ type Past struct {
 // Job is a sched.Job with what a person or an agent needs to recognise it.
 type Job struct {
 	sched.Job
-	ProcessStart uint64 // with PID, identifies the process
-	Command      string // already safe to print
+	ProcessStart uint64    // with PID, identifies the process
+	Place        time.Time // its turn counts from here, which for a retry is before Submitted
+	Command      string    // already safe to print
 	Folder       string
 	Agent        string
 	Cores        float64 // used recently
