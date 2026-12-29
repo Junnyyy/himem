@@ -7,13 +7,10 @@ import (
 
 const (
 	recently  = 15 * time.Second // demand and progress are judged over this time
+	quiet     = time.Minute      // the peak of a light job is behind it when it has not grown for this long
+	quietBusy = 5 * time.Minute  // the same for a busy job, which may have a link step ahead
+	fade      = time.Minute      // the claim of a settled job falls to zero over this time
 	laneCores = 2
-)
-
-// These two are variables only so that the simulation can try other values.
-var (
-	quiet = time.Minute // a peak that has not grown for this long has settled
-	fade  = time.Minute // the claim of a settled job falls to zero over this time
 )
 
 // load is what the running jobs hold of the machine and what they leave.
@@ -64,10 +61,7 @@ func measure(s Snapshot) load {
 		now:     s.Now,
 		machine: s.Machine,
 		room:    s.Machine.Free - s.Machine.floor(),
-		cores:   1.5 * float64(s.Machine.CPUs),
-	}
-	if s.Machine.Hot {
-		l.cores = float64(s.Machine.CPUs)
+		cores:   s.Machine.coreLimit(),
 	}
 	for _, j := range s.Jobs {
 		if !j.Waiting() {
@@ -109,8 +103,8 @@ func (l *load) add(j Job) {
 	l.lane.cores += s.lane.cores
 	l.running[s.standing]++
 
-	at := j.Started.Add(j.Estimate.Duration)
-	if s.standing != idle && at.After(l.now) {
+	if left := j.Estimate.timeLeft(l.now.Sub(j.Started)); s.standing != idle && left > 0 {
+		at := l.now.Add(left)
 		i, _ := slices.BinarySearchFunc(l.ends, at, func(e end, at time.Time) int { return e.at.Compare(at) })
 		l.ends = slices.Insert(l.ends, i, end{at, s})
 	}
@@ -138,16 +132,16 @@ func (l *load) lack(j Job, spare lane) Reason {
 	switch {
 	case l.machine.MemoryShort:
 		return MemoryShort
+	case l.machine.Hot:
+		return TooHot
 	case memory > l.room && j.Estimate.Memory > l.room+l.held:
 		return NeedsApps
 	case memory > l.room:
 		return NeedsMemory
-	case cores <= l.cores:
-		return ""
-	case l.machine.Hot && cores <= l.cores+float64(l.machine.CPUs)/2:
-		return TooHot
+	case cores > l.cores:
+		return NeedsCores
 	}
-	return NeedsCores
+	return ""
 }
 
 func (l *load) laneTakes(j Job) bool {
@@ -169,24 +163,38 @@ func (j Job) peak() Bytes { return max(j.High, j.Footprint) }
 
 // demand is the estimate until the job has run long enough to be measured.
 func (j Job) demand(now time.Time) float64 {
-	if j.Waiting() || now.Sub(j.Started) < recently {
+	if j.Waiting() || j.Delegates || now.Sub(j.Started) < recently {
 		return j.Estimate.Cores
 	}
 	return j.Demand
 }
 
 func (j Job) progressing(now time.Time) bool {
-	return now.Sub(later(j.Started, j.ProgressAt)) < recently
+	return j.Delegates || now.Sub(later(j.Started, j.ProgressAt)) < recently
 }
 
-// settledFor is negative until the job has run for twice its usual time and its peak is quiet.
+// settledFor is negative until the peak of the job seems to be behind it: it is quiet, and
+// the job has run for twice its usual time.
 func (j Job) settledFor(now time.Time) time.Duration {
-	return min(now.Sub(j.Started)-2*j.Estimate.Duration, now.Sub(later(j.Started, j.GrewAt))-quiet)
+	flat := quiet
+	if j.demand(now) >= 1 {
+		flat = quietBusy
+	}
+	return min(now.Sub(j.Started)-2*j.Estimate.Duration, now.Sub(later(j.Started, j.GrewAt))-flat)
 }
 
-// claim is the memory the job has yet to use.
+// expected is the estimate, or a higher one once the job has proved it too low. A job that
+// himem did not admit has none.
+func (j Job) expected() Bytes {
+	if highest := max(j.Highest, j.Footprint); j.Estimate.Memory > 0 && highest > j.Estimate.Memory {
+		return max(j.Estimate.Most, highest*6/5)
+	}
+	return j.Estimate.Memory
+}
+
+// claim is the memory that the job has yet to use.
 func (j Job) claim(now time.Time) Bytes {
-	rest := max(0, j.Estimate.Memory-j.Footprint)
+	rest := max(0, j.expected()-j.Footprint)
 	since := j.settledFor(now)
 	switch {
 	case !j.progressing(now) || since >= fade:
