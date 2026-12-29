@@ -227,7 +227,9 @@ func (in *installer) job() error {
 	if exists && old != want && (known == nil || !slices.Contains(known.Added, old)) {
 		in.say("Left %s alone: %s.", in.short(path), "himem did not write what it holds")
 	} else if old != want {
-		if in.loaded() {
+		if on, err := in.loaded(); err != nil {
+			return err
+		} else if on {
 			in.onUndo(in.bootstrap)
 			if err := in.bootout(); err != nil {
 				return err
@@ -240,8 +242,8 @@ func (in *installer) job() error {
 			return err
 		}
 	}
-	if in.loaded() {
-		return nil
+	if on, err := in.loaded(); on || err != nil {
+		return err
 	}
 	in.onUndo(in.bootout)
 	if err := in.bootstrap(); err != nil {

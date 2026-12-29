@@ -20,8 +20,8 @@ type Config struct {
 	Label     string // launchd job
 	Binary    string // the himem to install
 	Tools     []string
-	Path      string // where to look for the tools
-	Launchctl func(args ...string) (output string, err error)
+	Path      string                                          // where to look for the tools
+	Launchctl func(args ...string) (output string, err error) // the error of exec.Cmd, for its exit code
 	Out       io.Writer
 }
 

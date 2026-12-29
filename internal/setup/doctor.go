@@ -109,7 +109,12 @@ func (d *checkup) job() {
 	if err != nil || text != d.plist() {
 		d.fail(d.short(d.plistPath())+" is missing or changed", "Delete it if it exists, then run `himem install`")
 	}
-	d.report(d.loaded(), "launchd knows "+d.Label, "launchd does not know "+d.Label,
+	on, err := d.loaded()
+	if err != nil {
+		d.fail(err.Error(), "Log in to this Mac's desktop and run `himem doctor` in a terminal there")
+		return
+	}
+	d.report(on, "launchd knows "+d.Label, "launchd does not know "+d.Label,
 		"Allow himem in System Settings > General > Login Items & Extensions, then run `himem install`")
 }
 

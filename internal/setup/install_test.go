@@ -2,7 +2,6 @@ package setup
 
 import (
 	"bytes"
-	"errors"
 	"fmt"
 	"io/fs"
 	"maps"
@@ -58,11 +57,16 @@ func (m *mac) write(path, text string, mode fs.FileMode) {
 	}
 }
 
+type exitCode int
+
+func (e exitCode) Error() string { return fmt.Sprintf("exit status %d", int(e)) }
+func (e exitCode) ExitCode() int { return int(e) }
+
 func (m *mac) launchctl(args ...string) (string, error) {
 	job := fmt.Sprintf("gui/%d/%s", os.Getuid(), m.Label)
 	switch {
 	case args[0] == m.refuse:
-		return "refused", errors.New("exit status 5")
+		return "refused", exitCode(5)
 	case args[0] == "bootstrap" && !m.loaded:
 		if _, err := os.Stat(args[2]); err != nil {
 			return "", err
@@ -75,7 +79,7 @@ func (m *mac) launchctl(args ...string) (string, error) {
 		}
 	case args[0] == "print" && m.loaded && args[1] == job:
 	default:
-		return "", errors.New("exit status 113")
+		return "Could not find service", exitCode(notFound)
 	}
 	return "", nil
 }
@@ -250,6 +254,20 @@ func TestInvalidSettingsAreReported(t *testing.T) {
 	}
 	if got := m.read(".claude/settings.json"); got != "{,}" {
 		t.Errorf("settings are %q", got)
+	}
+}
+
+func TestUninstallStopsWhenLaunchdDoesNotAnswer(t *testing.T) {
+	m := newMac(t, bothAgents)
+	m.install()
+	before := m.tree()
+	m.refuse = "print"
+	if err := m.Uninstall(); err == nil || !strings.HasSuffix(err.Error(), "Nothing was removed") {
+		t.Errorf("uninstall gave %v", err)
+	}
+	m.same("uninstall", before)
+	if failures, _ := m.doctor(); len(failures) != 1 || !strings.Contains(failures[0], "launchd did not say") {
+		t.Errorf("doctor said %q", failures)
 	}
 }
 

@@ -19,7 +19,11 @@ func (c Config) Uninstall() error {
 	if err != nil {
 		return err
 	}
-	here := isDir(c.at()) || c.loaded()
+	loaded, err := c.loaded()
+	if err != nil {
+		return fmt.Errorf("%w. Nothing was removed", err)
+	}
+	here := isDir(c.at()) || loaded
 
 	var errs []error
 	for _, file := range c.editedFiles(rec) {
@@ -29,7 +33,7 @@ func (c Config) Uninstall() error {
 		return fmt.Errorf("%w. himem is still installed. Correct this and run uninstall again", err)
 	}
 
-	if c.loaded() {
+	if loaded {
 		if err := c.bootout(); err != nil {
 			return err
 		}
