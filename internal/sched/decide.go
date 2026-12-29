@@ -3,10 +3,9 @@ package sched
 import "time"
 
 const (
-	noPassing  = 3 * time.Minute  // nothing passes a head that has waited this long
-	passUnsure = time.Minute      // others may pass a head with no predicted start for this long
-	quick      = 10 * time.Second // a job that takes less may pass any other head
 	patience   = 10 * time.Minute // a head waits no longer for jobs that have settled
+	quick      = 10 * time.Second // a job that takes less may delay the head, on its budget
+	leastDelay = 30 * time.Second // the smallest such budget
 )
 
 // Decide returns a verdict for each waiting job, in queue order.
@@ -18,14 +17,14 @@ func Decide(s Snapshot) []Decision {
 	l := measure(s)
 	verdicts := make([]Decision, 0, len(waiting))
 	blocked := make([]Job, 0, len(waiting))
-	var headWait time.Duration
+	var h head
 	for _, j := range waiting {
 		d := Decision{PID: j.PID}
 		if len(blocked) == 0 {
 			d.Start, d.Reason = l.admitHead(j)
 			d.Head = d.Start
 		} else {
-			d.Start, d.Reason = l.admitBehind(blocked[0], headWait, j)
+			d.Start, d.Reason, d.Delays = l.admitBehind(&h, j)
 		}
 		if d.Start {
 			l.start(j)
@@ -33,7 +32,11 @@ func Decide(s Snapshot) []Decision {
 			blocked = append(blocked, j)
 			d.Position = len(blocked)
 			if d.Position == 1 {
-				headWait = l.forecast(blocked)[0]
+				h = head{
+					Job:    j,
+					wait:   l.forecast(blocked)[0],
+					budget: max(leastDelay, j.Estimate.Duration/4) - s.Turns.of(j).Delayed,
+				}
 			}
 		}
 		verdicts = append(verdicts, d)
@@ -70,34 +73,43 @@ func (l *load) admitHead(j Job) (start bool, why Reason) {
 	return true, Alone
 }
 
-// admitBehind applies rules 3 and 4 to a job behind a blocked head.
-func (l *load) admitBehind(head Job, headWait time.Duration, j Job) (start bool, why Reason) {
-	lack := l.lack(j, lane{})
-	switch {
-	case l.laneTakes(j):
-		return true, Small
-	case lack != "":
-		return false, lack
-	case mayPass(l.now.Sub(head.Submitted), headWait, j.Estimate.Duration):
-		return true, Early
-	case head.Session != j.Session && head.Submitted.After(j.Submitted):
-		return false, NotItsTurn
-	}
-	return false, Behind
+// head is the blocked job that all others wait behind.
+type head struct {
+	Job
+	wait   time.Duration // predicted, or zero
+	budget time.Duration // left for short jobs that may delay it
 }
 
-// mayPass takes the time the head has waited, its predicted further wait, and the
-// usual run time of the job behind it. The last two are zero when unknown.
-func mayPass(waited, headWait, usual time.Duration) bool {
+// admitBehind applies rules 3 and 4 to a job behind the head. Delays is the PID of the head
+// when the job uses its budget.
+func (l *load) admitBehind(h *head, j Job) (start bool, why Reason, delays int) {
+	lack := l.lack(j, lane{})
+	longest := j.Estimate.longest()
 	switch {
-	case waited >= noPassing:
-		return false
-	case usual > 0 && usual < quick:
-		return true
-	case headWait == 0:
-		return waited < passUnsure
+	case l.laneTakes(j):
+		return true, Small, 0
+	case lack != "":
+		return false, lack, 0
+	case longest > 0 && l.fitsAtMost(j):
+		// Nobody can stop a job that passed and takes too long.
+		if j.Estimate.runs() >= 2 && longest*5/4 <= h.wait {
+			return true, Early, 0
+		}
+		if longest < quick && longest <= h.budget {
+			h.budget -= longest
+			return true, Early, h.PID
+		}
 	}
-	return usual > 0 && usual*5/4 <= headWait
+	if h.Session != j.Session && h.Submitted.After(j.Submitted) {
+		return false, NotItsTurn, 0
+	}
+	return false, Behind, 0
+}
+
+// fitsAtMost reports whether j fits even if it needs all of its 30-day peak.
+func (l *load) fitsAtMost(j Job) bool {
+	j.Estimate.Memory = max(j.Estimate.Memory, j.Estimate.Most)
+	return l.lack(j, lane{}) == ""
 }
 
 // forecast replays the queue against the usual run times. A wait is zero when it

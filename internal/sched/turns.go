@@ -144,5 +144,3 @@ func (m Machine) share(memory Bytes, cores float64) float64 {
 func (m Machine) cost(e Estimate) float64 {
 	return m.share(e.Memory, e.Cores) * cmp.Or(e.Duration, guess).Seconds()
 }
-
-func (e Estimate) longest() time.Duration { return slices.Max(e.Times[:]) }

@@ -2,6 +2,7 @@ package sched
 
 import (
 	"slices"
+	"strconv"
 	"testing"
 	"time"
 )
@@ -29,11 +30,24 @@ func runs(pid int, age time.Duration, opts ...option) Job {
 
 func needs(b Bytes) option             { return func(j *Job) { j.Estimate.Memory = b } }
 func cores(n float64) option           { return func(j *Job) { j.Estimate.Cores = n } }
-func usually(d time.Duration) option   { return func(j *Job) { j.Estimate.Duration = d } }
+func most(b Bytes) option              { return func(j *Job) { j.Estimate.Most = b } }
+func highest(b Bytes) option           { return func(j *Job) { j.Highest = b } }
+func delegates(j *Job)                 { j.Delegates = true }
 func holds(b Bytes) option             { return func(j *Job) { j.Footprint = b } }
 func demands(n float64) option         { return func(j *Job) { j.Demand = n } }
 func grew(ago time.Duration) option    { return func(j *Job) { j.GrewAt = now.Add(-ago) } }
 func stopped(ago time.Duration) option { return func(j *Job) { j.ProgressAt = now.Add(-ago) } }
+
+// usually sets the run times on record. The usual one is the middle one.
+func usually(times ...time.Duration) option {
+	return func(j *Job) {
+		j.Estimate.Duration = times[len(times)/2]
+		copy(j.Estimate.Times[:], times)
+	}
+}
+
+// often is a run time that five runs agree on.
+func often(d time.Duration) option { return usually(d, d, d, d, d) }
 
 // small is a job that himem knows to need 100 MiB and one core.
 func small(j *Job) {
@@ -69,9 +83,13 @@ func TestRules(t *testing.T) {
 			verdicts(queued(NeedsCores))},
 		{"then the measured one counts", air, jobs{runs(1, 15*time.Second, needs(0), cores(14), demands(1)), waits(2, 0)},
 			verdicts(started(Fits))},
-		{"heat lowers the core limit", hot(air), jobs{runs(1, time.Minute, needs(0), demands(9)), waits(2, 0)},
+		{"nothing fits while the Mac is hot", hot(air), jobs{runs(1, time.Minute, needs(0)), waits(2, 0, needs(MiB))},
 			verdicts(queued(TooHot))},
-		{"heat is not the reason when a cool Mac would not do", hot(air), jobs{runs(1, time.Minute, needs(0), demands(14)), waits(2, 0)},
+		{"but a job alone starts", hot(air), jobs{waits(1, 0), waits(2, 0)},
+			verdicts(started(Alone), queued(TooHot))},
+		{"and so does a small one", hot(air), jobs{runs(1, time.Minute), waits(2, 0, small)},
+			verdicts(started(Small))},
+		{"docker keeps its estimated cores", air, jobs{runs(1, time.Hour, needs(0), cores(14), demands(0), delegates), waits(2, 0)},
 			verdicts(queued(NeedsCores))},
 		{"nothing fits while memory is short", short(air), jobs{runs(1, time.Minute, needs(0)), waits(2, 0, needs(MiB))},
 			verdicts(queued(MemoryShort))},
@@ -87,13 +105,15 @@ func TestRules(t *testing.T) {
 			verdicts(started(Alone))},
 		{"attack-fable 2: a first build that runs for an hour still blocks", short(air), jobs{runs(1, time.Hour, holds(6*GiB)), waits(2, 9*time.Minute)},
 			verdicts(queued(MemoryShort))},
-		{"astra: so does one that has settled", short(air), jobs{runs(1, 11*time.Minute, grew(5*time.Minute)), waits(2, 9*time.Minute)},
+		{"astra: so does one that has settled", short(air), jobs{runs(1, 11*time.Minute, grew(7*time.Minute)), waits(2, 10*time.Minute-1)},
 			verdicts(queued(MemoryShort))},
 		{"until the head has waited 10 minutes", short(air), jobs{runs(1, 11*time.Minute, grew(5*time.Minute)), waits(2, 10*time.Minute)},
 			verdicts(started(Settled))},
 		{"but a job that still grows blocks for longer", short(air), jobs{runs(1, time.Hour), waits(2, 20*time.Minute)},
 			verdicts(queued(MemoryShort))},
-		{"and so does one within twice its usual time", short(air), jobs{runs(1, 19*time.Minute, usually(10*time.Minute), grew(5*time.Minute)), waits(2, 11*time.Minute)},
+		{"and so does one within twice its usual time", short(air), jobs{runs(1, 19*time.Minute, often(10*time.Minute), grew(5*time.Minute)), waits(2, 11*time.Minute)},
+			verdicts(queued(MemoryShort))},
+		{"docker blocks although its own processes do nothing", short(air), jobs{runs(1, time.Hour, stopped(time.Hour), delegates), waits(2, 0)},
 			verdicts(queued(MemoryShort))},
 		{"astra: a light watcher blocks nobody once its claim is gone", short(air), jobs{runs(1, 2*time.Minute, grew(2*time.Minute), demands(0.3)), waits(2, 0)},
 			verdicts(started(Settled))},
@@ -105,8 +125,8 @@ func TestRules(t *testing.T) {
 			verdicts(started(Small), started(Small), queued(MemoryShort))},
 		{"astra: and two cores, also when hot", short(hot(air)), jobs{runs(1, time.Minute, demands(9)), runs(2, time.Second, small), runs(3, time.Second, small, func(j *Job) { j.High = MiB }), waits(4, 0, small, func(j *Job) { j.High = MiB })},
 			verdicts(queued(MemoryShort))},
-		{"astra: a small job that needs many cores is not small", hot(air), jobs{runs(1, time.Minute, demands(9)), waits(2, 0, small, cores(5))},
-			verdicts(queued(TooHot))},
+		{"astra: a small job that needs many cores is not small", short(air), jobs{runs(1, time.Minute), waits(2, 0, small, cores(5))},
+			verdicts(queued(MemoryShort))},
 		{"without a clean run nothing is known to be small", short(air), jobs{runs(1, time.Minute), waits(2, 0, small, func(j *Job) { j.High = 0 })},
 			verdicts(queued(MemoryShort))},
 		{"astra: small jobs do not take the head's memory", withFree(air, 4*GiB-200*MiB), jobs{runs(1, time.Minute, needs(0)), runs(2, time.Second, small), runs(3, time.Second, small), waits(4, 0)},
@@ -114,27 +134,29 @@ func TestRules(t *testing.T) {
 		{"astra: nor do they block it when memory is short", short(air), jobs{runs(1, time.Second, small), waits(2, 0)},
 			verdicts(started(Settled))},
 
-		// Rule 4.
-		{"a job that ends before the head can start passes", air, jobs{runs(1, time.Minute, usually(3*time.Minute)), waits(2, 90*time.Second, needs(4*GiB)), waits(3, 0, needs(GiB), usually(96*time.Second))},
+		// Rule 4. The head needs 4 GiB and waits for job 1, which ends in 2 minutes or is unknown.
+		{"a job that ends before the head can start passes", air, jobs{runs(1, time.Minute, often(3*time.Minute)), waits(2, time.Hour, needs(4*GiB)), waits(3, 0, needs(GiB), usually(time.Second, 96*time.Second))},
 			verdicts(queued(NeedsMemory), started(Early))},
-		{"a longer one does not", air, jobs{runs(1, time.Minute, usually(3*time.Minute)), waits(2, 90*time.Second, needs(4*GiB)), waits(3, 0, needs(GiB), usually(97*time.Second))},
+		{"judged by its longest run with a quarter on top", air, jobs{runs(1, time.Minute, often(3*time.Minute)), waits(2, 0, needs(4*GiB)), waits(3, 0, needs(GiB), usually(97*time.Second, time.Second, time.Second))},
 			verdicts(queued(NeedsMemory), queued(Behind))},
-		{"nor does one that has never run", air, jobs{runs(1, time.Minute, usually(3*time.Minute)), waits(2, 0, needs(4*GiB)), waits(3, 0, needs(GiB))},
+		{"one run is not enough to tell", air, jobs{runs(1, time.Minute, often(3*time.Minute)), waits(2, 0, needs(4*GiB)), waits(3, 0, needs(GiB), usually(time.Minute))},
 			verdicts(queued(NeedsMemory), queued(Behind))},
-		{"a job under 10 s passes a head with no predicted start", air, jobs{runs(1, time.Minute), waits(2, 179*time.Second, needs(4*GiB)), waits(3, 0, needs(GiB), usually(9*time.Second))},
-			verdicts(queued(NeedsMemory), started(Early))},
-		{"any job passes such a head for 60 s", air, jobs{runs(1, time.Minute), waits(2, 59*time.Second, needs(4*GiB)), waits(3, 0, needs(GiB))},
-			verdicts(queued(NeedsMemory), started(Early))},
-		{"and then no longer", air, jobs{runs(1, time.Minute), waits(2, time.Minute, needs(4*GiB)), waits(3, 0, needs(GiB))},
+		{"an unknown command never passes", air, jobs{runs(1, time.Minute, often(3*time.Minute)), waits(2, 0, needs(4*GiB)), waits(3, 0, needs(GiB))},
 			verdicts(queued(NeedsMemory), queued(Behind))},
-		{"nothing passes a head that has waited 3 minutes", air, jobs{runs(1, time.Minute), waits(2, 3*time.Minute, needs(4*GiB)), waits(3, 0, needs(GiB), usually(time.Second))},
+		{"a job must fit with all of its 30-day peak to pass", air, jobs{runs(1, time.Minute, often(3*time.Minute)), waits(2, 0, needs(4*GiB)), waits(3, 0, needs(GiB), most(3*GiB), often(time.Minute))},
 			verdicts(queued(NeedsMemory), queued(Behind))},
+		{"jobs under 10 s pass until 30 s are used up", air, jobs{runs(1, time.Minute), waits(2, time.Hour, needs(4*GiB)), waits(3, 0, needs(100*MiB), often(9*time.Second)), waits(4, 0, needs(100*MiB), often(9*time.Second)), waits(5, 0, needs(100*MiB), often(9*time.Second)), waits(6, 0, needs(100*MiB), often(9*time.Second)), waits(7, 0, needs(100*MiB), often(3*time.Second))},
+			verdicts(queued(NeedsMemory), started(Early), started(Early), started(Early), queued(Behind), started(Early))},
+		{"or a quarter of the head's usual run", air, jobs{runs(1, time.Minute), waits(2, 0, needs(4*GiB), often(144*time.Second)), waits(3, 0, needs(100*MiB), often(9*time.Second)), waits(4, 0, needs(100*MiB), often(9*time.Second)), waits(5, 0, needs(100*MiB), often(9*time.Second)), waits(6, 0, needs(100*MiB), often(9*time.Second)), waits(7, 0, needs(100*MiB), often(9*time.Second))},
+			verdicts(queued(NeedsMemory), started(Early), started(Early), started(Early), started(Early), queued(Behind))},
 		{"a job behind the head that does not fit names its own reason", air, jobs{runs(1, time.Minute, demands(14)), waits(2, 0, needs(4*GiB)), waits(3, 0, needs(GiB))},
 			verdicts(queued(NeedsMemory), queued(NeedsCores))},
 
 		// Claims.
-		{"attack-fable 5: an unknown command that stays small gives its claim back after 2 minutes", air, jobs{runs(1, 2*time.Minute, grew(2*time.Minute), holds(200*MiB)), waits(2, 0)},
+		{"attack-fable 5: a light unknown command gives its claim back after 2 minutes", air, jobs{runs(1, 2*time.Minute, grew(2*time.Minute), holds(200*MiB), demands(0.5)), waits(2, 0)},
 			verdicts(started(Fits))},
+		{"a busy one keeps it, because a link step may come", air, jobs{runs(1, 5*time.Minute, grew(5*time.Minute), holds(200*MiB)), waits(2, 0)},
+			verdicts(queued(NeedsMemory))},
 		{"attack-fable 5: two servers that use little do not fill the processor", withFree(air, 12*GiB), jobs{runs(1, 15*time.Second, cores(7.5), demands(0.15)), runs(2, 15*time.Second, cores(7.5), demands(0.15)), waits(3, 0)},
 			verdicts(started(Fits))},
 		{"attack-fable 1: a job that himem did not admit reserves nothing", air, jobs{runs(1, time.Second, needs(0), cores(0), holds(0)), waits(2, 0)},
@@ -162,12 +184,19 @@ func TestClaimFades(t *testing.T) {
 		want Bytes
 	}{
 		{"while it grows", room(), -2 * GiB},
-		{"60 s after it last grew", room(grew(time.Minute)), -2 * GiB},
-		{"half way", room(grew(90 * time.Second)), -GiB},
-		{"60 s later", room(grew(2 * time.Minute)), 0},
-		{"within twice its usual time", room(grew(time.Hour), usually(31*time.Minute)), -2 * GiB},
-		{"just past twice its usual time", room(grew(time.Hour), usually(29*time.Minute+45*time.Second)), -GiB},
-		{"above its estimate", room(holds(4 * GiB)), 0},
+		{"busy, 5 min after it last grew", room(grew(5 * time.Minute)), -2 * GiB},
+		{"half way", room(grew(5*time.Minute + 30*time.Second)), -GiB},
+		{"60 s later", room(grew(6 * time.Minute)), 0},
+		{"light, 60 s after it last grew", room(demands(0.9), grew(time.Minute)), -2 * GiB},
+		{"half way", room(demands(0.9), grew(90*time.Second)), -GiB},
+		{"60 s later", room(demands(0.9), grew(2*time.Minute)), 0},
+		{"within twice its usual time", room(grew(time.Hour), often(31*time.Minute)), -2 * GiB},
+		{"just past twice its usual time", room(grew(time.Hour), often(29*time.Minute+45*time.Second)), -GiB},
+		{"above its estimate, a fifth more", room(holds(5 * GiB)), -GiB},
+		{"or all of its 30-day peak", room(holds(5*GiB), most(9*GiB)), -4 * GiB},
+		{"measured from its highest footprint", room(highest(5 * GiB)), -5 * GiB},
+		{"at its estimate", room(holds(3 * GiB)), 0},
+		{"never admitted by himem", room(needs(0), holds(5*GiB)), 0},
 	} {
 		if c.got != c.want {
 			t.Errorf("%s: %d MiB, want %d MiB", c.name, c.got/MiB, c.want/MiB)
@@ -191,21 +220,23 @@ func TestWait(t *testing.T) {
 		jobs []Job
 		want []time.Duration
 	}{
-		{"until enough memory is free", air, []Job{runs(1, m, usually(2*m)), runs(2, m, usually(4*m)), waits(3, m, needs(2*GiB))},
+		{"until enough memory is free", air, []Job{runs(1, m, often(2*m)), runs(2, m, often(4*m)), waits(3, m, needs(2*GiB))},
 			[]time.Duration{m}},
-		{"until the last job ends when nothing smaller helps", air, []Job{runs(1, m, usually(2*m)), runs(2, m, usually(4*m)), waits(3, m, needs(30*GiB))},
+		{"until the last job ends when nothing smaller helps", air, []Job{runs(1, m, often(2*m)), runs(2, m, often(4*m)), waits(3, m, needs(30*GiB))},
 			[]time.Duration{3 * m}},
-		{"until the last job ends while memory is short", short(air), []Job{runs(1, m, usually(2*m)), runs(2, m, usually(4*m)), waits(3, m, needs(MiB))},
+		{"until the last job ends while memory is short", short(air), []Job{runs(1, m, often(2*m)), runs(2, m, often(4*m)), waits(3, m, needs(MiB))},
 			[]time.Duration{3 * m}},
-		{"the next job also waits for the head", air, []Job{runs(1, m, usually(2*m)), waits(2, m, needs(4*GiB), usually(5*m)), waits(3, m, needs(4*GiB))},
+		{"the next job also waits for the head", air, []Job{runs(1, m, often(2*m)), waits(2, m, needs(4*GiB), often(5*m)), waits(3, m, needs(4*GiB))},
 			[]time.Duration{m, 6 * m}},
-		{"unknown behind a head that has never run", air, []Job{runs(1, m, usually(2*m)), waits(2, m, needs(4*GiB)), waits(3, m, needs(4*GiB))},
+		{"unknown behind a head that has never run", air, []Job{runs(1, m, often(2*m)), waits(2, m, needs(4*GiB)), waits(3, m, needs(4*GiB))},
 			[]time.Duration{m, 0}},
 		{"unknown when it depends on a job that has never run", air, []Job{runs(1, m), waits(2, m, needs(4*GiB))},
 			[]time.Duration{0}},
-		{"known when the job that has never run does not matter", withFree(air, 5*GiB), []Job{runs(1, m, needs(0)), runs(2, m, usually(3*m)), waits(3, m, needs(4*GiB))},
+		{"known when the job that has never run does not matter", withFree(air, 5*GiB), []Job{runs(1, m, needs(0)), runs(2, m, often(3*m)), waits(3, m, needs(4*GiB))},
 			[]time.Duration{2 * m}},
-		{"unknown when the job is past its usual time", air, []Job{runs(1, 2*m, usually(2*m)), waits(2, m, needs(4*GiB))},
+		{"the mean of the longer past runs", air, []Job{runs(1, 2*m, usually(m, m, 3*m, 5*m)), waits(2, m, needs(4*GiB))},
+			[]time.Duration{2 * m}},
+		{"unknown when the job has outlived them all", air, []Job{runs(1, 2*m, often(2*m)), waits(2, m, needs(4*GiB))},
 			[]time.Duration{0}},
 	} {
 		var got []time.Duration
@@ -218,5 +249,51 @@ func TestWait(t *testing.T) {
 		if !slices.Equal(got, c.want) {
 			t.Errorf("%s: %v, want %v", c.name, got, c.want)
 		}
+	}
+}
+
+func TestTheBudgetIsSpentOnce(t *testing.T) {
+	jobs := []Job{runs(1, time.Minute), waits(2, time.Minute, needs(4*GiB))}
+	s := Snapshot{Now: now, Machine: air, Jobs: jobs}
+	passed := 0
+	for pid := 3; pid < 20; pid++ {
+		s.Jobs = append(slices.Clone(jobs), waits(pid, 0, needs(100*MiB), often(9*time.Second)))
+		s.Turns.Observe(s)
+		if d := Decide(s)[1]; d.Start {
+			passed++
+			s.Turns.Start(s.Machine, s.Jobs[2], d)
+		}
+	}
+	if passed != 3 {
+		t.Errorf("%d jobs of 9 s passed one head on a budget of 30 s", passed)
+	}
+}
+
+func TestAnEmptyQueueAllocatesNothing(t *testing.T) {
+	s := Snapshot{Now: now, Machine: air, Jobs: []Job{runs(1, time.Minute), runs(2, time.Minute)}}
+	s.Turns.Observe(s)
+	if n := testing.AllocsPerRun(100, func() { s.Turns.Observe(s); Decide(s) }); n > 0 {
+		t.Errorf("%v allocations", n)
+	}
+}
+
+func BenchmarkDecide(b *testing.B) {
+	for _, waiting := range []int{0, 90} {
+		s := Snapshot{Now: now, Machine: air}
+		for pid := range 10 {
+			s.Jobs = append(s.Jobs, runs(pid+1, time.Minute, often(5*time.Minute)))
+		}
+		for pid := range waiting {
+			j := waits(pid+11, time.Minute, often(time.Minute))
+			j.Session = string(rune('a' + pid%5))
+			s.Jobs = append(s.Jobs, j)
+		}
+		b.Run(strconv.Itoa(waiting)+" waiting", func(b *testing.B) {
+			b.ReportAllocs()
+			for b.Loop() {
+				s.Turns.Observe(s)
+				Decide(s)
+			}
+		})
 	}
 }
