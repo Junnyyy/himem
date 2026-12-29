@@ -10,23 +10,14 @@ import (
 
 	"github.com/Junnyyy/himem/internal/caller"
 	"github.com/Junnyyy/himem/internal/sched"
+	"github.com/Junnyyy/himem/internal/words"
 )
 
 var messages = struct {
-	reason                                                map[sched.Reason]string
 	queued, still, expected, unknown, instructions, retry string
 	start, waited, alone, settled, short, busy            string
 	stopped, unscheduled, missing, failed                 string
 }{
-	reason: map[sched.Reason]string{
-		sched.NeedsMemory: "Other agents' commands are using the memory it needs.",
-		sched.NeedsApps:   "Other apps on this Mac are using the memory it needs.",
-		sched.NeedsCores:  "Other agents' commands are using all processor cores.",
-		sched.TooHot:      "The Mac is too hot to run more than one command.",
-		sched.MemoryShort: "macOS reports that memory is short.",
-		sched.NotItsTurn:  "Another agent has had less of this Mac, so its command goes first.",
-		sched.Behind:      "Another command is next in line for the free memory.",
-	},
 	queued:       "himem: NOT STARTED YET: %s is queued, position %d of %d for now. %s",
 	still:        "himem: still queued after %s: %s, position %d of %d for now. %s",
 	expected:     "Expected start: in about %s.",
@@ -36,7 +27,7 @@ var messages = struct {
 	start:        "himem: starting %s now.",
 	waited:       "himem: starting %s now, after %s in the queue. The output below is its own.",
 	alone:        " Memory is short, but no other agent command is running, so waiting would not help. It may be slow.",
-	settled:      " Memory is short, and the commands ahead show no sign of ending. It may be slow.",
+	settled:      " Memory is short, and waiting for the commands ahead would not help. It may be slow.",
 	short:        " Memory is short. It may be slow.",
 	busy:         " Other work is using most of the processor, so it may be slow. `himem status` shows whether it is making progress.",
 	stopped:      "himem: stopped while still queued. %s never started, so this is not a failure of the command.",
@@ -44,8 +35,6 @@ var messages = struct {
 	missing:      "himem: could not find the real %s on PATH.",
 	failed:       "himem: could not execute %s.",
 }
-
-var denials = []string{"sandbox", "permission denied", "operation not permitted", "read-only file system", "failed to write file", "seccomp", "landlock"}
 
 // Only a plain prefix is public. The full argv is used solely for hashing.
 func display(argv []string) string {
@@ -60,10 +49,8 @@ func display(argv []string) string {
 		}
 		out += " " + a
 	}
-	for _, s := range denials {
-		if strings.Contains(strings.ToLower(out), s) {
-			return name
-		}
+	if words.Denial.MatchString(out) {
+		return name
 	}
 	return out
 }
@@ -91,7 +78,7 @@ func queueText(command string, d sched.Decision, total int, waited time.Duration
 	if !first {
 		return []string{fmt.Sprintf(messages.still, duration(waited), cmd, d.Position, total, when)}
 	}
-	return []string{fmt.Sprintf(messages.queued, cmd, d.Position, total, messages.reason[d.Reason]), fmt.Sprintf(messages.instructions, when), messages.retry}
+	return []string{fmt.Sprintf(messages.queued, cmd, d.Position, total, words.Why(d.Reason)), fmt.Sprintf(messages.instructions, when), messages.retry}
 }
 
 func startText(command string, reason sched.Reason, waited time.Duration, queued, short, busy, alone bool) string {

@@ -220,7 +220,7 @@ Later lines:
 | Started by rule 2 while memory is short | ``himem: starting `cargo test` now. Memory is short, but no other agent command is running, so waiting would not help. It may be slow.`` |
 | Started while other work fills the processor | ``himem: starting `cargo test` now. Other work is using most of the processor, so it may be slow. `himem status` shows whether it is making progress.`` |
 | Stopped by a signal while queued | ``himem: stopped while still queued. `cargo test` never started, so this is not a failure of the command.`` |
-| Started by rule 2 past a settled job | ``himem: starting `cargo test` now. Memory is short, and the commands ahead show no sign of ending. It may be slow.`` |
+| Started by rule 2 past a settled job | ``himem: starting `cargo test` now. Memory is short, and waiting for the commands ahead would not help. It may be slow.`` |
 | himem cannot schedule | ``himem: starting `cargo test` now without scheduling, because himem is not answering. The command itself is not affected.`` |
 
 Rules for every message:

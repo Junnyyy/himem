@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/Junnyyy/himem/internal/sched"
+	"github.com/Junnyyy/himem/internal/words"
 )
 
 func TestMessages(t *testing.T) {
@@ -20,10 +21,8 @@ func TestMessages(t *testing.T) {
 		}
 	}
 	all := fmt.Sprint(messages, Notices(argv))
-	for _, bad := range append(denials, "--token", "secret") {
-		if strings.Contains(strings.ToLower(all), bad) {
-			t.Errorf("message contains %s", bad)
-		}
+	if bad := words.Denial.FindString(all); bad != "" || strings.Contains(strings.ToLower(all), "secret") {
+		t.Errorf("%q in %s", bad, all)
 	}
 	if !strings.Contains(Notices(argv).Unscheduled, "starting") {
 		t.Error("fail-open without starting")
@@ -44,7 +43,7 @@ func TestMessages(t *testing.T) {
 	for _, reason := range []sched.Reason{sched.NeedsApps, sched.NeedsMemory, sched.NeedsCores, sched.TooHot, sched.MemoryShort, sched.Behind, sched.NotItsTurn} {
 		d := sched.Decision{Position: 1, Reason: reason}
 		lines := queueText("make", d, 2, time.Second, true)
-		if len(lines) != 3 || !strings.Contains(lines[0], "position 1 of 2 for now") || messages.reason[reason] == "" || !strings.Contains(lines[1], "because") {
+		if len(lines) != 3 || !strings.Contains(lines[0], "position 1 of 2 for now") || words.Why(reason) == "" || !strings.Contains(lines[1], "because") {
 			t.Error(lines)
 		}
 		d.Wait = 40 * time.Second
