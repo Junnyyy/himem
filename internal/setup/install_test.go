@@ -232,8 +232,11 @@ func TestUninstallRestoresEveryByte(t *testing.T) {
 			m.install()
 			m.install()
 			// What a daemon leaves behind.
-			for _, file := range []string{"state.json", "history.json", "state.json.tmp12", "run/811"} {
+			for _, file := range []string{"state.json", "history.json", "state.json.himem-12", "bin/himem.himem-7"} {
 				m.write(m.at(file), "{}", 0o600)
+			}
+			if err := errorsOf(unix.Mkfifo(m.at("run/811"), 0o600), unix.Mkfifo(m.at("run/812.himem-3"), 0o600)); err != nil {
+				t.Fatal(err)
 			}
 			m.uninstall()
 			m.same("uninstall", before)
@@ -492,12 +495,50 @@ func TestEditedEntriesStay(t *testing.T) {
 func TestUninstallKeepsAStrangersFile(t *testing.T) {
 	m := newMac(t, nil)
 	m.install()
-	m.write(m.at("bin", "mine"), "keep", 0o755)
-	if out := m.uninstall(); !strings.Contains(out, "Left ~/.himem: it holds bin, which himem did not make.") {
+	names := []string{
+		"bin/himem.old", "bin/mine", "history.json.bak", "installed.json.himem-1x", "path.zsh.orig", "queue-notes", "run/12", "run/notes.txt",
+	}
+	for _, name := range names {
+		m.write(m.at(name), "keep", 0o755)
+	}
+	if err := os.Symlink("../bin/mine", m.at("bin/tool")); err != nil {
+		t.Fatal(err)
+	}
+	want := "Left ~/.himem: it holds bin/himem.old, bin/mine, bin/tool, " + strings.Join(names[2:], ", ") + ", which himem did not make."
+	if out := m.uninstall(); !strings.Contains(out, want) {
 		t.Errorf("uninstall said\n%s", out)
 	}
-	if m.read(".himem/bin/mine") != "keep" {
-		t.Error("the file changed")
+	for _, name := range names {
+		if m.read(filepath.Join(".himem", name)) != "keep" {
+			t.Errorf("%s changed", name)
+		}
+	}
+	if out := m.uninstall(); !strings.HasSuffix(out, "himem is not installed.\n") {
+		t.Errorf("a second uninstall said\n%s", out)
+	}
+}
+
+func TestLinkedFoldersAreNotFollowed(t *testing.T) {
+	for link, files := range map[string]map[string]string{
+		".himem":     {"mine/run/notes": "mine", "mine/queue": "mine", "mine/bin/himem": "mine"},
+		".himem/bin": {"mine/himem": "mine", ".himem/run/811": "mine"},
+		".himem/run": {"mine/811": "mine", ".himem/notes": "mine"},
+	} {
+		t.Run(link, func(t *testing.T) {
+			m := newMac(t, files)
+			if err := os.Symlink(m.Home+"/mine", filepath.Join(m.Home, link)); err != nil {
+				t.Fatal(err)
+			}
+			before := m.tree()
+			if err := m.Install(); err == nil || !strings.Contains(err.Error(), "Move it away") {
+				t.Errorf("install gave %v", err)
+			}
+			m.same("install", before)
+			if out := m.uninstall(); !strings.Contains(out, "Left ~/.himem: it ") {
+				t.Errorf("uninstall said\n%s", out)
+			}
+			m.same("uninstall", before)
+		})
 	}
 }
 

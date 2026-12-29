@@ -34,12 +34,14 @@ func (e *edited) learn(added version) {
 	}
 }
 
+const recordName = "installed.json"
+
 func (c Config) loadRecord() (record, error) {
 	var r record
 	if !isDir(c.at()) {
 		return r, nil
 	}
-	data, err := os.ReadFile(c.at("installed.json"))
+	data, err := os.ReadFile(c.at(recordName))
 	if errors.Is(err, fs.ErrNotExist) {
 		return r, nil
 	}

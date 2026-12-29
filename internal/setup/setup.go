@@ -42,6 +42,11 @@ func (c Config) at(elem ...string) string {
 	return filepath.Join(append([]string{c.Home, ".himem"}, elem...)...)
 }
 
+// installed reports whether an install left something behind, complete or not.
+func (c Config) installed() bool {
+	return exists(c.at("bin", "himem")) || exists(c.at(recordName))
+}
+
 func (c Config) say(format string, args ...any) {
 	fmt.Fprintf(c.Out, format+"\n", args...)
 }
@@ -67,6 +72,11 @@ func (c Config) find(tool string) (string, bool) {
 		}
 	}
 	return "", false
+}
+
+func exists(path string) bool {
+	_, err := os.Lstat(path)
+	return err == nil
 }
 
 func isDir(path string) bool {

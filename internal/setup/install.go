@@ -62,72 +62,87 @@ func (in *installer) did(format string, args ...any) {
 	in.say(format, args...)
 }
 
-// files makes ~/.himem. The queue, the bell and the daemon's lock are only ever created: a
-// daemon and its callers meet at the inode, so a new file would split them.
+// files makes ~/.himem, or repairs it. The queue, the bell and the daemon's lock are only ever
+// created: a daemon and its callers meet at the inode, so a new file would split them.
 func (in *installer) files() error {
-	root := in.at()
-	if _, err := os.Stat(root); errors.Is(err, fs.ErrNotExist) {
-		if err := os.Mkdir(root, 0o700); err != nil {
+	if !exists(in.at()) {
+		if err := os.Mkdir(in.at(), 0o700); err != nil {
 			return err
 		}
-		in.onUndo(func() error { return os.RemoveAll(root) })
-		in.did("Created %s", in.short(root))
+		in.onUndo(in.removeOwn)
+		in.did("Created %s", in.short(in.at()))
 	}
-	if err := in.private(root); err != nil {
-		return err
-	}
-	file := func(path string) error { return create(path, "", 0o600) }
-	folder := func(path string) error { return os.Mkdir(path, 0o700) }
-	pipe := func(path string) error { return unix.Mkfifo(path, 0o600) }
-	for _, own := range []struct {
-		name string
-		kind fs.FileMode
-		make func(string) error
-	}{
-		{"queue", 0, file}, {"daemon.lock", 0, file}, {"bell", fs.ModeNamedPipe, pipe},
-		{"run", fs.ModeDir, folder}, {"bin", fs.ModeDir, folder},
-	} {
-		path := in.at(own.name)
-		info, err := os.Lstat(path)
-		if err == nil {
-			if info.Mode().Type() != own.kind {
-				return fmt.Errorf("%s is not what himem made. Move it away and run this again", path)
-			}
-			continue
-		}
-		if err := own.make(path); err != nil {
+	for _, own := range layout {
+		if err := in.checkOwn(own); err != nil {
 			return err
 		}
-		in.onUndo(func() error { return os.Remove(path) })
-		in.did("Created %s", in.short(path))
 	}
 	binary, err := os.ReadFile(in.Binary)
 	if err != nil {
 		return err
 	}
-	if err := in.put(in.at("bin", "himem"), string(binary), 0o755); err != nil {
-		return err
+	text := map[string]string{"bin/himem": string(binary), "path.zsh": pathZsh}
+	for _, own := range layout {
+		if err := in.makeOwn(own, text[own.name]); err != nil {
+			return err
+		}
 	}
-	return in.put(in.at("path.zsh"), pathZsh, 0o600)
+	return nil
 }
 
-func (in *installer) private(root string) error {
-	info, err := os.Stat(root)
+// checkOwn corrects the mode of what is there, and stops at anything himem did not make.
+func (in *installer) checkOwn(own own) error {
+	path := in.at(own.name)
+	info, err := os.Lstat(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
 	if err != nil {
 		return err
 	}
-	if !info.IsDir() {
-		return fmt.Errorf("%s is not a folder. Move it away and run this again", root)
+	if info.Mode().Type() != own.mode.Type() {
+		return notOurs(path)
 	}
 	mode := info.Mode().Perm()
-	if mode == 0o700 {
+	if mode == own.mode.Perm() {
 		return nil
 	}
-	if err := os.Chmod(root, 0o700); err != nil {
+	if err := os.Chmod(path, own.mode.Perm()); err != nil {
 		return err
 	}
-	in.onUndo(func() error { return os.Chmod(root, mode) })
-	in.did("Made %s private", in.short(root))
+	in.onUndo(func() error { return os.Chmod(path, mode) })
+	in.did("Corrected the mode of %s", in.short(path))
+	return nil
+}
+
+func (in *installer) makeOwn(own own, text string) error {
+	path := in.at(own.name)
+	switch {
+	case own.name == recordName:
+		return nil // saved when there is something to record
+	case text != "":
+		return in.put(path, text, own.mode)
+	case exists(path):
+		return nil
+	case own.mode.IsRegular():
+		return in.put(path, "", own.mode)
+	}
+	mk := unix.Mkfifo
+	if own.mode.IsDir() {
+		mk = unix.Mkdir
+	}
+	if err := mk(path, uint32(own.mode.Perm())); err != nil {
+		return fmt.Errorf("%s: %w", path, err)
+	}
+	in.onUndo(func() error {
+		if own.mode.IsDir() {
+			if _, err := in.sweep(own.name); err != nil {
+				return err
+			}
+		}
+		return os.Remove(path)
+	})
+	in.did("Created %s", in.short(path))
 	return nil
 }
 
@@ -160,13 +175,6 @@ func (in *installer) put(path, text string, mode fs.FileMode) error {
 	return nil
 }
 
-func removeIfThere(path string) error {
-	if err := os.Remove(path); !errors.Is(err, fs.ErrNotExist) {
-		return err
-	}
-	return nil
-}
-
 // shims links every managed tool this Mac has. A shim for a missing tool would make scripts
 // believe the tool is there.
 func (in *installer) shims() error {
@@ -178,6 +186,9 @@ func (in *installer) shims() error {
 		path := in.at("bin", tool)
 		if isShim(path) {
 			continue
+		}
+		if exists(path) {
+			return notOurs(path)
 		}
 		if err := os.Symlink("himem", path); err != nil {
 			return err
@@ -207,11 +218,6 @@ func (in *installer) shims() error {
 		in.did("Removed shims for tools that are not on PATH: %s", strings.Join(removed, ", "))
 	}
 	return nil
-}
-
-func isShim(path string) bool {
-	target, err := os.Readlink(path)
-	return err == nil && target == "himem"
 }
 
 func (in *installer) job() error {

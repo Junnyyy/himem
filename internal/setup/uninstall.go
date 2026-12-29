@@ -4,9 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"path/filepath"
 	"slices"
-	"strings"
 )
 
 // Uninstall takes out what Install put in and leaves the rest of each file as it is. Commands
@@ -23,7 +21,7 @@ func (c Config) Uninstall() error {
 	if err != nil {
 		return fmt.Errorf("%w. Nothing was removed", err)
 	}
-	here := isDir(c.at()) || loaded
+	here := loaded || c.installed()
 
 	var errs []error
 	for _, file := range c.editedFiles(rec) {
@@ -141,54 +139,4 @@ func (c Config) cleanPlist(rec record) error {
 	}
 	c.say("Deleted %s", c.short(path))
 	return nil
-}
-
-// removeOwn deletes ~/.himem by name, so a file that someone else put there survives. The
-// record goes last, so an interrupted run can be repeated.
-func (c Config) removeOwn() error {
-	root := c.at()
-	if !isDir(root) {
-		return nil
-	}
-	entries, err := os.ReadDir(c.at("bin"))
-	if err != nil && !errors.Is(err, os.ErrNotExist) {
-		return err
-	}
-	for _, entry := range entries {
-		path := c.at("bin", entry.Name())
-		if entry.Name() == "himem" || strings.HasPrefix(entry.Name(), "himem.himem-") || isShim(path) {
-			if err := os.Remove(path); err != nil {
-				return err
-			}
-		}
-	}
-	os.Remove(c.at("bin"))
-	if err := os.RemoveAll(c.at("run")); err != nil {
-		return err
-	}
-	for _, name := range []string{"queue", "bell", "daemon.lock", "path.zsh", "state.json", "history.json", "installed.json"} {
-		// The daemon and the installer write beside a file and rename, so one may have a leftover.
-		paths, err := filepath.Glob(globEscape(root) + "/" + name + "*")
-		if err != nil {
-			return err
-		}
-		for _, path := range paths {
-			if err := os.Remove(path); err != nil {
-				return err
-			}
-		}
-	}
-	if left, err := os.ReadDir(root); err == nil && len(left) > 0 {
-		c.say("Left %s: it holds %s, which himem did not make.", c.short(root), left[0].Name())
-		return nil
-	}
-	if err := os.Remove(root); err != nil {
-		return err
-	}
-	c.say("Deleted %s", c.short(root))
-	return nil
-}
-
-func globEscape(path string) string {
-	return strings.NewReplacer(`\`, `\\`, `*`, `\*`, `?`, `\?`, `[`, `\[`).Replace(path)
 }
