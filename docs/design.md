@@ -158,16 +158,16 @@ These rules cover seven cases:
 | Value | Rule | 16 GB, 10 cores | |
 |---|---|---|---|
 | Unknown command | min(4 GiB, 3/16 of RAM), 3/4 of the cores | 3 GiB, 7.5 | *uncalibrated* |
-| Known command | the larger of two peaks: the highest of the last five clean runs, and half of the highest in 30 days | | *uncalibrated* |
+| Known command | the larger of two peaks: the highest of the last five clean runs, and three quarters of the highest in 30 days | | *uncalibrated* |
 | Time left of a running job | the mean of those of its last five run times that are longer than it has run. If none is, the time is not known. | | |
 | Core limit | 1.5 x cores | 15 | *uncalibrated* |
 | Memory is short | macOS reports critical pressure, or a warning while swap grew 256 MB in 20 s. Clears below 128 MB in 20 s. | | *uncalibrated* |
 | Hot | macOS reports thermal level trapping or sleeping | | *never observed* |
 | Samples | 0.05, 0.1, 0.25, 0.5, and 1 s after a start, then every 2 s. Every 30 s when all jobs are idle and none waits. | | |
 
-- **No margin on top.** An estimate is already the highest recent peak, commands rarely peak together, and the floor covers the rest. In the simulation, a margin of 1 + 1/(2n) after n runs cost 5.5 % (± 0.6) of the finished commands and did not reduce the time over memory.
-- **Same words, different cost.** Five builds with nothing to do must not make a build look free, because every worktree rebuilds after a rebase. Half of the 30-day peak limits that error to a factor of two. Rules 3 and 4 use the full 30-day peak, because rule 3 has no memory check and passing is optional.
-- **Fresh worktrees.** himem learns the first run of a command in a folder apart from its later runs. One command's peak differed about 9 times between a fresh build and a repeat. All worktrees of a repository share both records.
+- **No margin on top.** An estimate is already the highest recent peak, commands rarely peak together, and the floor covers the rest. In the simulation, a margin of 1 + 1/(2n) after n runs cost 7.1 % (± 0.4) of the finished commands and saved 3.5 s (± 2.7) over memory per hour.
+- **Same words, different cost.** Five builds with nothing to do must not make a build look free, because every worktree rebuilds after a rebase. Three quarters of the 30-day peak limits that error to a third. In the simulation, half of the peak nearly doubled the time over memory after a rebase, and the full peak cost 3.3 % of the finished commands. Rules 3 and 4 use the full 30-day peak, because rule 3 has no memory check and passing is optional.
+- **Fresh worktrees.** himem learns the first run of a command in a folder apart from its later runs. One command's peak differed about 9 times between a fresh build and a repeat. All worktrees of a repository share both records. Until a command has run again in a folder, the record of its first runs counts, because a first build does more work than the next ones.
 - **New arguments.** `pytest a::test_b` has no history of its own. It uses the 30-day peak of its family, which is the tool, its subcommand or script name, and the project, once the family has three clean runs.
 - **Failed runs.** A failed or stopped run can raise an estimate and never lowers it. If a command has no clean run, a failed run counts only when it lasted 30 s or more.
 - **Work done elsewhere.** himem compares the fall in free memory during a run with what the running jobs explain. The rest counts toward the peak, up to the estimate for an unknown command. The smallest rest of the last three runs is used, so an app that the person opens once does not count for long.
@@ -278,22 +278,22 @@ himem has one dependency, `golang.org/x/sys`, and builds without cgo.
 
 ## What the simulation says
 
-`internal/sched/model_test.go` models a 16 GB, 10-core Mac under 12 mixes of commands, for 2 hours with 8 random seeds. It is a model. The costs of commands, of swapping, and of heat are assumptions, so it can compare policies and cannot predict a real Mac. `internal/sched/AGENTS.md` says how to run it.
+`internal/sched/model_test.go` models a 16 GB, 10-core Mac under 12 mixes of commands, for 2 hours with 48 random seeds. It is a model. The costs of commands, of swapping, and of heat are assumptions, so it can compare policies and cannot predict a real Mac. `internal/sched/AGENTS.md` says how to run it.
 
 | Per hour | No control | Two at a time | himem |
 |---|---|---|---|
-| Apps use 8 GB: commands finished | 54 | 274 | 218 |
-| Apps use 8 GB: seconds over memory | 3357 | 56 | 4 |
-| Apps use 11 GB: commands finished | 22 | 195 | 156 |
-| Apps use 11 GB: seconds over memory | 3581 | 1758 | 402 |
-| Burst of subagents, half of it heavy: commands finished | 38 | 167 | 182 |
-| Burst of subagents, half of it heavy: seconds over memory | 3070 | 7 | 3 |
+| Apps use 8 GB: commands finished | 56 | 275 | 224 |
+| Apps use 8 GB: seconds over memory | 3345 | 75 | 5 |
+| Apps use 11 GB: commands finished | 23 | 189 | 157 |
+| Apps use 11 GB: seconds over memory | 3583 | 1820 | 447 |
+| Burst of subagents, half of it heavy: commands finished | 31 | 165 | 177 |
+| Burst of subagents, half of it heavy: seconds over memory | 3194 | 3 | 1 |
 
 - **A fixed limit of two finishes more commands in 8 of the 12 mixes.** It gambles that two large commands seldom meet, and often wins. himem reserves the peak of each command, because it cannot take memory back. The gamble loses when the person's apps are large: the Mac is then over its memory for half of the time.
-- **Waits have a longer tail than with two at a time**, for example 288 s against 132 s at the 95th percentile with 8 GB of apps. A large command waits for room, and small ones pass it.
-- **With 11 GB of apps, himem is over memory for about 11 % of the time**, and for more than 90 % of that time a single command is running. That command alone is too much, and rule 2 starts it because waiting would not help.
-- **When everything rebuilds after a rebase, himem is over memory for 1.4 % of the time.** Several commands then need their full peak at once, after small builds had lowered their estimates to half of it.
-- **Turns between sessions** cut the 95th percentile wait of a lone session beside a burst from between 260 and 476 s to between 106 and 156 s. The bursting session pays: its own rises from between 375 and 670 s to between 520 and 1058 s.
+- **Waits have a longer tail than with two at a time**, for example 283 s against 136 s at the 95th percentile with 8 GB of apps. A large command waits for room, and small ones pass it.
+- **With 11 GB of apps, himem is over memory for about 12 % of the time**, and for more than 90 % of that time a single command is running. That command alone is too much, and rule 2 starts it because waiting would not help.
+- **When everything rebuilds after a rebase, himem is over memory for 1.3 % of the time.** Several commands then need their full peak at once, after small builds had lowered their estimates.
+- **Turns between sessions** cut the 95th percentile wait of a lone session beside a burst from between 259 and 486 s to between 116 and 158 s. The bursting session pays: its own rises from between 398 and 690 s to between 543 and 1110 s. These come from 8 seeds.
 
 ## Targets
 

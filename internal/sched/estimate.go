@@ -18,7 +18,7 @@ const (
 func Expect(m Machine, command, family Record, now time.Time) Estimate {
 	if len(command.Runs) > 0 {
 		e := Estimate{
-			Memory:   command.withElsewhere(max(command.recent(), command.high(now)/2), m),
+			Memory:   command.withElsewhere(max(command.recent(), command.high(now)*3/4), m),
 			Most:     command.Highest(m, now),
 			Cores:    usual(command.Runs, func(r Run) float64 { return r.Cores }),
 			Duration: usual(command.Runs, func(r Run) time.Duration { return r.Duration }),

@@ -40,9 +40,9 @@ func TestExpectedMemory(t *testing.T) {
 	}{
 		{"unknown command", Record{}, Record{}, 3 * GiB},
 		{"highest of the last five runs", record(clean(2*GiB, 0), clean(GiB, 0)), Record{}, 2 * GiB},
-		{"no-op builds leave half of what a full build costs", record(full, noop, noop, noop, noop, noop), Record{}, 350 * MiB},
+		{"no-op builds leave three quarters of what a full build costs", record(full, noop, noop, noop, noop, noop), Record{}, 525 * MiB},
 		{"a run that ended before any sample", record(clean(0, 0)), Record{}, 256 * MiB},
-		{"a failed run raises", record(clean(GiB, 0), failed(4*GiB, time.Second)), Record{}, 2 * GiB},
+		{"a failed run raises", record(clean(GiB, 0), failed(4*GiB, time.Second)), Record{}, 3 * GiB},
 		{"a failed run does not lower", record(clean(GiB, 0), failed(MiB, time.Hour)), Record{}, GiB},
 		{"a long failed run raises an unknown command", record(failed(4*GiB, time.Minute)), Record{}, 4 * GiB},
 		{"a long failed run does not lower an unknown command", record(failed(MiB, time.Minute)), Record{}, 3 * GiB},

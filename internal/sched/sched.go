@@ -27,7 +27,7 @@ func (m Machine) coreLimit() float64 { return 1.5 * float64(m.CPUs) }
 // zero Estimate, so it reserves nothing.
 type Estimate struct {
 	Memory   Bytes
-	Most     Bytes // with all of the 30-day peak, where Memory may rest on half of it
+	Most     Bytes // with all of the 30-day peak, where Memory may rest on three quarters of it
 	Cores    float64
 	Duration time.Duration           // the usual run time, zero until a clean run has been seen
 	Times    [keptRuns]time.Duration // of the last clean runs, zero where there is none

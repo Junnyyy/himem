@@ -29,7 +29,7 @@ func randomSnapshot(r *rand.Rand) Snapshot {
 			High: size(0, 45*MiB, 100*MiB, 256*MiB, GiB, 6*GiB, 20*GiB),
 		}
 		if j.High > 0 {
-			j.Estimate.Memory = j.High / Bytes(1+r.IntN(2)) // a command that was cheap lately counts half
+			j.Estimate.Memory = j.High * Bytes(3+r.IntN(2)) / 4 // a command that was cheap lately counts less
 			j.Estimate.Most = j.High
 			often(j.Estimate.Duration)(&j)
 		}

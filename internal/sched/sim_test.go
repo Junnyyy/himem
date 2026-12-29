@@ -13,7 +13,8 @@ import (
 	"time"
 )
 
-const seeds = 8
+// Eight seeds suffice to compare two values. A rare event, such as three full builds at once, needs more.
+const seeds, manySeeds = 8, 48
 
 var (
 	himem     = arm{name: "Decide", decide: func(_ *world, s Snapshot) []Decision { return Decide(s) }}
@@ -47,7 +48,8 @@ func startUpTo(limit int) func(*world, Snapshot) []Decision {
 
 // alternatives change one value of the design each.
 var alternatives = []arm{
-	himem.with("full 30-day peak", func(a *arm) { a.expect = peakTimes(2) }),
+	himem.with("full 30-day peak", func(a *arm) { a.expect = peakTimes(4.0 / 3) }),
+	himem.with("half 30-day peak", func(a *arm) { a.expect = peakTimes(2.0 / 3) }),
 	himem.with("no 30-day peak", func(a *arm) { a.expect = peakTimes(0) }),
 	himem.with("margin 1.1", func(a *arm) { a.expect = marginOf(func(Bytes) float64 { return 1.1 }) }),
 	himem.with("margin 1 + 1/(2n)", func(a *arm) { a.expect = marginOf(func(n Bytes) float64 { return 1 + 1/float64(2*n) }) }),
@@ -69,14 +71,14 @@ func (a arm) with(name string, change func(*arm)) arm {
 	return a
 }
 
-// peakTimes scales what is left of the 30-day peak. The design uses half of it.
-func peakTimes(factor Bytes) func(Machine, Record, Record, time.Time) Estimate {
+// peakTimes scales what counts of the 30-day peak. The design uses three quarters of it.
+func peakTimes(factor float64) func(Machine, Record, Record, time.Time) Estimate {
 	return func(m Machine, command, family Record, now time.Time) Estimate {
 		e := Expect(m, command, family, now)
 		if len(command.Runs) > 0 {
 			command.Peaks = slices.Clone(command.Peaks)
 			for i := range command.Peaks {
-				command.Peaks[i].Bytes *= factor
+				command.Peaks[i].Bytes = Bytes(float64(command.Peaks[i].Bytes) * factor)
 			}
 			e.Memory = Expect(m, command, family, now).Memory
 		}
@@ -138,7 +140,7 @@ func runTimesOff(factor float64) func(Snapshot, *Job) {
 }
 
 // simulateAll returns the outcomes by arm, scenario, and seed.
-func simulateAll(arms []arm, scenarios []scenario) [][][]outcome {
+func simulateAll(arms []arm, scenarios []scenario, seeds int) [][][]outcome {
 	all := make([][][]outcome, len(arms))
 	defer debug.SetGCPercent(debug.SetGCPercent(5000)) // the heap is tiny, so the default collects all the time
 	var wg sync.WaitGroup
@@ -213,7 +215,7 @@ func TestSimulation(t *testing.T) {
 		t.Skip("simulates many hours")
 	}
 	arms := []arm{noControl, twoAtOnce, himem}
-	all := simulateAll(arms, scenarios)
+	all := simulateAll(arms, scenarios, manySeeds)
 	var b strings.Builder
 	fmt.Fprintf(&b, "%-22s %-14s %7s %7s %7s %7s %9s %7s\n", "scenario", "arm", "jobs/h", "median", "p95", "worst", "over RAM", "idle")
 	for k, sc := range scenarios {
@@ -224,14 +226,14 @@ func TestSimulation(t *testing.T) {
 				perHour(runs, jobs), waits.at(0.5), waits.at(0.95), waits.at(1), perHour(runs, overRAM), perHour(runs, idled))
 		}
 		two, ours := all[1][k], all[2][k]
-		// A minute per hour is the price of trusting half a peak after a run of small builds.
+		// A minute per hour is the price of trusting three quarters of a peak after a run of small builds.
 		if got, limit := perHour(ours, overRAM), max(60, perHour(two, overRAM)/2); got > limit {
 			t.Errorf("%s: %.0f s/h over RAM, want at most %.0f", sc.name, got, limit)
 		}
 		if got, want := perHour(ours, jobs), 0.7*perHour(two, jobs); got < want {
 			t.Errorf("%s: %.0f jobs/h, want at least %.0f", sc.name, got, want)
 		}
-		if worst := spreadOf(ours, everyone, waited).at(1); worst > 45*60 {
+		if worst := spreadOf(ours, everyone, waited).at(1); worst > overdue.Seconds() {
 			t.Errorf("%s: a command waited %.0f s", sc.name, worst)
 		}
 	}
@@ -244,7 +246,7 @@ func TestAlternatives(t *testing.T) {
 	if testing.Short() {
 		t.Skip("simulates many hours")
 	}
-	all := simulateAll(append([]arm{himem}, alternatives...), scenarios)
+	all := simulateAll(append([]arm{himem}, alternatives...), scenarios, seeds)
 	for _, table := range []struct {
 		title string
 		cell  func(base, runs []outcome) float64
@@ -290,7 +292,7 @@ func TestOrders(t *testing.T) {
 	bursts := slices.DeleteFunc(slices.Clone(scenarios), func(sc scenario) bool {
 		return !strings.Contains(sc.name, "once") && !strings.Contains(sc.name, "burst")
 	})
-	all := simulateAll(orders, bursts)
+	all := simulateAll(orders, bursts, seeds)
 	var b strings.Builder
 	fmt.Fprintf(&b, "%-20s %-18s %6s %5s %5s | %-21s | %-21s | %-21s | %s\n", "", "", "", "", "over", "lone sessions", "bursting session", "position got worse", "worst")
 	fmt.Fprintf(&b, "%-20s %-18s %6s %5s %5s | %4s %4s %5s %5s | %4s %4s %5s %5s | %6s %6s %7s | %s\n", "scenario", "order", "jobs/h", "work", "RAM",
