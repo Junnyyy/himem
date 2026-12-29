@@ -17,7 +17,9 @@ func runsFile(t *testing.T, dir string, runs ...state.Run) {
 	t.Helper()
 	var text strings.Builder
 	for i, r := range runs {
-		r.Submitted = noon.Add(time.Duration(i) * time.Hour)
+		if i > 0 { // the first is of a himem that did not log it
+			r.Submitted = noon.Add(time.Duration(i) * time.Hour)
+		}
 		r.Pressure = max(r.Pressure, mac.PressureNormal)
 		if err := json.NewEncoder(&text).Encode(r); err != nil {
 			t.Fatal(err)
@@ -31,7 +33,7 @@ func runsFile(t *testing.T, dir string, runs ...state.Run) {
 func report(t *testing.T, dir, home string) string {
 	t.Helper()
 	var b strings.Builder
-	if err := Report(&b, dir, home, "v1", "ok    all is well\n"); err != nil {
+	if err := Report(&b, dir, home, "ok    all is well\n"); err != nil {
 		t.Fatal(err)
 	}
 	return b.String()
@@ -45,7 +47,7 @@ func part(text, heading string) string {
 }
 
 func TestReport(t *testing.T) {
-	test := state.Run{Command: "cargo test", Exit: 0, Estimate: sched.Estimate{Memory: 2 * sched.GiB}}
+	test := state.Run{Build: state.Build(), Command: "cargo test", Estimate: sched.Estimate{Memory: 2 * sched.GiB}}
 	ran := func(change func(*state.Run)) state.Run {
 		r := test
 		r.Run = sched.Run{Peak: sched.GiB, Duration: time.Minute}
@@ -62,7 +64,7 @@ func TestReport(t *testing.T) {
 		ran(func(r *state.Run) { r.Wait, r.Reason = 90*time.Second, sched.NeedsMemory }),
 		ran(func(r *state.Run) { r.Wait, r.Reason = 30*time.Second, sched.NeedsMemory; r.Peak = 5 * sched.GiB }),
 		ran(func(r *state.Run) { r.Incomplete, r.Peak, r.Exit = true, 9*sched.GiB, 1 }),
-		state.Run{Command: "cargo test", Stopped: true, Copy: true, Wait: 10 * time.Second, Reason: sched.NotItsTurn, Exit: 143},
+		state.Run{Build: "older", Command: "cargo test", Stopped: true, Copy: true, Wait: 10 * time.Second, Reason: sched.NotItsTurn, Exit: 143},
 		ran(func(r *state.Run) {
 			r.Command, r.Pressure, r.Thermal = "make /Users/sam/code/app", mac.PressureCritical, mac.ThermalHeavy
 			r.Unscheduled, r.Peak = true, 9*sched.GiB

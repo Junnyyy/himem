@@ -236,7 +236,7 @@ Rules for every message:
 - himem gives a time only when each running job it depends on has a history. Otherwise it says that the time is not known. It never names a cause that `Decide` did not find.
 - No message holds a phrase that Codex reads as a sandbox denial. A test checks this.
 - After any queue message, a line with the word "starting" comes before the command runs. If stderr is full, the command waits up to 1 s for a reader to take that line, and then runs without it.
-- himem shows the tool and the plain words before the first flag, and nothing after. Other agents can read this text, and flags can hold secrets.
+- himem shows the tool and the plain words before the first flag or URL, and nothing after. Other agents can read this text, and flags and URLs can hold secrets.
 - A closed or full stderr never stops a command. The shim ignores `SIGPIPE` while it waits and restores it before exec. Agents often add `2>&1 | head -n 20`.
 - himem never exits by itself while a command waits, and never invents an exit code. A shim stopped by signal *n* exits with 128 + *n*. `SIGALRM` stops it too, because `perl -e 'alarm 60; exec @ARGV'` is how macOS users set a time limit. A signal that the parent ignores, as `nohup` does, does not.
 
@@ -262,6 +262,8 @@ A running command cannot receive a new message, because no himem code remains in
 - himem never sends anything. It has no network code.
 - The report leaves out the folder of each command, and writes `~` for the home folder. It holds the first words of each command, as `himem status` does, and those can name a project or a script.
 - It goes to stdout. himem would need a permission of macOS to write to the desktop, and an agent in a sandbox can choose a folder that it may write to.
+- A command that ran while the daemon did not answer leaves no entry, because only the daemon writes the log and a sandbox would not let the caller do it. The report says so.
+- After an update, the old daemon goes on until it has been idle for 5 minutes. Each entry names the version of its daemon.
 - A himem that is broken or missing still gives a report, because that is when one is asked for.
 - Two entries show an agent that misread the queue: a command that was stopped while it waited, and a second copy in the same session of a command that was still waiting.
 

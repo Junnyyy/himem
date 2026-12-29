@@ -25,18 +25,17 @@ import (
 	"github.com/Junnyyy/himem/internal/words"
 )
 
-const maxCommands = 25
-
 // Report writes what a person can send to the authors of himem: how this Mac is set up, what
 // himem did with the last commands, and the runs themselves. It leaves out folders, and says
 // what else it holds. dir is ~/.himem, and checks is what doctor printed.
-func Report(out io.Writer, dir, home, version, checks string) error {
+func Report(out io.Writer, dir, home, checks string) error {
 	var b bytes.Buffer
 	now := time.Now()
 	fmt.Fprintf(&b, "himem report, %s\n", now.Format("2 January 2006, 15:04"))
-	fmt.Fprintf(&b, "himem %s on %s\n\n", version, thisMac())
+	fmt.Fprintf(&b, "himem %s on %s\n\n", state.Build(), thisMac())
 	b.WriteString("It holds the first words of each command, which can name projects and scripts.\n" +
-		"It holds no flags, no output, and no folder that a command ran in.\n")
+		"A secret that someone typed as a plain word is among them, so read the commands before you send this.\n" +
+		"It holds no flags, no URLs, no output, and no folder that a command ran in.\n")
 
 	runs, lines, bad, err := history(dir)
 	b.WriteString("\nSUMMARY\n")
@@ -124,8 +123,17 @@ func summary(b io.Writer, runs []state.Run) {
 		}
 		return n
 	}
-	asked := func(a, b state.Run) int { return a.Submitted.Compare(b.Submitted) }
-	first, last := slices.MinFunc(runs, asked).Submitted, slices.MaxFunc(runs, asked).Submitted
+	var first, last time.Time
+	for _, r := range runs {
+		if at := r.Submitted; !at.IsZero() { // zero in a row of the first himem
+			if first.IsZero() || at.Before(first) {
+				first = at
+			}
+			if at.After(last) {
+				last = at
+			}
+		}
+	}
 	fmt.Fprintf(b, "%d commands, %s to %s\n", len(runs), first.Format("2 Jan 15:04"), last.Format("2 Jan 15:04"))
 
 	var waits []time.Duration
@@ -158,15 +166,17 @@ func summary(b io.Writer, runs []state.Run) {
 	}{
 		{"stopped by the agent or by a person while they waited", func(r state.Run) bool { return r.Stopped }},
 		{"second copies of a command that was still waiting", func(r state.Run) bool { return r.Copy }},
-		{"ran unscheduled", func(r state.Run) bool { return r.Unscheduled }},
+		{"seen by himem, but ran unscheduled", func(r state.Run) bool { return r.Unscheduled }},
 		{"ended with an error or a signal", func(r state.Run) bool { return !r.Stopped && r.Exit > 0 }},
 		{"met a memory warning of macOS", func(r state.Run) bool { return r.Pressure >= mac.PressureWarning }},
 		{"met critical memory pressure", func(r state.Run) bool { return r.Pressure >= mac.PressureCritical }},
 		{"met a hot Mac (thermal level heavy or higher)", func(r state.Run) bool { return r.Thermal >= mac.ThermalHeavy }},
 		{"used more memory than himem expected", over},
+		{"logged by another version of himem", func(r state.Run) bool { return r.Build != state.Build() }},
 	} {
 		fmt.Fprintf(b, "  %d: %s\n", count(line.is), line.what)
 	}
+	fmt.Fprintln(b, "A command that ran while himem did not answer is not counted anywhere. It said so when it started.")
 }
 
 // over leaves out runs that himem did not see whole or did not admit.
@@ -174,6 +184,7 @@ func over(r state.Run) bool {
 	return !r.Stopped && !r.Unscheduled && !r.Incomplete && r.Peak > r.Estimate.Memory
 }
 
+// commands leaves none out, because a person checks here what the report gives away.
 func commands(out io.Writer, runs []state.Run) {
 	byName := map[string][]state.Run{}
 	total := map[string]time.Duration{}
@@ -186,7 +197,7 @@ func commands(out io.Writer, runs []state.Run) {
 	})
 	w := tabwriter.NewWriter(out, 0, 0, 2, ' ', 0)
 	fmt.Fprintln(w, "TIMES\tWAIT, MEDIAN\tLONGEST\tRUN, MEDIAN\tHIGHEST GB\tMOST OVER ESTIMATE, GB\tCOMMAND")
-	for _, name := range names[:min(len(names), maxCommands)] {
+	for _, name := range names {
 		var waits, durations []time.Duration
 		var peak, most sched.Bytes
 		for _, r := range byName[name] {
@@ -203,9 +214,6 @@ func commands(out io.Writer, runs []state.Run) {
 			span(median(durations)), gb(peak), gb(most), words.Name(name))
 	}
 	w.Flush()
-	if hidden := len(names) - maxCommands; hidden > 0 {
-		fmt.Fprintf(out, "%d more commands are in the runs below.\n", hidden)
-	}
 }
 
 // median takes the upper of the two in the middle. It is zero for an empty list.

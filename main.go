@@ -10,7 +10,6 @@ import (
 	"os/signal"
 	"path/filepath"
 	"regexp"
-	"runtime/debug"
 	"slices"
 	"strings"
 	"syscall"
@@ -131,11 +130,7 @@ func run() error {
 		if err := c.Doctor(); err != nil {
 			fmt.Fprintln(&checks, err)
 		}
-		version := "of an unknown version"
-		if info, ok := debug.ReadBuildInfo(); ok {
-			version = info.Main.Version + ", " + info.GoVersion
-		}
-		return top.Report(os.Stdout, filepath.Join(home, ".himem"), home, version, checks.String())
+		return top.Report(os.Stdout, filepath.Join(home, ".himem"), home, checks.String())
 	default:
 		return fmt.Errorf("unknown command %q. Run himem help", args[0])
 	}

@@ -15,6 +15,7 @@ import (
 // disk can cost observations, never a start.
 func (s *server) record(j *job, now time.Time) {
 	row := j.log
+	row.Build = state.Build()
 	row.Submitted, row.Agent, row.Command = j.Submitted, j.Agent, j.Command
 	row.Pressure = max(row.Pressure, s.machine.last.Pressure)
 	row.Thermal = max(row.Thermal, s.machine.last.Thermal)

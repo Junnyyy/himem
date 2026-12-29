@@ -2,6 +2,8 @@
 package state
 
 import (
+	"runtime/debug"
+	"sync"
 	"time"
 
 	"github.com/Junnyyy/himem/internal/sched"
@@ -35,9 +37,19 @@ type Past struct {
 	Unscheduled bool
 }
 
+// Build is the version of this himem.
+var Build = sync.OnceValue(func() string {
+	info, ok := debug.ReadBuildInfo()
+	if !ok {
+		return "unknown"
+	}
+	return info.Main.Version
+})
+
 // Run is one line of runs.jsonl: a command that ended, or that was stopped while it waited.
 // `himem report` shows it, and nothing decides by it.
 type Run struct {
+	Build           string // of the daemon, which can be older than the himem that reads this
 	Submitted       time.Time
 	Agent           string
 	Command, Family string
