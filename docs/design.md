@@ -36,7 +36,9 @@ Everything is under `~/.himem`. The installer creates it with mode 0700.
 | `run/<pid>` | FIFO from the daemon to one caller. |
 | `daemon.lock` | Held by the daemon. A caller tests it to learn whether a daemon is up. |
 | `state.json` | Jobs and machine figures, replaced atomically. Read by `status`, `top`, and a restarted daemon. |
-| `history.json` | The last five runs of each command. |
+| `history.json` | The last five clean runs of each command, and its highest peak in 30 days. |
+| `path.zsh` | The guard that puts `bin/` first in an agent's `PATH`. |
+| `installed.json` | What uninstall must reverse. |
 | `bin/` | `himem`, and one symlink to it for each managed tool. |
 
 ## Protocol, version 1
@@ -47,11 +49,11 @@ The caller:
 2. Opens `bell` read-only and non-blocking, and keeps it open until step 4 succeeds.
 3. If `daemon.lock` is free, runs `launchctl kickstart gui/<uid>/dev.himem`. If that fails, runs the real command unscheduled at once.
 4. Opens `run/<pid>`, retrying for up to 3 s. Accepts it only when the greeting is readable immediately.
-5. Reads lines until `run`. After 90 s of silence or an end of file, rings again, at most three times.
+5. Reads lines until `run`. After 90 s of silence or an end of file, rings again, at most three times. launchd restarts a daemon that died after about 1 s, so waiting commands survive a crash.
 
 Every descriptor is close-on-exec, so nothing leaks into the build.
 
-The daemon sends one line at a time: `ok 1`, `say <text>`, or `run`. It writes `ok 1` before it renames the FIFO into place, and sends a line at least every 30 s. The daemon owns the text of all queue messages, so an old shim prints current text after an upgrade.
+The daemon sends one line at a time: `ok 1`, `say <text>`, or `run`. It writes `ok 1` before it renames the FIFO into place, and repeats `ok 1` when it has sent nothing for 30 s. The caller does not print it. The daemon owns the text of all queue messages, so an old shim prints current text after an upgrade.
 
 The daemon reads the command, folder, and agent of a pid from the kernel. A caller can take a place in the queue and nothing more. The daemon never runs, opens, or writes a path that a caller names.
 
@@ -74,7 +76,9 @@ Five traps that need a standing test:
 ```
 
 - A job is identified by pid and process start time, so a reused pid never matches.
+- A job waits only while its process holds the lock on `queue`. The lock ends at exec, so a job that lost it without a `run` is running unscheduled. The daemon then counts its memory and processor use and reserves nothing for it.
 - A command whose ancestor is an admitted job runs at once. A job never waits for itself.
+- A job lasts while any of its processes still makes progress, even after the command itself exits. A script that leaves a build running in the background keeps its reservation.
 - A restarted daemon reloads `state.json` and keeps the jobs that still match. Waiting callers ring again and keep their arrival time.
 
 ## Admission
@@ -84,44 +88,66 @@ Five traps that need a standing test:
 ```
 free  = pageSize * (free - speculative + (external - speculative) / 2)
 floor = max(1 GiB, RAM / 16)
-room  = free - floor - sum over progressing jobs of max(0, estimate - footprint)
-fits  = memory is not short, estimate <= room, and all cores in use + its cores <= limit
+room  = free - floor - sum of claims
+fits  = memory is not short, estimate <= room, and processor demand + its cores <= limit
 ```
 
-1. Start the head of the queue while it fits.
-2. If no job is progressing, start the head, whatever its size and the pressure. Waiting would not help.
-3. A known job of at most RAM/64 starts at once while such jobs together stay under RAM/64.
-4. A later job that fits may pass a blocked head in two cases. Its usual run time times 1.25 ends before the head's predicted start. Or the head's start cannot be predicted and the head has waited under 60 s.
+1. **Fits.** Start the head of the queue while it fits.
+2. **Alone.** If no running job blocks it, start the head, whatever its size and the pressure. Waiting would not help.
+3. **Small.** A job known to need at most RAM/64 and one core starts at once, while such jobs together stay under RAM/64 and two cores. The head may use the memory that small jobs hold, so they never block it.
+4. **Early.** A later job that fits may pass a blocked head in three cases. Its usual run time times 1.25 ends before the head's predicted start. Or it usually takes under 10 s. Or the head's start cannot be predicted and the head has waited under 60 s. Nothing passes a head that has waited 3 minutes.
 
-`max(0, estimate - footprint)` holds back memory a job has yet to use. Builds measured here had reached 7 to 31 % of their peak after 2 s.
+### What a running job holds
 
-A job is **progressing** when its process tree used or waited for a processor for at least 10 % of a core, or paged in, within the last 15 s, and it has run for less than max(10 min, twice its usual time). This one rule covers four cases:
+A **claim** is memory that a job has yet to use: `max(0, estimate - footprint)`. Builds measured here had reached 7 to 31 % of their peak after 2 s, so free memory alone admits too much.
+
+A claim must also end, or a wrong estimate blocks the queue on an idle machine. A job **settles** when it has run for twice its usual time and its peak has not grown by 5 % for 60 s. Its claim then falls evenly to zero over the next 60 s. A command with no history has no usual time, so only the growth rule applies to it.
+
+**Processor demand** is the estimate for the first 15 s of a job. After that it is what the job's processes used or waited for, averaged over the last 15 s. A wrong guess about cores lasts 15 s.
+
+A job is **progressing** when its demand is at least 10 % of a core, or it pages in at 1 MB/s or more, over the last 15 s. A job that is not progressing has no claim. A progressing job blocks rule 2, with two exceptions:
+
+- It has settled with no claim left and demands less than one core. A light file watcher never ends, so waiting for it does not help.
+- It has settled and the head has waited 10 minutes.
+
+These rules cover six cases:
 
 - A dev server that has booted is idle. It counts for the memory it uses and blocks nobody.
 - Two jobs that wait for each other stop blocking the queue after 15 s.
 - A hung job stops holding memory it never took.
 - A job slowed by the person's apps still counts, because waiting for a processor is progress. himem does not add more work on top.
+- A first build that runs for an hour still blocks rule 2, so nothing starts on top of it when memory is short.
+- A command that himem has never seen, and that stays at 200 MB, gives its claim back after two minutes.
+
+### What a command is expected to need
 
 | Value | Rule | 16 GB, 10 cores | |
 |---|---|---|---|
-| First estimate | min(4 GiB, 3/16 of RAM), 3/4 of the cores | 3 GiB, 7.5 | *uncalibrated* |
-| Learned estimate | 1.1 x the highest of the last five clean runs. A failed run can raise it and never lowers it. | | |
+| Unknown command | min(4 GiB, 3/16 of RAM), 3/4 of the cores | 3 GiB, 7.5 | *uncalibrated* |
+| Known command | 1.1 x the larger of two peaks: the highest of the last five clean runs, and half of the highest in 30 days | | *uncalibrated* |
 | Core limit | 1.5 x cores, or 1.0 x cores when thermal pressure is heavy | 15, or 10 | *uncalibrated* |
 | Memory is short | macOS pressure level is not normal, or swap grew 256 MB in 20 s. Clears below 128 MB in 20 s. | | *uncalibrated* |
-| Samples | 0.25, 0.5, and 1 s after a start, then every 2 s. Every 30 s when all jobs are idle and none waits. | | |
+| Samples | 0.05, 0.1, 0.25, 0.5, and 1 s after a start, then every 2 s. Every 30 s when all jobs are idle and none waits. | | |
+
+- **Same words, different cost.** Five builds with nothing to do must not make a build look free, because every worktree rebuilds after a rebase. Half of the 30-day peak limits that error to a factor of two. Rule 3 has no memory check, so it uses the full 30-day peak.
+- **Fresh worktrees.** himem learns the first run of a command in a folder apart from its later runs. One command's peak differed about 9 times between a fresh build and a repeat. All worktrees of a repository share both records.
+- **New arguments.** `pytest a::test_b` has no history of its own. It uses the 30-day peak of its family, which is the tool, its subcommand or script name, and the project, once the family has three clean runs.
+- **Failed runs.** A failed or stopped run can raise an estimate and never lowers it. If a command has no clean run, a failed run counts only when it lasted 30 s or more.
+- **Work done elsewhere.** `docker` and `gradle` hand work to a process that himem did not start. himem compares the fall in free memory during a run with what the running jobs explain. The rest counts toward the peak, up to the estimate for an unknown command. The smallest rest of the last three runs is used, so an app that the person opens once does not count for long.
+- **Very short runs.** A run that ended before any sample counts as RAM/64.
+
+### Priority
 
 Agent commands run through `taskpolicy -c utility`. In a short test with every core busy, a foreground probe's 99th percentile wake-up delay fell from 5.05 ms to 0.50 ms, and the background work lost 4.3 % of its throughput. The person's own heavy work can slow an agent command by over 90 %. `himem status` reports that as slow, not stuck.
 
 ## What agents see
 
-A command that starts at once prints nothing. Otherwise himem writes to stderr.
+A command that starts within 1 s prints nothing, unless memory is short. Otherwise himem writes to stderr.
 
 ```
-himem: NOT STARTED YET: `cargo test` is queued. Other agents' commands are using the memory it needs.
-himem: Position 1 of 2. It needs about 3.2 GB, and 1.2 GB is free for agent work. Expected start: in about 1m40s.
-himem: Running now: `pnpm build` in web (1m10s), `xcodebuild test` in App (40s).
-himem: It starts by itself when there is room. Keep it running and wait. Do not cancel it or start a second copy.
-himem: If your tool stops it before a "starting" line appears, nothing was run. Run it again within 10 minutes and it keeps its place.
+himem: NOT STARTED YET: `cargo test` is queued, position 1 of 2. Other agents' commands are using the memory it needs.
+himem: Expected start: in about 1m40s. It starts by itself, so keep it running and do not start a second copy. Details: himem status
+himem: If it is stopped before a line that says "starting", it did nothing and is safe to run again.
 ```
 
 The reason is one of these:
@@ -137,21 +163,26 @@ Later lines:
 
 | When | Text |
 |---|---|
-| Position changed, or every 30 s | ``himem: still queued after 1m30s: `cargo test`, position 1 of 2. Expected start: in about 40s.`` |
+| After 30 s, 1 min, 2 min, then every 2 min | ``himem: still queued after 1m30s: `cargo test`, position 1 of 2. Expected start: in about 40s.`` |
 | Started after a wait | ``himem: starting `cargo test` now, after 2m5s in the queue. The output below is its own.`` |
 | Started by rule 2 while memory is short | ``himem: starting `cargo test` now. Memory is short, but no other agent command is running, so waiting would not help. It may be slow.`` |
 | Started while other work fills the processor | ``himem: starting `cargo test` now. Other work is using most of the processor, so it may be slow. `himem status` shows whether it is making progress.`` |
 | Stopped by a signal while queued | ``himem: stopped while still queued. `cargo test` never started, so this is not a failure of the command.`` |
-| himem cannot schedule | `himem: the scheduler is not answering, so this command runs now, unscheduled. The command itself is not affected.` |
+| Started by rule 2 past a settled job | ``himem: starting `cargo test` now. Memory is short, and the commands ahead show no sign of ending. It may be slow.`` |
+| himem cannot schedule | ``himem: starting `cargo test` now without scheduling, because himem is not answering. The command itself is not affected.`` |
 
 Rules for every message:
 
 - himem gives a time only when each running job it depends on has a history. Otherwise it says why the time is not known.
 - No message holds a phrase that Codex reads as a sandbox denial. A test checks this.
-- Command text loses control characters, stops at 60 characters, and shows `...` for a value after `=`.
+- After any queue message, a line with the word "starting" always comes before the command runs.
+- himem shows the tool and the plain words before the first flag, and nothing after. Other agents can read this text, and flags can hold secrets.
+- A closed or full stderr never stops a command. The shim ignores `SIGPIPE` while it waits and restores it before exec. Agents often add `2>&1 | head -n 20`.
 - himem never exits by itself while a command waits, and never invents an exit code. A shim stopped by signal *n* exits with 128 + *n*.
 
-stderr can be hidden by a pipe, so two other channels exist. `himem status` works in every sandbox. A short text at session start tells the agent that himem is in the path and names `himem status`.
+**himem prints nothing when stdout and stderr are the same pipe.** Agents write `build 2>&1 | head -n 5` and `tool --json 2>&1 | jq`. A himem line there would replace the output that the agent asked for, or break the parser. Claude Code captures output in one regular file, and Codex in two pipes, so a command without a pipe still gets every message in both.
+
+Two other channels cover the silent case. `himem status` works in every sandbox, and lists recent commands with the time each one waited. A short text at session start tells the agent that himem is in the path, that a piped command can wait without a message, and that `himem status` explains it.
 
 A running command cannot receive a new message, because no himem code remains in it. An agent learns that a job is slow from `himem status`.
 
@@ -165,6 +196,10 @@ himem uses `PATH` shims and never rewrites a command. Rewriting let a denied com
 | Codex, OpenCode | One guarded line in `~/.zshenv` and `~/.zlogin` | A marked block in `~/.codex/AGENTS.md` |
 
 The guarded line acts only when an agent's variable is set and the shell is not interactive, so the person's terminal is unchanged. Hooks end in `|| exit 0`, because a Go panic exits with 2, which agents read as a block.
+
+himem manages only the subcommands that do heavy work, such as `cargo build` and `cargo test`. `cargo --version`, `cargo metadata`, and every subcommand that is not in the table run the real tool at once.
+
+Two managed commands in one pipe can block each other when the second must wait. himem sees that neither makes progress and starts the second after about 15 s.
 
 These bypass himem: absolute paths, `xcrun xcodebuild`, `env -i`, `node_modules/.bin/x` by path, `zsh -lc` inside Claude Code for tools in `/etc/paths`, and `/bin/bash` in Codex. Their memory still counts.
 
