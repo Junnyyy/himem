@@ -34,8 +34,11 @@ type entry struct {
 func (c Config) loadRecord() (*record, error) {
 	path := c.at(recordName)
 	info, err := os.Lstat(path)
-	if errors.Is(err, fs.ErrNotExist) || err == nil && !info.Mode().IsRegular() {
+	if errors.Is(err, fs.ErrNotExist) {
 		return nil, nil
+	}
+	if err == nil && !info.Mode().IsRegular() {
+		return nil, notOurs(path) // a new record would go through a link, into someone's file
 	}
 	data, err := os.ReadFile(path)
 	if err != nil {

@@ -6,7 +6,6 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 
 	"golang.org/x/sys/unix"
@@ -16,7 +15,6 @@ type installer struct {
 	Config
 	rec     *record
 	changed bool
-	split   bool // a running daemon holds an older queue, bell or lock
 }
 
 type step struct {
@@ -82,6 +80,16 @@ func (in *installer) files() error {
 	if in.rec, err = in.loadRecord(); err != nil {
 		return err
 	}
+	if exists(in.at(recordName)) {
+		if err := in.make(own{recordName, 0o600}, ""); err != nil {
+			return err
+		}
+	}
+	if !exists(in.at("queue")) || !exists(in.at("daemon.lock")) || !exists(in.at("bell")) {
+		if err := in.stop(); err != nil {
+			return err
+		}
+	}
 	if in.rec == nil {
 		in.rec = &record{Version: recordVersion}
 	}
@@ -92,6 +100,19 @@ func (in *installer) files() error {
 		}
 	}
 	return nil
+}
+
+// stop ends a daemon that holds a queue, a bell or a lock that is gone. It comes before the new
+// file, so that an install that stops in between still leaves the job for the next one to start.
+func (in *installer) stop() error {
+	on, err := in.loaded()
+	if err != nil || !on {
+		return err
+	}
+	if foreign, err := in.foreign(in.rec, on); err != nil || foreign {
+		return err
+	}
+	return in.bootout()
 }
 
 // make stops at anything that himem did not make. The queue, the bell and the daemon's lock have
@@ -122,7 +143,6 @@ func (in *installer) make(own own, text string) error {
 	if done != "" {
 		in.did(done, in.short(path))
 	}
-	in.split = in.split || done == "Created %s" && slices.Contains([]string{"queue", "daemon.lock", "bell"}, own.name)
 	if text == "" {
 		return nil
 	}
@@ -191,7 +211,7 @@ func (in *installer) job() error {
 		}
 		change = &edit{now, now, entry{file.path, file.kind, true, []byte(now.text), []byte(now.text)}}
 	}
-	if change == nil && on && !in.split {
+	if change == nil && on {
 		return nil
 	}
 	if on {

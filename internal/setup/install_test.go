@@ -181,9 +181,43 @@ func TestANewBellRestartsTheDaemon(t *testing.T) {
 		if err := os.Remove(m.at(name)); err != nil {
 			t.Fatal(err)
 		}
-		if m.install(); !stopped || !m.loaded {
-			t.Errorf("a new %s: daemon stopped %v, job loaded %v", name, stopped, m.loaded)
+		if stop := m.stopped(1, func() error { return m.Install() }); stop.line != "Created ~/.himem/"+name {
+			t.Fatalf("stopped after %q", stop.line)
 		}
+		if m.install(); !stopped || !m.loaded {
+			t.Errorf("a new %s, in an install that stopped and one that went on: daemon stopped %v, job loaded %v", name, stopped, m.loaded)
+		}
+	}
+}
+
+func TestTheRecordDoesNotGoThroughALink(t *testing.T) {
+	t.Parallel()
+	m := newMac(t, map[string]string{"notes": "mine\n"})
+	m.install()
+	if err := errorsOf(os.Remove(m.at(recordName)), os.Symlink("../notes", m.at(recordName))); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.Install(); err == nil || !strings.Contains(err.Error(), "Move it away") {
+		t.Errorf("install said %v", err)
+	}
+	if err := m.Uninstall(); err == nil || !strings.Contains(err.Error(), "Move it away") {
+		t.Errorf("uninstall said %v", err)
+	}
+	if got := m.read("notes"); got != "mine\n" {
+		t.Errorf("the file behind the link holds %q", got)
+	}
+}
+
+func TestInstallClosesTheRecordToOthers(t *testing.T) {
+	t.Parallel()
+	m := newMac(t, nil)
+	m.install()
+	if err := os.Chmod(m.at(recordName), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	m.install()
+	if info, err := os.Stat(m.at(recordName)); err != nil || info.Mode().Perm() != 0o600 {
+		t.Errorf("mode %v, %v", info.Mode(), err)
 	}
 }
 
