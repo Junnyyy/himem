@@ -46,10 +46,13 @@ You do not have to notice or write down anything. himem keeps notes on the last 
 
    It can take up to a minute if your shell starts slowly.
 
-   Or paste this to an agent:
+   Or paste this to an agent, which then also looks for anything private:
 
    ```
-   Run `himem report > ~/Desktop/himem-report.txt`, then `open -R ~/Desktop/himem-report.txt`. If you cannot write to the desktop, save it in $TMPDIR and give me the full path. Do not send the file anywhere. Tell me in two sentences what its summary says.
+   Run `himem report > ~/Desktop/himem-report.txt`. If you cannot write to the desktop, save it in $TMPDIR and give me the full path.
+   Read the file down to the line that starts with RUNS. Tell me in two sentences what the summary says.
+   Then list every command in it that seems to hold a password, a token, or a name that I may want to keep private. Offer to replace each one with REMOVED everywhere in the file, and wait for my answer.
+   Do not send the file anywhere. At the end, show it to me with `open -R`.
    ```
 
 2. Send the file to the person who invited you, in any way you like: a message, AirDrop, or email.
@@ -76,7 +79,7 @@ himem has no network code. Nothing leaves your Mac unless you send it.
 | The model of your Mac, its memory, and its macOS version | The folder that a command ran in |
 | The result of `himem doctor`, which names your settings files | What is in your settings files, except the name of a setting that himem cannot read |
 
-The report is plain text. Read the list under COMMANDS before you send it, because a password that was typed as a plain word would be in it. Do not send the folder `~/.himem` itself. Its file `installed.json` holds copies of your shell and agent settings, and those can hold secrets.
+The report is plain text. A password that was typed as a plain word would be in it, so let your agent check it with the prompt above, or read the list under COMMANDS yourself. Do not send the folder `~/.himem` itself. Its file `installed.json` holds copies of your shell and agent settings, and those can hold secrets.
 
 ## Update
 
