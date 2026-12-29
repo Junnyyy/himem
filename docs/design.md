@@ -27,7 +27,7 @@ The cost is a dependency on `launchctl` staying available to Codex commands. If 
 
 ## Files
 
-Everything is under `~/.himem`. The installer creates it with mode 0700.
+Everything is under `~/.himem`. The installer creates it with mode 0700. `~/.himem`, `bin`, and `run` must be folders, not links.
 
 | Path | Purpose |
 |---|---|
@@ -41,6 +41,8 @@ Everything is under `~/.himem`. The installer creates it with mode 0700.
 | `path.zsh` | The guard that puts `bin/` first in an agent's `PATH`. |
 | `installed.json` | What uninstall must reverse. |
 | `bin/` | `himem`, and one symlink to it for each managed tool. |
+
+A file that himem replaces is first written as `<name>.himem-<digits>`. `himem uninstall` deletes only these names, and names anything else that it finds and leaves.
 
 ## Protocol, version 1
 
@@ -245,7 +247,9 @@ himem uses `PATH` shims and never rewrites a command. Rewriting let a denied com
 | Agent | Path | Session text |
 |---|---|---|
 | Claude Code | A `SessionStart` hook appends an `export PATH` line to `$CLAUDE_ENV_FILE` | The same hook, and `SubagentStart` |
-| Codex, OpenCode | One guarded line in `~/.zshenv` and `~/.zlogin` | A marked block in `~/.codex/AGENTS.md` |
+| Codex, OpenCode | One guarded line in `.zshenv` and `.zlogin` | A marked block in `~/.codex/AGENTS.md` |
+
+The two zsh files are in `$ZDOTDIR`, or in the home folder when it is not set. With `$ZDOTDIR` set, an existing `~/.zshenv` gets the line too, because an agent started from the Dock reads that one.
 
 The guarded line acts only when an agent's variable is set and the shell is not interactive, so the person's terminal is unchanged. Hooks end in `|| exit 0`, because a Go panic exits with 2, which agents read as a block.
 
