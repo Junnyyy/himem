@@ -37,6 +37,7 @@ Everything is under `~/.himem`. The installer creates it with mode 0700.
 | `daemon.lock` | Held by the daemon. A caller tests it to learn whether a daemon is up. |
 | `state.json` | Jobs and machine figures, replaced atomically. Read by `status`, `top`, and a restarted daemon. |
 | `history.json` | The last five clean runs of each command, and its highest peak in 30 days. |
+| `runs.jsonl` | The last 2,000 runs: expected and measured memory, cores, and time. For calibration. |
 | `path.zsh` | The guard that puts `bin/` first in an agent's `PATH`. |
 | `installed.json` | What uninstall must reverse. |
 | `bin/` | `himem`, and one symlink to it for each managed tool. |
@@ -79,73 +80,122 @@ Five traps that need a standing test:
 - A job waits only while its process holds the lock on `queue`. The lock ends at exec, so a job that lost it without a `run` is running unscheduled. The daemon then counts its memory and processor use and reserves nothing for it.
 - A command whose ancestor is an admitted job runs at once. A job never waits for itself.
 - A job lasts while any of its processes still makes progress, even after the command itself exits. A script that leaves a build running in the background keeps its reservation.
-- A restarted daemon reloads `state.json` and keeps the jobs that still match. Waiting callers ring again and keep their arrival time.
+- A restarted daemon reloads `state.json` and keeps the jobs that still match, and the turns of each session. Waiting callers ring again and keep their arrival time and start tag.
 
 ## Admission
 
-`Decide` is a pure function over a snapshot. It runs on each arrival, exit, and sample.
+`Decide` is a pure function over a snapshot. It runs on each arrival, exit, and sample. A job cannot be paused or killed, and memory cannot be taken back, so a start is final. Each rule below has one purpose: to know enough before the start.
 
 ```
-free  = pageSize * (free - speculative + (external - speculative) / 2)
+free  = free + speculative + purgeable pages, + half of the other file cache while pressure is normal
 floor = max(1 GiB, RAM / 16)
 room  = free - floor - sum of claims
-fits  = memory is not short, estimate <= room, and processor demand + its cores <= limit
+fits  = memory is not short, the Mac is not hot, estimate <= room, and processor demand + its cores <= limit
 ```
 
 1. **Fits.** Start the head of the queue while it fits.
 2. **Alone.** If no running job blocks it, start the head, whatever its size and the pressure. Waiting would not help.
 3. **Small.** A job known to need at most RAM/64 and one core starts at once, while such jobs together stay under RAM/64 and two cores. The head may use the memory that small jobs hold, so they never block it.
-4. **Early.** A later job that fits may pass a blocked head in three cases. Its usual run time times 1.25 ends before the head's predicted start. Or it usually takes under 10 s. Or the head's start cannot be predicted and the head has waited under 60 s. Nothing passes a head that has waited 3 minutes.
+4. **Early.** A later job may pass a blocked head when it fits with its full 30-day peak and does not hold the head back.
+
+### Who is next
+
+One session can send ten builds at once through its subagents. In arrival order, everyone else would wait for all ten. himem therefore takes turns between sessions and keeps arrival order inside a session. The method is start-time fair queueing ([Goyal 1996](https://ccr.sigcomm.org/archive/1996/conf/goyal.pdf), and [Jin 2004](https://www.cs.unc.edu/~jasleen/papers/sigmetrics04.pdf) for several jobs at once), with the larger share of memory or cores as the cost, as in [DRFQ](https://people.csail.mit.edu/matei/papers/2012/sigcomm_drfq.pdf).
+
+```
+cost  = max(memory / (RAM - floor), cores / limit) * run time
+start tag of a job = max(clock when it arrived, finish tag of its session)
+```
+
+- The waiting job with the lowest start tag is the head. Ties go to the earlier arrival.
+- A job gets its tag when it becomes the first waiting job of its session. The tag never changes after that. A tag that moved with later use would let a session's own quick tests push its large build back for ever.
+- When a job starts, its expected cost moves the finish tag of its session. A job that runs longer than expected adds the extra cost as it runs. At the end, the measured cost replaces the expected one. Time without progress is free, so a dev server does not hold its session back.
+- When a head starts, the clock moves to its tag. An idle session therefore saves up no credit, and past use needs no decay setting. All tags return to zero when nothing waits and nothing makes progress.
+
+A session is the outermost agent process, so all subagents of one session share one turn.
+
+The price is that a burst finishes later than it would in arrival order, because others get their turns.
+
+### Passing the head
+
+A job that passes cannot be stopped if it takes too long. himem knows two safe cases:
+
+- **It ends in time.** The longest of its last five runs, times 1.25, ends before the head's predicted start. It needs at least two runs on record.
+- **It is short.** Its longest run is under 10 s. Each such pass uses up its run time from a budget of max(30 s, a quarter of the head's usual run). When the budget is gone, only the first case remains.
+
+An unknown command never passes. himem does not limit passing by the time that the head has waited. Such a limit turns passing off exactly when the queue is long, and the head gains nothing from it.
 
 ### What a running job holds
 
 A **claim** is memory that a job has yet to use: `max(0, estimate - footprint)`. Builds measured here had reached 7 to 31 % of their peak after 2 s, so free memory alone admits too much.
 
-A claim must also end, or a wrong estimate blocks the queue on an idle machine. A job **settles** when it has run for twice its usual time and its peak has not grown by 5 % for 60 s. Its claim then falls evenly to zero over the next 60 s. A command with no history has no usual time, so only the growth rule applies to it.
+**An estimate that proves too low goes up.** When a job passes its estimate, the new estimate is the larger of its 30-day peak with margin and 1.2 x its highest footprint. This repeats. A job that outgrows its estimate is the one that needs a claim most.
 
-**Processor demand** is the estimate for the first 15 s of a job. After that it is what the job's processes used or waited for, averaged over the last 15 s. A wrong guess about cores lasts 15 s.
+**A claim ends when the peak is behind the job.** Otherwise a wrong estimate blocks the queue on an idle machine. A job **settles** when its peak has not grown by 5 % for a while: 60 s if it demands less than one core, and 5 minutes if it is busy, because a build can compile for minutes before a large link step. A job with a usual run time must also have run for twice that time. After it settles, its claim falls evenly to zero over 60 s.
 
-A job is **progressing** when its demand is at least 10 % of a core, or it pages in at 1 MB/s or more, over the last 15 s. A job that is not progressing has no claim. A progressing job blocks rule 2, with two exceptions:
+**Processor demand** is the estimate for the first 15 s of a job. After that it is what the job's processes used or waited for, averaged over the last 15 s. `docker build` and `gradle` hand their work to a process that himem did not start. They keep their estimated demand until they exit, and count as progressing.
+
+A job is **progressing** when, over the last 15 s, its demand is at least 10 % of a core, or it moves at least 1 MB/s to or from the disk. A job that is not progressing has no claim. A progressing job blocks rule 2, with two exceptions:
 
 - It has settled with no claim left and demands less than one core. A light file watcher never ends, so waiting for it does not help.
 - It has settled and the head has waited 10 minutes.
 
-These rules cover six cases:
+These rules cover seven cases:
 
 - A dev server that has booted is idle. It counts for the memory it uses and blocks nobody.
 - Two jobs that wait for each other stop blocking the queue after 15 s.
 - A hung job stops holding memory it never took.
 - A job slowed by the person's apps still counts, because waiting for a processor is progress. himem does not add more work on top.
 - A first build that runs for an hour still blocks rule 2, so nothing starts on top of it when memory is short.
-- A command that himem has never seen, and that stays at 200 MB, gives its claim back after two minutes.
+- A light command that himem has never seen gives its claim back after two minutes.
+- A command that grows past its history gets a new claim.
 
 ### What a command is expected to need
 
 | Value | Rule | 16 GB, 10 cores | |
 |---|---|---|---|
 | Unknown command | min(4 GiB, 3/16 of RAM), 3/4 of the cores | 3 GiB, 7.5 | *uncalibrated* |
-| Known command | 1.1 x the larger of two peaks: the highest of the last five clean runs, and half of the highest in 30 days | | *uncalibrated* |
-| Core limit | 1.5 x cores, or 1.0 x cores when thermal pressure is heavy | 15, or 10 | *uncalibrated* |
-| Memory is short | macOS pressure level is not normal, or swap grew 256 MB in 20 s. Clears below 128 MB in 20 s. | | *uncalibrated* |
+| Known command | margin x the larger of two peaks: the highest of the last five clean runs, and half of the highest in 30 days | | *uncalibrated* |
+| Margin | 1 + 1/(2n) for n clean runs, up to five: 1.5, 1.25, 1.17, 1.13, 1.1 | | |
+| Time left of a running job | the mean of those of its last five run times that are longer than it has run. If none is, the time is not known. | | |
+| Core limit | 1.5 x cores | 15 | *uncalibrated* |
+| Memory is short | macOS reports critical pressure, or a warning while swap grew 256 MB in 20 s. Clears below 128 MB in 20 s. | | *uncalibrated* |
+| Hot | macOS reports thermal level trapping or sleeping | | *never observed* |
 | Samples | 0.05, 0.1, 0.25, 0.5, and 1 s after a start, then every 2 s. Every 30 s when all jobs are idle and none waits. | | |
 
-- **Same words, different cost.** Five builds with nothing to do must not make a build look free, because every worktree rebuilds after a rebase. Half of the 30-day peak limits that error to a factor of two. Rule 3 has no memory check, so it uses the full 30-day peak.
+- **One run says little.** The next run exceeds the highest of n similar runs up to one time in n + 1. The margin is wider when the record is short.
+- **Same words, different cost.** Five builds with nothing to do must not make a build look free, because every worktree rebuilds after a rebase. Half of the 30-day peak limits that error to a factor of two. Rules 3 and 4 use the full 30-day peak, because rule 3 has no memory check and passing is optional.
 - **Fresh worktrees.** himem learns the first run of a command in a folder apart from its later runs. One command's peak differed about 9 times between a fresh build and a repeat. All worktrees of a repository share both records.
 - **New arguments.** `pytest a::test_b` has no history of its own. It uses the 30-day peak of its family, which is the tool, its subcommand or script name, and the project, once the family has three clean runs.
 - **Failed runs.** A failed or stopped run can raise an estimate and never lowers it. If a command has no clean run, a failed run counts only when it lasted 30 s or more.
-- **Work done elsewhere.** `docker` and `gradle` hand work to a process that himem did not start. himem compares the fall in free memory during a run with what the running jobs explain. The rest counts toward the peak, up to the estimate for an unknown command. The smallest rest of the last three runs is used, so an app that the person opens once does not count for long.
+- **Work done elsewhere.** himem compares the fall in free memory during a run with what the running jobs explain. The rest counts toward the peak, up to the estimate for an unknown command. The smallest rest of the last three runs is used, so an app that the person opens once does not count for long.
+- **Short peaks.** A link step can come and go between two samples. macOS keeps the highest footprint of each process, and himem uses it as a lower bound.
 - **Very short runs.** A run that ended before any sample counts as RAM/64.
+
+On a 16 GB Mac with apps open, a command that himem has never seen usually runs alone. That is a choice. An unknown build can need far more than 3 GiB, and himem cannot take memory back.
+
+`runs.jsonl` keeps the last 2,000 runs with what himem expected and what they took. The uncalibrated values can be tested against it.
+
+### Pressure and heat
+
+**A pressure warning is not a stop.** macOS warns when compressed memory takes more room than all other memory that it can use. Free memory does not clear the warning, so it can outlast the build that caused it. During a warning, only pages that need no work from macOS count as free. himem ignores swap growth while pressure is normal, because macOS also swaps to tidy its compressed memory.
+
+**Memory demand is the one load that priority cannot contain.** When an agent command needs memory that is not free, macOS compresses other pages on threads that outrank every app. Admission is the only protection against that.
+
+**Heat does not lower the core limit.** In a [published test](https://github.com/uliano/maccorespeed), a fanless M5 Air reached the level `heavy` after 113 s of full load and stayed there. It kept all cores busy at a lower clock and lost 19 % of its output for 55 % less power. A limit at the core count does not cool a Mac whose cores are full. It only makes short jobs wait. A lower limit might speed up the person's apps. That needs a test on a fanless Mac. `himem status` names heat as a reason for slow work.
 
 ### Priority
 
-Agent commands run through `taskpolicy -c utility`. In a short test with every core busy, a foreground probe's 99th percentile wake-up delay fell from 5.05 ms to 0.50 ms, and the background work lost 4.3 % of its throughput. The person's own heavy work can slow an agent command by over 90 %. `himem status` reports that as slow, not stuck.
+Agent commands run through `taskpolicy -c utility`. macOS puts the person's apps ahead of utility work, however many threads that work has. In a short test with every core busy, a foreground probe's 99th percentile wake-up delay fell from 5.05 ms to 0.50 ms, and the background work lost 4.3 % of its throughput. The person's own heavy work can slow an agent command by over 90 %. `himem status` reports that as slow, not stuck.
+
+The clamp reaches only what the command starts. Docker's virtual machine and a build service that was already running keep their own priority. Agent work also shares the clock speed of the cores with the person's apps.
 
 ## What agents see
 
 A command that starts within 1 s prints nothing, unless memory is short. Otherwise himem writes to stderr.
 
 ```
-himem: NOT STARTED YET: `cargo test` is queued, position 1 of 2. Other agents' commands are using the memory it needs.
+himem: NOT STARTED YET: `cargo test` is queued, position 2 of 3 for now. Other agents' commands are using the memory it needs.
 himem: Expected start: in about 1m40s. It starts by itself, so keep it running and do not start a second copy. Details: himem status
 himem: If it is stopped before a line that says "starting", it did nothing and is safe to run again.
 ```
@@ -155,15 +205,16 @@ The reason is one of these:
 - `Other agents' commands are using the memory it needs.`
 - `Other apps on this Mac are using the memory it needs.`
 - `Other agents' commands are using all processor cores.`
-- `The Mac is hot, so fewer commands run at once.`
+- `The Mac is too hot to run more than one command.`
 - `macOS reports that memory is short.`
-- `A command that asked earlier gets the next free memory.`
+- `Another command is next in line for the free memory.`
+- `Another agent has had less of this Mac, so its command goes first.`
 
 Later lines:
 
 | When | Text |
 |---|---|
-| After 30 s, 1 min, 2 min, then every 2 min | ``himem: still queued after 1m30s: `cargo test`, position 1 of 2. Expected start: in about 40s.`` |
+| After 30 s, 1 min, 2 min, then every 2 min | ``himem: still queued after 1m30s: `cargo test`, position 1 of 3 for now. Expected start: in about 40s.`` |
 | Started after a wait | ``himem: starting `cargo test` now, after 2m5s in the queue. The output below is its own.`` |
 | Started by rule 2 while memory is short | ``himem: starting `cargo test` now. Memory is short, but no other agent command is running, so waiting would not help. It may be slow.`` |
 | Started while other work fills the processor | ``himem: starting `cargo test` now. Other work is using most of the processor, so it may be slow. `himem status` shows whether it is making progress.`` |
@@ -173,6 +224,7 @@ Later lines:
 
 Rules for every message:
 
+- A position can get worse, because sessions take turns. The text says `for now`, and an expected start is an estimate.
 - himem gives a time only when each running job it depends on has a history. Otherwise it says why the time is not known.
 - No message holds a phrase that Codex reads as a sandbox denial. A test checks this.
 - After any queue message, a line with the word "starting" always comes before the command runs.
@@ -221,6 +273,7 @@ himem has one dependency, `golang.org/x/sys`, and builds without cgo.
 ## Not in version 1
 
 - **Stopping or pausing a job for memory.** Pausing frees no memory and breaks test timeouts. Other tools stopped valid runs.
+- **Slowing a running job.** `taskpolicy -b -p` can move one to the slower cores, which might help a person who returns to a busy Mac. It also makes the job hold its memory 3 to 4 times as long. It needs a test on a fanless Mac.
 - **Changing `-j` or other flags.** That changes the agent's command.
-- **Settings, priorities, and per-agent shares.** No evidence yet that anyone needs them. `HIMEM=off` skips the queue.
+- **Settings and priorities.** No evidence yet that anyone needs them. `HIMEM=off` skips the queue.
 - **Gemini CLI, bash shells, Intel Macs, and Linux.** No tested way in.
