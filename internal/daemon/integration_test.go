@@ -188,7 +188,8 @@ func order(l *lab) {
 		l.t.Fatal(l.read("ran"), l.read("capture"))
 	}
 	eventually(l.t, "exit status", func() bool { r := l.state().Recent; return len(r) == 3 && r[0].Exit == 23 })
-	for _, name := range []string{"state.json", "history.json", "capture"} {
+	l.waitFor("runs.jsonl", `"Exit":23`)
+	for _, name := range []string{"state.json", "history.json", "runs.jsonl", "capture"} {
 		if strings.Contains(l.read(name), "SECRET") {
 			l.t.Fatal(name)
 		}
@@ -285,6 +286,11 @@ func nested(l *lab) {
 }
 
 func orphan(l *lab) {
+	defer func() {
+		if l.t.Failed() {
+			l.t.Log(l.read("ran"), l.read("child"), l.read("finished"), l.read("state.json"))
+		}
+	}()
 	r, w, err := os.Pipe()
 	must(l.t, err)
 	defer r.Close()

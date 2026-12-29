@@ -3,6 +3,7 @@ package daemon
 import (
 	"cmp"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/Junnyyy/himem/internal/caller"
@@ -52,6 +53,7 @@ func (s *server) event(e mac.Event, now time.Time) bool {
 
 func (s *server) finish(j *job, now time.Time) {
 	delete(s.jobs, j.PID)
+	s.record(j, now)
 	if !j.Waiting() && !j.unscheduled && !j.samples.missed && j.keys.Command != "" {
 		run := j.samples.result(j.Job, now, j.exit == 0, s.machine.Machine)
 		s.history.learn(j.keys, run, s.machine.Machine, now)
@@ -91,6 +93,16 @@ func (s *server) step(now time.Time) error {
 		return cmp.Compare(a.PID, b.PID)
 	})
 	s.schedule(now, list)
+	running := len(s.roots())
+	for _, j := range list {
+		if j.Waiting() {
+			continue
+		}
+		c := &j.calibration
+		c.Concurrent = c.Concurrent || running > 1
+		c.Pressure = max(c.Pressure, r.Pressure)
+		c.Thermal = max(c.Thermal, r.Thermal)
+	}
 	if s.saveHistory {
 		s.saveHistory = replace(s.root+"/history.json", s.history) != nil
 	}
@@ -264,6 +276,8 @@ func (s *server) restore() {
 		}
 		j := &job{Job: old, notice: old.Submitted.Add(time.Second)}
 		j.samples.missed = true
+		j.calibration.Estimate = j.Estimate
+		j.calibration.Family, _, _ = strings.Cut(j.Command, " ")
 		j.samples.growthBase = old.Peak
 		if !j.Waiting() && old.Estimate.Memory == 0 && !old.Decision.Start {
 			j.unscheduled = true

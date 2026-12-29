@@ -46,6 +46,10 @@ func replace(path string, v any) error {
 	if err != nil {
 		return err
 	}
+	return writeAtomic(path, data)
+}
+
+func writeAtomic(path string, data []byte) error {
 	f, err := os.CreateTemp(filepath.Dir(path), filepath.Base(path)+".*")
 	if err != nil {
 		return err

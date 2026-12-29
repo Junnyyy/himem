@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"strconv"
+	"strings"
 	"time"
 
 	"golang.org/x/sys/unix"
@@ -18,6 +19,7 @@ type job struct {
 	state.Job
 	keys                keys
 	samples             samples
+	calibration         calibration
 	notice, sent        time.Time
 	queued              bool
 	unscheduled, exited bool
@@ -35,6 +37,7 @@ type server struct {
 	replies     map[int]int
 	history     history
 	saveHistory bool
+	log         chan calibration
 	recent      []state.Past
 	machine     machine
 	trees       mac.Trees
@@ -86,6 +89,13 @@ func Run(root string, idle time.Duration) error {
 			unix.Unlink(s.path(pid))
 		}
 	}
+	s.log = make(chan calibration, 256)
+	logged := make(chan struct{})
+	go func() {
+		writeRuns(root+"/runs.jsonl", s.log)
+		close(logged)
+	}()
+	defer func() { close(s.log); <-logged }()
 	s.restore()
 	return s.loop(idle)
 }
@@ -331,6 +341,14 @@ func (s *server) arrive(pid int, project int64, now time.Time, members map[mac.I
 	}
 	j.notice = j.Submitted.Add(time.Second)
 	j.Command, j.Folder = display(p.Argv), p.Dir
+	// A family may itself be a script name after a flag. Apply the same
+	// display boundary to the calibration file as to queue notices.
+	words := strings.Fields(j.Command)
+	j.calibration.Family = caller.Family(words)
+	if j.calibration.Family == "" {
+		j.calibration.Family = words[0]
+	}
+	j.calibration.First = strings.HasPrefix(k.Command, "first/")
 	switch {
 	case p.Env["CODEX_THREAD_ID"] != "":
 		j.Agent = "Codex"
@@ -344,6 +362,7 @@ func (s *server) arrive(pid int, project int64, now time.Time, members map[mac.I
 		j.Agent = "Shell"
 	}
 	j.Estimate, j.High = s.history.estimate(k, s.machine.Machine, now)
+	j.calibration.Estimate = j.Estimate
 	s.jobs[pid] = j
 	return true
 }
