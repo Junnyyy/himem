@@ -1,0 +1,126 @@
+package caller
+
+import (
+	"bufio"
+	"context"
+	"fmt"
+	"os"
+	"os/exec"
+	"strconv"
+	"strings"
+	"time"
+
+	"golang.org/x/sys/unix"
+)
+
+const Greeting = "ok 1\n"
+
+func admit(root, label string, say func(string)) bool {
+	// Leave the lock in place right up to exec, including on fail-open.
+	q, err := unix.Open(root+"/queue", unix.O_RDONLY|unix.O_CLOEXEC|unix.O_NONBLOCK|unix.O_NOFOLLOW, 0)
+	if err != nil {
+		return false
+	}
+	cwd, _ := unix.Getwd()
+	lk := unix.Flock_t{Type: unix.F_RDLCK, Start: int64(os.Getpid())<<44 | project(cwd), Len: 1}
+	if unix.FcntlFlock(uintptr(q), unix.F_SETLK, &lk) != nil {
+		return false
+	}
+	for range 4 {
+		fd := ring(root, label)
+		if fd < 0 {
+			return false
+		}
+		if listen(fd, say, 90*time.Second) {
+			return true
+		}
+	}
+	return false
+}
+
+func alive(root string) bool {
+	fd, err := unix.Open(root+"/daemon.lock", unix.O_RDONLY|unix.O_CLOEXEC|unix.O_NONBLOCK|unix.O_NOFOLLOW, 0)
+	if err != nil {
+		return false
+	}
+	defer unix.Close(fd)
+	lk := unix.Flock_t{Type: unix.F_WRLCK}
+	return unix.FcntlFlock(uintptr(fd), unix.F_GETLK, &lk) == nil && lk.Type != unix.F_UNLCK
+}
+
+func ring(root, label string) int {
+	const flags = unix.O_RDONLY | unix.O_NONBLOCK | unix.O_CLOEXEC | unix.O_NOFOLLOW
+	bell, err := unix.Open(root+"/bell", flags, 0)
+	if err != nil {
+		return -1
+	}
+	defer unix.Close(bell)
+	end := time.Now().Add(3 * time.Second)
+	path := root + "/run/" + strconv.Itoa(os.Getpid())
+	var check time.Time
+	for delay := 100 * time.Microsecond; time.Now().Before(end); delay = min(20*time.Millisecond, delay*3/2) {
+		if time.Now().After(check) {
+			if !alive(root) {
+				ctx, cancel := context.WithDeadline(context.Background(), end)
+				err := exec.CommandContext(ctx, "/bin/launchctl", "kickstart", fmt.Sprintf("gui/%d/%s", os.Getuid(), label)).Run()
+				cancel()
+				if err != nil && !alive(root) {
+					return -1
+				}
+			}
+			check = time.Now().Add(500 * time.Millisecond)
+		}
+		if fd, err := unix.Open(path, flags, 0); err == nil {
+			var greeting [len(Greeting)]byte
+			var st unix.Stat_t
+			if unix.Fstat(fd, &st) == nil && st.Mode&unix.S_IFMT == unix.S_IFIFO {
+				if n, _ := unix.Read(fd, greeting[:]); n == len(greeting) && string(greeting[:]) == Greeting && unix.SetNonblock(fd, false) == nil {
+					return fd
+				}
+			}
+			unix.Close(fd)
+		}
+		time.Sleep(delay)
+	}
+	return -1
+}
+
+func listen(fd int, say func(string), silence time.Duration) bool {
+	// On Darwin poll and kevent can miss the last writer closing a FIFO.
+	// Use a blocking read. A stuck reader dies at exec, even on timeout.
+	lines := make(chan string)
+	done := make(chan struct{})
+	defer close(done)
+	go func() {
+		f := os.NewFile(uintptr(fd), "daemon")
+		defer f.Close()
+		defer close(lines)
+		in := bufio.NewScanner(f)
+		for in.Scan() {
+			select {
+			case lines <- in.Text():
+			case <-done:
+				return
+			}
+		}
+	}()
+	timer := time.NewTimer(silence)
+	defer timer.Stop()
+	for {
+		select {
+		case line, ok := <-lines:
+			if !ok {
+				return false
+			}
+			if line == "run" {
+				return true
+			}
+			if text, ok := strings.CutPrefix(line, "say "); ok {
+				say(text)
+			}
+			timer.Reset(silence)
+		case <-timer.C:
+			return false
+		}
+	}
+}
