@@ -417,3 +417,38 @@ func TestNewSessionsDoNotPassForEver(t *testing.T) {
 	}
 	t.Error("a command still waits after 4 hours")
 }
+
+// The time counts from its last command, also when that one was stopped while it waited.
+func TestAStoppedCommandDoesNotKeepItsSession(t *testing.T) {
+	watcher := runs(1, time.Hour, demands(0.3))
+	stopped := waits(2, 0)
+	watcher.Session, stopped.Session = "watcher", "a"
+	s := Snapshot{Now: now, Machine: air, Jobs: []Job{watcher, stopped}}
+	s.Jobs[0].ProgressAt = s.Now
+	s.Turns.Observe(s)
+	s.Turns.Finish["a"] = 100
+	s.Jobs = s.Jobs[:1]
+	for range 11 {
+		s.Now = s.Now.Add(time.Minute)
+		s.Jobs[0].ProgressAt = s.Now
+		s.Turns.Observe(s)
+	}
+	if finish, ok := s.Turns.Finish["a"]; ok {
+		t.Errorf("11 minutes later its finish tag is still %.0f", finish)
+	}
+}
+
+func TestTheSameJobsLoseTheirReserve(t *testing.T) {
+	outcomes := map[float64]bool{}
+	for range 64 {
+		turns := Turns{Clock: 5, Finish: map[string]float64{"a": 10}, Jobs: map[int]Turn{
+			1: {Session: "a", Reserve: 2}, 2: {Session: "a", Reserve: 4}, 3: {Session: "a", Reserve: 4},
+		}}
+		late := Turn{Session: "a", Arrived: 3}
+		turns.reserve(&late, 1)
+		outcomes[turns.Jobs[1].Reserve] = true
+	}
+	if len(outcomes) != 1 {
+		t.Errorf("the reserve of job 1 can be any of %v", outcomes)
+	}
+}

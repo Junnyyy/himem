@@ -98,9 +98,9 @@ func (t *Turns) forget(s Snapshot) {
 		if gone := s.Now.Sub(turn.Seen); gone != 0 && (turn.Started || gone > absent) {
 			t.release(&turn)
 			delete(t.Jobs, pid)
-			continue
+		} else if gone == 0 {
+			t.Active[turn.Session] = s.Now
 		}
-		t.Active[turn.Session] = s.Now
 	}
 	for session, seen := range t.Active {
 		if s.Now.Sub(seen) > absent {
@@ -167,8 +167,8 @@ func (t *Turns) reserve(turn *Turn, cost float64) {
 			below += other.Reserve
 		}
 	}
-	for pid, other := range t.Jobs {
-		if other.Session == turn.Session && other.Reserve > 0 && below > 0 {
+	for _, pid := range slices.Sorted(maps.Keys(t.Jobs)) { // the same jobs lose it every time
+		if other := t.Jobs[pid]; other.Session == turn.Session && other.Reserve > 0 && below > 0 {
 			lost := min(below, other.Reserve)
 			other.Reserve -= lost
 			below -= lost
