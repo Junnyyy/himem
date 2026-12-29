@@ -28,10 +28,18 @@ type Estimate struct {
 
 // Run is one finished command.
 type Run struct {
-	Peak     Bytes
-	Cores    float64
-	Duration time.Duration
-	Clean    bool // exited with status 0
+	Peak      Bytes // highest footprint of its process tree
+	Elsewhere Bytes // fall in free memory during the run that no job explains
+	Cores     float64
+	Duration  time.Duration
+	Clean     bool // exited with status 0
+}
+
+// Record is what himem remembers about one command, or about one family of commands.
+type Record struct {
+	Runs   []Run // the last five clean runs, oldest first
+	High   Bytes // highest peak in 30 days
+	HighAt time.Time
 }
 
 // Job is a command that is waiting, when Started is zero, or running.
@@ -40,7 +48,10 @@ type Job struct {
 	Submitted  time.Time
 	Started    time.Time
 	Estimate   Estimate
+	High       Bytes     // highest peak on record in 30 days, zero without a clean run
 	Footprint  Bytes     // memory its process tree holds now
+	GrewAt     time.Time // when its peak last grew by 5 %
+	Demand     float64   // cores its tree used or waited for, averaged over the last 15 s
 	ProgressAt time.Time // when its tree last used or waited for a processor, or paged in
 }
 
