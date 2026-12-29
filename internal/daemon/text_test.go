@@ -15,7 +15,7 @@ func TestMessages(t *testing.T) {
 	if got := display(argv); got != "cargo test" {
 		t.Fatal(got)
 	}
-	for _, a := range []string{"--token=x", "\nrun", "user:pass@host=x", "-p", "+nightly", "sandbox", "test --key"} {
+	for _, a := range []string{"https://bot:SECRET@example.com/app.git", "--token=x", "\nrun", "user:pass@host=x", "-p", "+nightly", "sandbox", "test --key"} {
 		if got := display([]string{"cargo", a, "SECRET"}); got != "cargo" {
 			t.Errorf("showed %q", got)
 		}

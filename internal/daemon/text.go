@@ -36,12 +36,13 @@ var messages = struct {
 	failed:       "himem: could not execute %s:",
 }
 
-// Only a plain prefix is public. The full argv is used solely for hashing.
+// Only a plain prefix is public. The full argv is used solely for hashing. A URL ends the prefix,
+// because it can hold a password or a token.
 func display(argv []string) string {
 	name := filepath.Base(argv[0])
 	out := name
 	for _, a := range argv[1:] {
-		if a == "" || strings.HasPrefix(a, "-") || strings.HasPrefix(a, "+") || len(out)+1+len(a) > 80 ||
+		if a == "" || strings.HasPrefix(a, "-") || strings.HasPrefix(a, "+") || strings.Contains(a, "://") || len(out)+1+len(a) > 80 ||
 			strings.IndexFunc(a, func(r rune) bool {
 				return !unicode.IsLetter(r) && !unicode.IsDigit(r) && !strings.ContainsRune("._/-:@", r)
 			}) >= 0 {

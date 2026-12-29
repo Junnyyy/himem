@@ -45,7 +45,7 @@ type machine struct {
 
 type command struct {
 	PID     int    `json:"pid"`
-	Command string `json:"command"` // the tool and its plain words before the first flag
+	Command string `json:"command"` // the tool and its plain words before the first flag or URL
 	Folder  string `json:"folder"`
 	Agent   string `json:"agent"`
 }
