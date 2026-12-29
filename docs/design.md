@@ -110,9 +110,10 @@ start tag of a job = max(clock when it arrived, finish tag of its session)
 ```
 
 - The waiting job with the lowest start tag is the head. Ties go to the earlier arrival.
-- A job gets its tag when it becomes the first waiting job of its session. The tag never changes after that. A tag that moved with later use would let a session's own quick tests push its large build back for ever.
-- When a job starts, its expected cost moves the finish tag of its session. A job that runs longer than expected adds the extra cost as it runs. At the end, the measured cost replaces the expected one. Time without progress is free, so a dev server does not hold its session back.
-- When a head starts, the clock moves to its tag. An idle session therefore saves up no credit, and past use needs no decay setting. All tags return to zero when nothing waits and nothing makes progress.
+- A job gets its tag at the moment when it becomes the first waiting job of its session. The tag never changes after that. A tag that moved with later use would let a session's own quick tests push its large build back for ever.
+- When a job starts, its expected cost moves the finish tag of its session and becomes the job's reserve. The job then uses up the reserve as it runs, and adds to the finish tag when the reserve is gone. What is left goes back when the job ends or stops making progress. Time without progress is free, so a dev server does not hold its session back.
+- When a head starts, the clock moves to its tag. An idle session therefore saves up no credit, and past use needs no decay setting. All tags return to zero when nothing waits and nothing makes progress. himem forgets a session that had no command for 10 minutes.
+- A job that has waited for an hour goes first, whatever its tag. Otherwise an endless row of new sessions could pass it for ever, because each one starts at the clock.
 
 A session is the outermost agent process, so all subagents of one session share one turn.
 
@@ -164,7 +165,7 @@ These rules cover seven cases:
 | Hot | macOS reports thermal level trapping or sleeping | | *never observed* |
 | Samples | 0.05, 0.1, 0.25, 0.5, and 1 s after a start, then every 2 s. Every 30 s when all jobs are idle and none waits. | | |
 
-- **No margin on top.** An estimate is already the highest recent peak, commands rarely peak together, and the floor covers the rest. In the simulation, a margin of 1 + 1/(2n) after n runs cost 5.6 % (± 0.4) of the finished commands and saved 4.5 s (± 1.7) over memory per hour.
+- **No margin on top.** An estimate is already the highest recent peak, commands rarely peak together, and the floor covers the rest. In the simulation, a margin of 1 + 1/(2n) after n runs cost 5.5 % (± 0.6) of the finished commands and did not reduce the time over memory.
 - **Same words, different cost.** Five builds with nothing to do must not make a build look free, because every worktree rebuilds after a rebase. Half of the 30-day peak limits that error to a factor of two. Rules 3 and 4 use the full 30-day peak, because rule 3 has no memory check and passing is optional.
 - **Fresh worktrees.** himem learns the first run of a command in a folder apart from its later runs. One command's peak differed about 9 times between a fresh build and a repeat. All worktrees of a repository share both records.
 - **New arguments.** `pytest a::test_b` has no history of its own. It uses the 30-day peak of its family, which is the tool, its subcommand or script name, and the project, once the family has three clean runs.
@@ -205,6 +206,7 @@ The reason is one of these:
 
 - `Other agents' commands are using the memory it needs.`
 - `Other apps on this Mac are using the memory it needs.`
+- `It is expected to need more memory than this Mac can give, so it waits to run alone.`
 - `The running commands are expected to need the processor cores.`
 - `The Mac is too hot to start another command beside the running ones.`
 - `macOS reports that memory is short.`
@@ -280,18 +282,18 @@ himem has one dependency, `golang.org/x/sys`, and builds without cgo.
 
 | Per hour | No control | Two at a time | himem |
 |---|---|---|---|
-| Apps use 8 GB: commands finished | 54 | 274 | 214 |
-| Apps use 8 GB: seconds over memory | 3357 | 56 | 0 |
-| Apps use 11 GB: commands finished | 22 | 195 | 154 |
-| Apps use 11 GB: seconds over memory | 3581 | 1758 | 385 |
-| Burst of subagents, half of it heavy: commands finished | 38 | 167 | 178 |
+| Apps use 8 GB: commands finished | 54 | 274 | 218 |
+| Apps use 8 GB: seconds over memory | 3357 | 56 | 4 |
+| Apps use 11 GB: commands finished | 22 | 195 | 156 |
+| Apps use 11 GB: seconds over memory | 3581 | 1758 | 402 |
+| Burst of subagents, half of it heavy: commands finished | 38 | 167 | 182 |
 | Burst of subagents, half of it heavy: seconds over memory | 3070 | 7 | 3 |
 
-- **A fixed limit of two finishes more commands in 9 of the 12 mixes.** It gambles that two large commands seldom meet, and often wins. himem reserves the peak of each command, because it cannot take memory back. The gamble loses when the person's apps are large: the Mac is then over its memory for half of the time.
-- **Waits have a longer tail than with two at a time**, for example 294 s against 132 s at the 95th percentile with 8 GB of apps. A large command waits for room, and small ones pass it.
+- **A fixed limit of two finishes more commands in 8 of the 12 mixes.** It gambles that two large commands seldom meet, and often wins. himem reserves the peak of each command, because it cannot take memory back. The gamble loses when the person's apps are large: the Mac is then over its memory for half of the time.
+- **Waits have a longer tail than with two at a time**, for example 288 s against 132 s at the 95th percentile with 8 GB of apps. A large command waits for room, and small ones pass it.
 - **With 11 GB of apps, himem is over memory for about 11 % of the time**, and in all but 2 s/h of that a single command is running. That command alone is too much, and rule 2 starts it because waiting would not help.
-- **When everything rebuilds after a rebase, himem is over memory for 1.2 % of the time.** Several commands then need their full peak at once, after small builds had lowered their estimates to half of it.
-- **Turns between sessions** cut the 95th percentile wait of a lone session beside a burst from 230 to 477 s down to 125 to 155 s. The bursting session pays: its own rises from 376 to 692 s up to 539 to 1138 s.
+- **When everything rebuilds after a rebase, himem is over memory for 1.4 % of the time.** Several commands then need their full peak at once, after small builds had lowered their estimates to half of it.
+- **Turns between sessions** cut the 95th percentile wait of a lone session beside a burst from between 260 and 476 s to between 106 and 156 s. The bursting session pays: its own rises from between 375 and 670 s to between 520 and 1058 s.
 
 ## Targets
 

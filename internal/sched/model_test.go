@@ -162,7 +162,7 @@ func (t *task) progress() float64     { return t.done / t.cost.work }
 func (t *task) memory() float64       { return t.cost.peak * t.kind.shape(t.progress()) }
 func (t *task) elsewhereNow() float64 { return t.kind.elsewhere * t.kind.shape(t.progress()) }
 
-// result is one command as its agent saw it. Run is zero if it never started.
+// result is one command as its agent saw it. Run is zero if it had not ended.
 type result struct {
 	session   int
 	wait, run float64 // seconds
@@ -218,9 +218,7 @@ func simulate(sc scenario, a arm, seed uint64) outcome {
 		w.advance()
 	}
 	for _, t := range w.tasks { // a command that never starts must not look like one that never waits
-		if t.Waiting() {
-			w.report(t)
-		}
+		w.report(t, 0)
 	}
 	return w.outcome
 }
@@ -269,6 +267,9 @@ func (w *world) draw(a *agent) *task {
 	}
 	if full || !built {
 		t.cost = k.full
+	}
+	if !built { // the first build in a worktree has records of its own
+		t.command, t.family = "first "+t.command, "first "+t.family
 	}
 	if isNew {
 		t.command += " " + strconv.Itoa(w.pids)
@@ -374,7 +375,7 @@ func (w *world) finish(t *task) {
 	w.history["family "+t.family] = w.history["family "+t.family].Add(run, m, end)
 	w.finished++
 	w.work += t.done
-	w.report(t)
+	w.report(t, w.now+step-seconds(t.Started))
 
 	think := 45.0
 	if w.sessions[t.agent.session].subagents[1] > 0 {
@@ -384,13 +385,13 @@ func (w *world) finish(t *task) {
 	t.agent.next = w.now + think*t.agent.ExpFloat64()
 }
 
-func (w *world) report(t *task) {
+func (w *world) report(t *task, run float64) {
 	if t.server() {
 		return
 	}
-	r := result{session: t.agent.session, wait: w.now - seconds(t.Submitted), overtaken: t.overtaken}
+	r := result{session: t.agent.session, wait: w.now - seconds(t.Submitted), run: run, overtaken: t.overtaken}
 	if !t.Waiting() {
-		r.wait, r.run = seconds(t.Started)-seconds(t.Submitted), w.now+step-seconds(t.Started)
+		r.wait = seconds(t.Started) - seconds(t.Submitted)
 	}
 	w.results = append(w.results, r)
 }

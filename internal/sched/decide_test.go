@@ -297,3 +297,38 @@ func BenchmarkDecide(b *testing.B) {
 		})
 	}
 }
+
+func TestAJobThatOutgrewTheSmallLaneLeavesIt(t *testing.T) {
+	spike := runs(1, time.Minute, small, needs(100*MiB), most(100*MiB), highest(5*GiB))
+	s := Snapshot{Now: now, Machine: withFree(air, 7*GiB), Jobs: []Job{spike, runs(2, time.Minute, needs(GiB)), waits(3, 0, needs(4*GiB))}}
+	if d := Decide(s)[0]; d.Start {
+		t.Errorf("4 GiB start as %q in the room that another job reserves", d.Reason)
+	}
+}
+
+func TestNothingPassesAHeadWhosePatienceEndsSooner(t *testing.T) {
+	blocker := runs(1, 11*time.Minute, grew(7*time.Minute), usually(time.Minute, time.Minute, 20*time.Minute))
+	head := waits(2, 10*time.Minute-time.Second, needs(6*GiB))
+	s := Snapshot{Now: now, Machine: air, Jobs: []Job{blocker, head, waits(3, 0, needs(GiB), often(time.Minute))}}
+	d := Decide(s)
+	if d[0].Wait != time.Second || d[1].Start {
+		t.Errorf("%+v", d)
+	}
+}
+
+func TestAJobWithoutAnEstimateCountsWhatItUses(t *testing.T) {
+	unscheduled := runs(1, 5*time.Second, demands(14))
+	unscheduled.Estimate = Estimate{}
+	s := Snapshot{Now: now, Machine: air, Jobs: []Job{unscheduled, waits(2, 0, cores(2))}}
+	if d := Decide(s)[0]; d.Reason != NeedsCores {
+		t.Errorf("%+v", d)
+	}
+}
+
+func TestACommandLargerThanTheMacDoesNotBlameApps(t *testing.T) {
+	m := Machine{RAM: 8 * GiB, CPUs: 8, Free: 7 * GiB}
+	s := Snapshot{Now: now, Machine: m, Jobs: []Job{runs(1, time.Minute, needs(GiB), holds(GiB)), waits(2, 0, needs(7680*MiB))}}
+	if d := Decide(s)[0]; d.Reason != NeedsMac {
+		t.Errorf("%+v", d)
+	}
+}

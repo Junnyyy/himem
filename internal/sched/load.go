@@ -134,6 +134,8 @@ func (l *load) lack(j Job, spare lane) Reason {
 		return MemoryShort
 	case l.machine.Hot:
 		return TooHot
+	case memory > l.room && j.Estimate.Memory > l.machine.RAM-l.machine.floor():
+		return NeedsMac
 	case memory > l.room && j.Estimate.Memory > l.room+l.held:
 		return NeedsApps
 	case memory > l.room:
@@ -159,11 +161,12 @@ func (l *load) progressing() int {
 	return l.running[light] + l.running[settled] + l.running[busy]
 }
 
-func (j Job) peak() Bytes { return max(j.High, j.Footprint) }
+func (j Job) peak() Bytes { return max(j.High, j.Footprint, j.expected()) }
 
-// demand is the estimate until the job has run long enough to be measured.
+// demand is the estimate until the job has run long enough to be measured. A job that himem
+// did not admit has no estimate.
 func (j Job) demand(now time.Time) float64 {
-	if j.Waiting() || j.Delegates || now.Sub(j.Started) < recently {
+	if j.Waiting() || j.Estimate.Cores > 0 && (j.Delegates || now.Sub(j.Started) < recently) {
 		return j.Estimate.Cores
 	}
 	return j.Demand

@@ -133,3 +133,30 @@ func TestAddLeavesTheOldRecordAlone(t *testing.T) {
 		t.Errorf("old %v\nnext %v", old.Runs, next.Runs)
 	}
 }
+
+func TestAnExpiredPeakLeavesTheNextOne(t *testing.T) {
+	r := Record{}.Add(clean(5*GiB, time.Minute), air, now.Add(-31*day))
+	r = r.Add(clean(4*GiB, time.Minute), air, now.Add(-day))
+	for range 5 {
+		r = r.Add(clean(64*MiB, time.Second), air, now)
+	}
+	if got := r.Highest(air, now); got != 4*GiB {
+		t.Errorf("%d MiB, want the 4 GiB of yesterday", got/MiB)
+	}
+}
+
+func TestPeaksStayFew(t *testing.T) {
+	var r Record
+	for i := range 10_000 {
+		r = r.Add(clean(40*GiB-Bytes(i)*4*MiB, time.Second), air, now.Add(time.Duration(i)*time.Minute))
+	}
+	if n := len(r.Peaks); n > 100 {
+		t.Errorf("%d peaks", n)
+	}
+}
+
+func TestAClockSetBackMakesNoHistory(t *testing.T) {
+	if left := Expect(air, Record{}, Record{}, now).timeLeft(-time.Minute); left != 0 {
+		t.Errorf("a command that has never run ends in %v", left)
+	}
+}

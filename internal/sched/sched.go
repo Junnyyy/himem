@@ -44,9 +44,15 @@ type Run struct {
 
 // Record is what himem remembers about one command, or about one family of commands.
 type Record struct {
-	Runs   []Run     // the last five clean runs, oldest first
-	High   Bytes     // highest peak in 30 days, failed runs included
-	HighAt time.Time // when a run last came close to it
+	Runs []Run // the last five clean runs, oldest first
+	// Peaks holds the highest peak in 30 days, failed runs included, and after it the ones that
+	// take its place when it expires. Each is more than a tenth below the one before it.
+	Peaks []Peak
+}
+
+type Peak struct {
+	Bytes
+	At time.Time // when a run last came close to it
 }
 
 // Job is a command that is waiting, when Started is zero, or running.
@@ -86,6 +92,7 @@ const (
 
 	NeedsMemory Reason = "memory" // held by running jobs
 	NeedsApps   Reason = "apps"   // memory held by the person's apps
+	NeedsMac    Reason = "size"   // more memory than the Mac has after the floor, so it runs alone
 	NeedsCores  Reason = "cores"
 	TooHot      Reason = "hot"
 	MemoryShort Reason = "short"

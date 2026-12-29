@@ -4,6 +4,7 @@
 
 - Compare throughput only at equal time over RAM. Any change that hands out more room raises the jobs per hour.
 - To try a constant that no `arm` can change, copy the package elsewhere and make it a variable there. Do not add variables to the package for tests.
-- A job's start tag must not change once it is stamped, and its session's finish tag must not rest on the job's own tag. The first lets quick commands push back a large one of the same session, and the second loses the refund for a job that ended early.
-- Fair turns keep every wait finite for a fixed set of sessions. An endless row of new sessions that fill the Mac by themselves can starve a waiting job, because each gets the clock as its tag and the clock then stands still.
+- A job's start tag must not change once it is stamped, or quick commands push back a large one of the same session.
+- Test turns also with commands that end before the first sample, with the next arrival in the same snapshot. An early version gave such a command its whole cost back, so one session could keep all others waiting.
+- In a simulation, count the waits of commands that still run at the end.
 - Small jobs hold no more than one lane only as far as rule 3 starts them. Rule 1 can start more, and those count against the room.

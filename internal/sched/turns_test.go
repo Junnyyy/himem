@@ -237,7 +237,7 @@ func TestAReusedPIDIsANewJob(t *testing.T) {
 	reused := waits(7, 0)
 	reused.Session, reused.Submitted = "new", now.Add(time.Second)
 	turns.Observe(Snapshot{Now: now.Add(time.Second), Machine: air, Jobs: []Job{reused}})
-	if got := turns.Jobs[7]; got.Session != "new" || got.Used != 0 {
+	if got := turns.Jobs[7]; got.Session != "new" || got.Started {
 		t.Errorf("%+v", got)
 	}
 }
@@ -296,4 +296,124 @@ func TestTheReasonNamesTheOtherSession(t *testing.T) {
 	if got[0].PID != 4 || got[1].PID != 2 || got[1].Reason != NotItsTurn {
 		t.Errorf("%+v", got)
 	}
+}
+
+// The daemon sees a command 50 ms after its start at the earliest, so many end unseen. Each
+// end comes with the next arrival.
+func TestCommandsThatEndUnseenStillCost(t *testing.T) {
+	const unseen = 40 * time.Millisecond
+	m := newMac(5 * GiB)
+	m.submit("b", oneBuild, 2*time.Second, 2*time.Second)
+	m.second()
+	b := m.submit("b", oneBuild, 2*time.Second, 2*time.Second)
+	m.submit("a", oneBuild, unseen, unseen)
+	m.second()
+	m.second()
+	m.Now = m.Jobs[1].Started
+	for range 1000 {
+		m.Now = m.Now.Add(unseen)
+		m.Jobs = m.Jobs[:1]
+		m.submit("a", oneBuild, unseen, unseen)
+		m.Turns.Observe(m.Snapshot)
+		d := Decide(m.Snapshot)[0]
+		if d.PID == b {
+			return
+		}
+		m.Turns.Start(m.Machine, m.Jobs[1], d)
+		m.Jobs[1].Started = m.Now
+	}
+	t.Error("a thousand short commands of one session went before the other's build")
+}
+
+func TestTheNextCommandIsTaggedBeforeOneThatPassesIt(t *testing.T) {
+	m := newMac(6 * GiB)
+	m.submit("a", oneBuild, 15*time.Second, 15*time.Second)
+	next := m.submit("a", oneBuild, 15*time.Second, 15*time.Second)
+	m.submit("a", GiB, 9*time.Second, 9*time.Second)
+	m.submit("b", oneBuild, time.Minute, time.Minute)
+	m.second()
+	if len(m.order) != 2 || m.order[1] != 3 {
+		t.Fatalf("started %v", m.order)
+	}
+	if got, want := m.Turns.Jobs[next].Tag, m.Machine.cost(m.Jobs[0].Estimate); got != want {
+		t.Errorf("tag %.1f, want %.1f, the cost of the first command", got, want)
+	}
+}
+
+func TestAServerGivesBackWhatItDidNotUse(t *testing.T) {
+	m := newMac(8 * GiB)
+	m.submit("server", 3*GiB, 5*time.Minute, time.Hour)
+	m.submit("busy", oneBuild, 5*time.Minute, time.Hour)
+	m.second()
+	for range 20 { // the server is idle
+		m.Jobs[1].ProgressAt = m.Now
+		m.Turns.Observe(m.Snapshot)
+		m.Now = m.Now.Add(time.Second)
+	}
+	if got, most := m.Turns.Finish["server"], 16*m.Machine.cost(Estimate{Memory: 3 * GiB, Duration: time.Second}); got > most {
+		t.Errorf("finish tag %.1f after 15 s of grace, want at most %.1f", got, most)
+	}
+}
+
+func TestAnEarlyEndDoesNotPayForANewerCommand(t *testing.T) {
+	m := newMac(15 * GiB)
+	m.Turns = Turns{Finish: map[string]float64{"b": 10}, Jobs: map[int]Turn{}}
+	m.submit("a", oneBuild, 15*time.Second, 2*time.Second)
+	m.submit("b", oneBuild, time.Minute, time.Minute)
+	m.second() // moves the clock to 10
+	m.submit("a", oneBuild, 15*time.Second, 15*time.Second)
+	m.run(2 * time.Second) // the first one ends
+	if got, want := m.Turns.Finish["a"], 10+m.Machine.cost(m.Jobs[1].Estimate); got < want {
+		t.Errorf("finish tag %.2f, want at least %.2f", got, want)
+	}
+}
+
+func TestAClockSetBackCostsNothing(t *testing.T) {
+	m := newMac(5 * GiB)
+	m.burst("a", 1, time.Minute, time.Hour)
+	m.burst("b", 1, time.Minute, time.Hour)
+	m.run(2 * time.Second)
+	before := m.Turns.Finish["a"]
+	m.Now = m.Now.Add(-time.Hour)
+	m.Turns.Observe(m.Snapshot)
+	if after := m.Turns.Finish["a"]; after != before {
+		t.Errorf("finish tag %.2f before and %.2f after", before, after)
+	}
+}
+
+func TestTurnsForgetSessionsThatLeft(t *testing.T) {
+	watcher := runs(1, time.Hour, demands(0.3))
+	watcher.Session = "watcher"
+	s := Snapshot{Now: now, Machine: air, Jobs: []Job{watcher}}
+	for i := range 48 {
+		ends, cancelled := waits(2+2*i, 0), waits(3+2*i, 0)
+		ends.Session, cancelled.Session = strconv.Itoa(i), strconv.Itoa(i)
+		ends.Submitted, cancelled.Submitted = s.Now, s.Now
+		s.Jobs = append(s.Jobs[:1], ends, cancelled)
+		s.Jobs[0].ProgressAt = s.Now
+		s.Turns.Observe(s)
+		s.Turns.Start(s.Machine, ends, Decision{PID: ends.PID, Start: true, Head: true})
+		s.Now = s.Now.Add(time.Hour)
+	}
+	s.Jobs = s.Jobs[:1]
+	s.Jobs[0].ProgressAt = s.Now
+	s.Turns.Observe(s)
+	if len(s.Turns.Jobs) != 1 || len(s.Turns.Finish) > 1 || len(s.Turns.Active) != 1 {
+		t.Errorf("jobs %v, sessions %v and %v are left", s.Turns.Jobs, s.Turns.Finish, s.Turns.Active)
+	}
+}
+
+// Each command comes from a session that himem has never seen, as from a script that starts agents.
+func TestNewSessionsDoNotPassForEver(t *testing.T) {
+	m := newMac(5 * GiB)
+	m.burst("mine", 2, time.Minute, time.Minute)
+	m.second()
+	for i := range 4 * 360 {
+		m.submit("new"+strconv.Itoa(i), oneBuild, 10*time.Second, 10*time.Second)
+		m.run(10 * time.Second)
+		if slices.Contains(m.order, 2) {
+			return
+		}
+	}
+	t.Error("a command still waits after 4 hours")
 }

@@ -3,12 +3,16 @@ package sched
 import (
 	"cmp"
 	"maps"
+	"math"
 	"slices"
 	"time"
 )
 
-// guess is the run time charged at the start of a job that has none on record.
-const guess = 20 * time.Second
+const (
+	guess   = 20 * time.Second // the run time charged at the start of a job that has none on record
+	absent  = 10 * time.Minute // a waiting job or a session that is gone for this long is forgotten
+	overdue = time.Hour        // a job that has waited this long goes first, whatever its tag
+)
 
 // Turns shares the Mac between sessions by start-time fair queueing. The daemon owns the
 // value, saves it, and passes it to Decide in the Snapshot. The zero value is ready to use.
@@ -16,9 +20,10 @@ const guess = 20 * time.Second
 //
 // The clock, tags, and costs are in seconds of the whole Mac.
 type Turns struct {
-	Clock    float64            // start tag of the last job that started as the head
-	Finish   map[string]float64 // by session, the lowest tag that its next job can get
-	Jobs     map[int]Turn       // by PID
+	Clock    float64              // start tag of the last job that started as the head
+	Finish   map[string]float64   // by session, the lowest tag that its next job can get
+	Active   map[string]time.Time // by session, when it last had a job
+	Jobs     map[int]Turn         // by PID
 	Observed time.Time
 }
 
@@ -31,9 +36,13 @@ type Turn struct {
 	Arrived   float64   // the clock at that time
 	Tagged    bool
 	Tag       float64
-	Charged   float64       // its part of the finish tag
-	Used      float64       // measured so far
-	Delayed   time.Duration // run time of the short jobs that passed it
+	Started   bool
+	Rate      float64 // share of the Mac that it uses
+	// Reserve is the part of the finish tag that the job is expected to use and has not used yet.
+	// It goes back when the job ends early or makes no progress.
+	Reserve float64
+	Delayed time.Duration // run time of the short jobs that passed it
+	Seen    time.Time     // in a snapshot
 }
 
 // Observe brings the turns up to date with the jobs of a snapshot. It finds arrivals and ends
@@ -46,26 +55,58 @@ func (t *Turns) Observe(s Snapshot) {
 	if t.Finish == nil {
 		t.Finish, t.Jobs = map[string]float64{}, map[int]Turn{}
 	}
-	elapsed := min(s.Now.Sub(t.Observed), recently) // the Mac may have slept
+	if t.Active == nil {
+		t.Active = map[string]time.Time{}
+	}
+	// The Mac may have slept, and its clock may have been set back.
+	elapsed := max(0, min(s.Now.Sub(t.Observed), recently)).Seconds()
 	t.Observed = s.Now
 
 	for pid, turn := range t.Jobs {
-		if turn.Charged > 0 && !slices.ContainsFunc(s.Jobs, func(j Job) bool { return j.PID == pid && turn.is(j) }) {
-			t.Finish[turn.Session] += turn.Used - turn.Charged
-			delete(t.Jobs, pid)
-		}
+		// Also for a job that has ended since: many end before anything else is known of them.
+		t.use(&turn, turn.Rate*elapsed)
+		t.Jobs[pid] = turn
 	}
-	for i, j := range s.Jobs {
+	first := map[string]bool{}
+	for _, j := range s.Jobs {
+		if old := t.Jobs[j.PID]; !old.is(j) {
+			t.release(&old) // its PID has been used again
+		}
 		turn := t.of(j)
+		turn.Seen, turn.Rate = s.Now, 0
 		switch {
-		case !j.Waiting() && j.progressing(s.Now):
-			held := j.Footprint + j.claim(s.Now)
-			turn.Used += s.Machine.share(held, j.demand(s.Now)) * elapsed.Seconds()
-			t.charge(&turn, turn.Used-turn.Charged)
-		case j.Waiting() && !slices.ContainsFunc(s.Jobs[:i], func(k Job) bool { return k.Waiting() && k.Session == j.Session }):
-			t.tag(&turn)
+		case j.Waiting():
+			if !first[j.Session] {
+				t.tag(&turn)
+			}
+			first[j.Session] = true
+		case j.progressing(s.Now):
+			turn.Started, turn.Rate = true, s.Machine.share(j.Footprint+j.claim(s.Now), j.demand(s.Now))
+		default:
+			turn.Started = true
+			t.release(&turn)
 		}
 		t.Jobs[j.PID] = turn
+	}
+	t.forget(s)
+}
+
+// forget drops the jobs that have ended, and later their sessions.
+func (t *Turns) forget(s Snapshot) {
+	for pid, turn := range t.Jobs {
+		// A waiting job is also gone for a moment when the daemon restarts.
+		if gone := s.Now.Sub(turn.Seen); gone != 0 && (turn.Started || gone > absent) {
+			t.release(&turn)
+			delete(t.Jobs, pid)
+			continue
+		}
+		t.Active[turn.Session] = s.Now
+	}
+	for session, seen := range t.Active {
+		if s.Now.Sub(seen) > absent {
+			delete(t.Active, session)
+			delete(t.Finish, session)
+		}
 	}
 }
 
@@ -76,11 +117,30 @@ func (t *Turns) Start(m Machine, j Job, d Decision) {
 	if d.Head {
 		t.Clock = max(t.Clock, turn.Tag)
 	}
-	t.charge(&turn, m.cost(j.Estimate))
+	t.reserve(&turn, m.cost(j.Estimate))
+	turn.Started, turn.Rate = true, m.share(j.Estimate.Memory, j.Estimate.Cores)
 	t.Jobs[j.PID] = turn
+	t.tagNext(j.Session)
 	if head, ok := t.Jobs[d.Delays]; ok {
 		head.Delayed += j.Estimate.longest()
 		t.Jobs[d.Delays] = head
+	}
+}
+
+// tagNext tags the next job of a session at once, before one that passes it can add to the finish tag.
+func (t *Turns) tagNext(session string) {
+	next := 0
+	for pid, turn := range t.Jobs {
+		if turn.Session != session || turn.Started || !turn.Seen.Equal(t.Observed) {
+			continue
+		}
+		if best := t.Jobs[next]; next == 0 || cmp.Or(turn.Submitted.Compare(best.Submitted), cmp.Compare(pid, next)) < 0 {
+			next = pid
+		}
+	}
+	if turn, ok := t.Jobs[next]; ok {
+		t.tag(&turn)
+		t.Jobs[next] = turn
 	}
 }
 
@@ -97,20 +157,50 @@ func (t *Turns) tag(turn *Turn) {
 	}
 }
 
-// charge raises the finish tag of the session. The clock at arrival keeps a session from
-// saving up credit while it is idle.
-func (t *Turns) charge(turn *Turn, cost float64) {
-	if cost > 0 {
-		t.Finish[turn.Session] = max(t.Finish[turn.Session], turn.Arrived) + cost
-		turn.Charged += cost
+// reserve raises the finish tag of the session by the expected cost of a job that starts. The
+// clock at its arrival keeps a session from saving up credit while it is idle. What older jobs
+// had reserved below that clock is gone, so that they cannot give it back later.
+func (t *Turns) reserve(turn *Turn, cost float64) {
+	below := turn.Arrived - t.Finish[turn.Session]
+	for _, other := range t.Jobs {
+		if other.Session == turn.Session {
+			below += other.Reserve
+		}
+	}
+	for pid, other := range t.Jobs {
+		if other.Session == turn.Session && other.Reserve > 0 && below > 0 {
+			lost := min(below, other.Reserve)
+			other.Reserve -= lost
+			below -= lost
+			t.Jobs[pid] = other
+		}
+	}
+	turn.Reserve = cost
+	t.Finish[turn.Session] = max(t.Finish[turn.Session], turn.Arrived) + cost
+}
+
+// use takes a cost from the reserve of a job, and charges its session for the rest.
+func (t *Turns) use(turn *Turn, cost float64) {
+	reserved := min(cost, turn.Reserve)
+	turn.Reserve -= reserved
+	if cost > reserved {
+		t.Finish[turn.Session] += cost - reserved
+	}
+}
+
+func (t *Turns) release(turn *Turn) {
+	if turn.Reserve > 0 {
+		t.Finish[turn.Session] -= turn.Reserve
+		turn.Reserve = 0
 	}
 }
 
 func (t Turn) is(j Job) bool { return t.Submitted.Equal(j.Submitted) }
 
 // queue returns the waiting jobs, lowest start tag first. A job behind another of its session
-// has no tag yet. It counts with the one that it would get if all before it started now.
-func (t *Turns) queue(m Machine, jobs []Job) []Job {
+// has no tag yet. It counts with the one that it would get if all before it started now. An
+// endless row of new sessions could pass a job for ever, so an overdue job goes first.
+func (t *Turns) queue(now time.Time, m Machine, jobs []Job) []Job {
 	var waiting []Job
 	for _, j := range jobs {
 		if j.Waiting() {
@@ -132,6 +222,9 @@ func (t *Turns) queue(m Machine, jobs []Job) []Job {
 		}
 		tags[j.PID], last[j.Session] = turn.Tag, turn.Tag
 		finish[j.Session] = max(turn.Arrived, finish[j.Session]) + m.cost(j.Estimate)
+		if now.Sub(j.Submitted) >= overdue {
+			tags[j.PID] = math.Inf(-1)
+		}
 	}
 	slices.SortStableFunc(waiting, func(a, b Job) int { return cmp.Compare(tags[a.PID], tags[b.PID]) })
 	return waiting

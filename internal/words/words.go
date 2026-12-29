@@ -13,6 +13,7 @@ import (
 var why = map[sched.Reason]string{
 	sched.NeedsMemory: "Other agents' commands are using the memory it needs.",
 	sched.NeedsApps:   "Other apps on this Mac are using the memory it needs.",
+	sched.NeedsMac:    "It is expected to need more memory than this Mac can give, so it waits to run alone.",
 	sched.NeedsCores:  "The running commands are expected to need the processor cores.",
 	sched.TooHot:      "The Mac is too hot to start another command beside the running ones.",
 	sched.MemoryShort: "macOS reports that memory is short.",

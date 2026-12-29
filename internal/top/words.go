@@ -15,6 +15,7 @@ import (
 var waitsFor = map[sched.Reason]string{
 	sched.NeedsMemory: "agents",
 	sched.NeedsApps:   "apps",
+	sched.NeedsMac:    "an idle Mac",
 	sched.NeedsCores:  "cores",
 	sched.TooHot:      "cooling",
 	sched.MemoryShort: "memory",

@@ -49,11 +49,20 @@ func (r Record) Add(run Run, m Machine, now time.Time) Record {
 	if len(r.Runs) == 0 && run.Duration < tellingRun {
 		return r
 	}
-	// A peak close to the highest renews it. Otherwise a full build every day would be
+	// A peak close to an older one renews it. Otherwise a full build every day would be
 	// forgotten on day 31, because the one on day 1 was slightly larger.
-	if high := r.high(now); run.Peak >= high*9/10 {
-		r.High, r.HighAt = max(high, run.Peak), now
-	}
+	peak := Peak{run.Peak, now}
+	r.Peaks = slices.DeleteFunc(slices.Clone(r.Peaks), func(p Peak) bool {
+		if p.expired(now) {
+			return true
+		}
+		if run.Peak < p.Bytes*9/10 {
+			return false
+		}
+		peak.Bytes = max(peak.Bytes, p.Bytes)
+		return true
+	})
+	r.Peaks = append(r.Peaks, peak)
 	return r
 }
 
@@ -67,11 +76,15 @@ func (r Record) Highest(m Machine, now time.Time) Bytes {
 }
 
 func (r Record) high(now time.Time) Bytes {
-	if now.Sub(r.HighAt) > peakMemory {
-		return 0
+	for _, p := range r.Peaks {
+		if !p.expired(now) {
+			return p.Bytes
+		}
 	}
-	return r.High
+	return 0
 }
+
+func (p Peak) expired(now time.Time) bool { return now.Sub(p.At) > peakMemory }
 
 func (r Record) recent() (highest Bytes) {
 	for _, run := range r.Runs {
@@ -107,6 +120,7 @@ func (e Estimate) runs() (n int) {
 // timeLeft predicts how much longer a job of this age runs: the mean of the past run times that
 // are longer, less its age. It is zero when the job has outlived them all.
 func (e Estimate) timeLeft(age time.Duration) time.Duration {
+	age = max(0, age) // the clock may have been set back
 	var sum, n time.Duration
 	for _, t := range e.Times {
 		if t > age {

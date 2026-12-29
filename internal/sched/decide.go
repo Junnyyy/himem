@@ -10,7 +10,7 @@ const (
 
 // Decide returns a verdict for each waiting job, in queue order.
 func Decide(s Snapshot) []Decision {
-	waiting := s.Turns.queue(s.Machine, s.Jobs)
+	waiting := s.Turns.queue(s.Now, s.Machine, s.Jobs)
 	if len(waiting) == 0 {
 		return nil
 	}
@@ -122,6 +122,12 @@ func (l load) forecast(queue []Job) []time.Duration {
 		for {
 			if start, _ := l.admitHead(j); start {
 				break
+			}
+			// A head that waits only for settled jobs starts when its patience ends.
+			if release := j.Submitted.Add(patience); l.running[busy] == 0 && l.now.Before(release) &&
+				(len(l.ends) == 0 || release.Before(l.ends[0].at)) {
+				l.now = release
+				continue
 			}
 			if len(l.ends) == 0 {
 				return waits

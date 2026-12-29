@@ -74,7 +74,10 @@ func peakTimes(factor Bytes) func(Machine, Record, Record, time.Time) Estimate {
 	return func(m Machine, command, family Record, now time.Time) Estimate {
 		e := Expect(m, command, family, now)
 		if len(command.Runs) > 0 {
-			command.High *= factor
+			command.Peaks = slices.Clone(command.Peaks)
+			for i := range command.Peaks {
+				command.Peaks[i].Bytes *= factor
+			}
 			e.Memory = Expect(m, command, family, now).Memory
 		}
 		return e
