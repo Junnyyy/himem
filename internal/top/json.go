@@ -55,7 +55,7 @@ type waiting struct {
 	Session        string       `json:"session"` // equal for commands of one agent and its subagents
 	SubmittedAt    time.Time    `json:"submitted_at"`
 	Starting       bool         `json:"starting"` // told to start, and about to
-	Reason         sched.Reason `json:"reason"`   // memory, apps, cores, hot, short, behind, turn; others when starting; expect new ones
+	Reason         sched.Reason `json:"reason"`   // memory, apps, size, cores, hot, short, behind, turn; others when starting; expect new ones
 	ExpectedStart  *time.Time   `json:"expected_start_at"`
 	ExpectedMemory sched.Bytes  `json:"expected_memory_bytes"`
 }
@@ -66,7 +66,7 @@ type running struct {
 	Unscheduled    bool        `json:"unscheduled"` // himem did not admit it, and expects nothing of it
 	SubmittedAt    time.Time   `json:"submitted_at"`
 	StartedAt      time.Time   `json:"started_at"`
-	Progress       pace        `json:"progress"` // working, slow (other work holds the processor), idle
+	Progress       pace        `json:"progress"` // working, slow (other work holds the processor), idle, elsewhere (in a process that himem does not see)
 	ProgressAt     time.Time   `json:"progress_at"`
 	Cores          float64     `json:"cores"`
 	Memory         sched.Bytes `json:"memory_bytes"`

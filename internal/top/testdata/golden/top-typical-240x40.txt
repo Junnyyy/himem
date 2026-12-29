@@ -14,7 +14,7 @@
  Waiting   needs GB   starts  waits for           session     command                         folder
    1m12s       3.4    ~1m40s  agents              D Claude    xcodebuild test                 ~/code/walks/ios
      20s       3.0   unknown  its turn            B Codex     cargo test                      ~/code/himem
- First in line: Other agents' commands are using the memory it needs.
+ First in line: Other agent commands hold the memory it needs, or will need it.
 
    Ended    peak GB   waited  result         ran  agent       command                         folder
  12s ago       2.6     1m05s  exit 0       2m10s  Claude      cargo test                      ~/code/himem

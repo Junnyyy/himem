@@ -12,7 +12,7 @@ copy.
 RUNNING
 - `npm run 构建` in ~/代码/天気アプリ/フロントエンド, for Claude Code, pid 701
   Running for 12s, usually about 40s. Making progress, with 2.2 cores and 0.6
-  GB of memory.
+  GB of memory. It is expected to need 1.2 GB.
 - `npm run build` in ~/code/👩💻 side ❤ project, for Codex, pid 702
   Running for 31s, usually about 40s. Making progress, with 1.7 cores and 0.9
   GB of memory.

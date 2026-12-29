@@ -27,7 +27,7 @@ Start a new agent session. himem has no settings.
 A command that can start at once runs as usual, with nothing added to its output. A command that has to wait says so:
 
 ```
-himem: NOT STARTED YET: `cargo test` is queued, position 2 of 3 for now. Other agents' commands are using the memory it needs.
+himem: NOT STARTED YET: `cargo test` is queued, position 2 of 3 for now. Other agent commands hold the memory it needs, or will need it.
 himem: Expected start: in about 1m40s. It starts by itself, so keep it running and do not start a second copy. Details: himem status
 himem: If it is stopped before a line that says "starting", it did nothing and is safe to run again.
 ```

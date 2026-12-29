@@ -24,7 +24,7 @@ const help = `himem queues the heavy commands of coding agents, and starts each 
 Commands such as "cargo test" go through it by themselves. There is nothing to call first.
 
   himem status         what runs, what waits and why, and what ended lately
-  himem status --json  the same as JSON
+  himem status --json  the same as JSON. When "current" is false, the lists are old and can hold commands that have ended
   himem top            the same as a live screen
   himem doctor         checks the installation and says how to repair it
   himem install        sets himem up for Claude Code, Codex, and OpenCode

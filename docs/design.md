@@ -43,6 +43,8 @@ Everything is under `~/.himem`. The installer creates it with mode 0700. `~/.him
 | `installed.json` | The text of each file that install edited, from before and after the edit. |
 | `bin/` | `himem`, and one symlink to it for each managed tool. |
 
+himem forgets a command that did not run for 30 days, and keeps the 2,000 latest. A longer history would take the daemon over 20 MB.
+
 A file that himem replaces is first written as `<name>.himem-<digits>`. `himem uninstall` deletes only these names, and names anything else that it finds and leaves.
 
 ## Protocol, version 1
@@ -80,10 +82,11 @@ Five traps that need a standing test:
 ```
 
 - A job is identified by pid and process start time, so a reused pid never matches.
-- A job waits only while its process holds the lock on `queue`. The lock ends at exec, so a job that lost it without a `run` is running unscheduled. The daemon then counts its memory and processor use and reserves nothing for it.
+- A job waits only while its process holds the lock on `queue`. The lock ends at exec and at the end of the process. The kernel event tells which. A job that did the exec without a `run` is running unscheduled. The daemon then counts its memory and processor use and reserves nothing for it.
+- The daemon publishes a start before it sends `run`, so a crash in between does not lose the reservation.
 - A command whose ancestor is an admitted job runs at once. A job never waits for itself.
-- A job lasts while any of its processes still makes progress, even after the command itself exits. A script that leaves a build running in the background keeps its reservation.
-- A restarted daemon reloads `state.json` and keeps the jobs that still match, and the turns of each session. Waiting callers ring again and keep their arrival time and start tag.
+- A job lasts while any of its processes still makes progress, even after the command itself exits. A script that leaves a build running in the background keeps its reservation. If what it leaves behind does no work for 4 s, as with a compiler server, the job ends at once. himem misses a program that was started less than 2 s before the command ended, unless it is a managed one.
+- A restarted daemon reloads `state.json` and keeps the jobs that still match, and the turns of each session. Waiting callers ring again and keep their arrival time and start tag. A job whose own process has ended is not restored, and what it left behind counts only through free memory.
 
 ## Admission
 
@@ -137,7 +140,7 @@ A **claim** is memory that a job has yet to use: `max(0, estimate - footprint)`.
 
 **A claim ends when the peak is behind the job.** Otherwise a wrong estimate blocks the queue on an idle machine. A job **settles** when its peak has not grown by 5 % for a while: 60 s if it demands less than one core, and 5 minutes if it is busy, because a build can compile for minutes before a large link step. A job with a usual run time must also have run for twice that time. After it settles, its claim falls evenly to zero over 60 s.
 
-**Processor demand** is the estimate for the first 15 s of a job. After that it is what the job's processes used or waited for, averaged over the last 15 s. `docker build` and `gradle` hand their work to a process that himem did not start. They keep their estimated demand until they exit, and count as progressing.
+**Processor demand** is the estimate for the first 15 s of a job. After that it is what the job's processes used or waited for, averaged over the last 15 s. `docker build`, `gradle`, and `bazel` hand their work to a process that himem did not start. They keep their estimated demand until they exit, and count as progressing. A `make` that runs `docker build` does the same for that time. Short-lived children count through the processor time that their parent collects from them.
 
 A job is **progressing** when, over the last 15 s, its demand is at least 10 % of a core, or it moves at least 1 MB/s to or from the disk. A job that is not progressing has no claim. A progressing job blocks rule 2, with two exceptions:
 
@@ -164,12 +167,13 @@ These rules cover seven cases:
 | Core limit | 1.5 x cores | 15 | *uncalibrated* |
 | Memory is short | macOS reports critical pressure, or a warning while swap grew 256 MB in 20 s. Clears below 128 MB in 20 s. | | *uncalibrated* |
 | Hot | macOS reports thermal level trapping or sleeping | | *never observed* |
-| Samples | 0.05, 0.1, 0.25, 0.5, and 1 s after a start, then every 2 s. Every 30 s when all jobs are idle and none waits. | | |
+| Samples | 0.05, 0.1, 0.25, 0.5, and 1 s after a start, then every 2 s. Every 30 s when all jobs have been idle for 2 minutes and none waits. | | |
 
 - **No margin on top.** An estimate is already the highest recent peak, commands rarely peak together, and the floor covers the rest. In the simulation, a margin of 1 + 1/(2n) after n runs cost 7.1 % (± 0.4) of the finished commands and saved 3.5 s (± 2.7) over memory per hour.
 - **Same words, different cost.** Five builds with nothing to do must not make a build look free, because every worktree rebuilds after a rebase. Three quarters of the 30-day peak limits that error to a third. In the simulation, half of the peak nearly doubled the time over memory after a rebase, and the full peak cost 3.3 % of the finished commands. Rules 3 and 4 use the full 30-day peak, because rule 3 has no memory check and passing is optional.
-- **Fresh worktrees.** himem learns the first run of a command in a folder apart from its later runs. One command's peak differed about 9 times between a fresh build and a repeat. All worktrees of a repository share both records. Until a command has run again in a folder, the record of its first runs counts, because a first build does more work than the next ones.
+- **Fresh worktrees.** himem learns the first run of a command in a folder, also a failed one, apart from its later runs. One command's peak differed about 9 times between a fresh build and a repeat. All worktrees of a repository share both records. Until a command has run again in a folder, the record of its first runs counts, because a first build does more work than the next ones.
 - **New arguments.** `pytest a::test_b` has no history of its own. It uses the 30-day peak of its family, which is the tool, its subcommand or script name, and the project, once the family has three clean runs.
+- **Runs that himem did not see to the end.** When the last sample is more than 4 s old at the exit, the run can raise an estimate and never lowers it.
 - **Failed runs.** A failed or stopped run can raise an estimate and never lowers it. If a command has no clean run, a failed run counts only when it lasted 30 s or more.
 - **Work done elsewhere.** himem compares the fall in free memory during a run with what the running jobs explain. The rest counts toward the peak, up to the estimate for an unknown command. The smallest rest of the last three runs is used, so an app that the person opens once does not count for long.
 - **Short peaks.** A link step can come and go between two samples. macOS keeps the highest footprint of each process, and himem uses it as a lower bound.
@@ -198,14 +202,14 @@ The clamp reaches only what the command starts. Docker's virtual machine and a b
 A command that starts within 1 s prints nothing, unless memory is short. Otherwise himem writes to stderr.
 
 ```
-himem: NOT STARTED YET: `cargo test` is queued, position 2 of 3 for now. Other agents' commands are using the memory it needs.
+himem: NOT STARTED YET: `cargo test` is queued, position 2 of 3 for now. Other agent commands hold the memory it needs, or will need it.
 himem: Expected start: in about 1m40s. It starts by itself, so keep it running and do not start a second copy. Details: himem status
 himem: If it is stopped before a line that says "starting", it did nothing and is safe to run again.
 ```
 
 The reason is one of these:
 
-- `Other agents' commands are using the memory it needs.`
+- `Other agent commands hold the memory it needs, or will need it.`
 - `Other apps on this Mac are using the memory it needs.`
 - `It is expected to need more memory than this Mac can give, so it waits to run alone.`
 - `The running commands are expected to need the processor cores.`
@@ -237,6 +241,15 @@ Rules for every message:
 - himem never exits by itself while a command waits, and never invents an exit code. A shim stopped by signal *n* exits with 128 + *n*. `SIGALRM` stops it too, because `perl -e 'alarm 60; exec @ARGV'` is how macOS users set a time limit. A signal that the parent ignores, as `nohup` does, does not.
 
 **himem prints nothing about the queue when stdout and stderr are the same pipe.** Agents write `build 2>&1 | head -n 5` and `tool --json 2>&1 | jq`. A himem line there would replace the output that the agent asked for, or break the parser. Claude Code captures output in one regular file, and Codex in two pipes, so a command without a pipe still gets every message in both. When the real tool is missing or cannot start, there is no other output, so himem says that in a pipe too.
+
+`himem status --json` is for programs. Times are RFC 3339, durations are seconds, and `null` means not known.
+
+| Field | Meaning |
+|---|---|
+| `current` | `false` when himem last looked over 90 s ago. The lists then hold what it saw, and commands can have ended since. |
+| `reason` | Why a command waits: `memory`, `apps`, `size`, `cores`, `hot`, `short`, `behind`, or `turn`. In the order of the list above. |
+| `progress` | `working`, `slow` (other work holds the processor), `idle`, or `elsewhere` (the work runs in a process that himem did not start). |
+| `exit` | The exit code, or 128 plus the signal. `null` when the command never ran. |
 
 Two other channels cover the silent case. `himem status` works in every sandbox, and lists recent commands with the time each one waited. A short text at session start tells the agent that himem is in the path, that a piped command can wait without a message, and that `himem status` explains it.
 

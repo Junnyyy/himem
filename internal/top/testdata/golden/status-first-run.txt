@@ -15,7 +15,8 @@ copy.
 
 RUNNING
 - `docker build` in ~/code/api, for Codex, pid 430
-  Running for 5m00s. Making progress, with 8.0 cores and 5.5 GB of memory.
+  Running for 5m00s. Its work runs in another process, such as Docker's, so
+  himem cannot see its progress.
 
 FINISHED, newest first
   result     ended    waited  ran     command

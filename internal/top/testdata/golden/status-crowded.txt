@@ -30,16 +30,18 @@ copy.
 RUNNING
 - `swift test` in ~/.t3/worktrees/walks/t3-617a81c0, for Claude Code, pid 500
   Running for 7m03s, usually about 4m00s. Slow, not stuck: other work holds the
-  processor. It gets 1.3 cores and could use 3.0.
+  processor. It gets 1.3 cores and could use 3.0. It is expected to need 1.5
+  GB.
 - `swift test` in ~/.t3/worktrees/walks/t3-617a81c1, for Claude Code, pid 501
   Running for 6m16s, usually about 4m00s. Making progress, with 1.3 cores and
-  0.6 GB of memory.
+  0.6 GB of memory. It is expected to need 1.5 GB.
 - `swift test` in ~/.t3/worktrees/walks/t3-617a81c2, for Claude Code, pid 502
   Running for 5m29s, usually about 4m00s. Making progress, with 1.3 cores and
-  0.8 GB of memory.
+  0.8 GB of memory. It is expected to need 1.5 GB.
 - `swift test` in ~/.t3/worktrees/walks/t3-617a81c3, for Claude Code, pid 503
   Running for 4m42s, usually about 4m00s. Slow, not stuck: other work holds the
-  processor. It gets 1.3 cores and could use 3.0.
+  processor. It gets 1.3 cores and could use 3.0. It is expected to need 1.5
+  GB.
 - `swift test` in ~/.t3/worktrees/walks/t3-617a81c4, for Claude Code, pid 504
   Running for 3m55s, usually about 4m00s. Making progress, with 1.3 cores and
   1.2 GB of memory.

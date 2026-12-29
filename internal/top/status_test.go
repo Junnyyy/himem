@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"golang.org/x/sys/unix"
 	"unicode"
 
 	"github.com/Junnyyy/himem/internal/sched"
@@ -169,10 +171,11 @@ func TestOwnFolderIsFoundWhateverItsName(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Chdir(dir)
-	dir, err := os.Getwd()
+	dir, err := unix.Getwd()
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Setenv("PWD", "/somewhere/else")
 	s := examples.All(time.Now())["crowded"]
 	s.Jobs[20].Command, s.Jobs[20].Folder = "cargo test own", dir
 	var out strings.Builder

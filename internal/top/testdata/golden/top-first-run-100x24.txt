@@ -1,13 +1,13 @@
  himem  ▲ Memory is short and the Mac is too hot                               1 running, 2 waiting
 
  Memory  16.0 GB                                                       room for new commands 0.0 GB
- ▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓█████████████████████████████████······
- ▓ apps and macOS  9.6   █ agents now  5.5   ▒ agents soon  0.0   · left  0.9
+ ▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓······
+ ▓ apps and macOS 15.0   █ agents now  0.1   ▒ agents soon  0.0   · left  0.9
 
- Processor  ████████████████····  agents use  8.0 of 10 cores
+ Processor  ····················  agents use  0.0 of 10 cores
 
  Running  memory GB    cores  state        usual  session     command               folder
-   5m00s   5.5/3.0       8.0  working          -  A Codex     docker build          ~/code/api
+   5m00s   0.1/3.0       0.0  elsewhere        -  A Codex     docker build          ~/code/api
 
  Waiting   needs GB   starts  waits for           session     command               folder
    1m35s       3.0   unknown  memory              B Claude    cargo test            ~/code/himem

@@ -129,9 +129,10 @@ func unscheduled(j state.Job) bool { return j.Estimate == sched.Estimate{} }
 type pace string
 
 const (
-	working pace = "working"
-	slow    pace = "slow" // ready to run, but other work holds the processor
-	idle    pace = "idle"
+	working   pace = "working"
+	slow      pace = "slow" // ready to run, but other work holds the processor
+	idle      pace = "idle"
+	elsewhere pace = "elsewhere" // a process that himem did not start does the work, such as Docker's
 )
 
 // paceOf uses the daemon's own window of 15 s. since is when an idle job last made progress.
@@ -141,6 +142,8 @@ func paceOf(j state.Job, updated time.Time) (p pace, since time.Time) {
 		since = j.ProgressAt
 	}
 	switch {
+	case j.Delegates:
+		return elsewhere, since
 	case j.Slowed:
 		return slow, since
 	case updated.Sub(since) >= 15*time.Second:

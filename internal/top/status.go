@@ -7,6 +7,8 @@ import (
 	"strings"
 	"time"
 
+	"golang.org/x/sys/unix"
+
 	"github.com/Junnyyy/himem/internal/mac"
 	"github.com/Junnyyy/himem/internal/sched"
 	"github.com/Junnyyy/himem/internal/state"
@@ -46,7 +48,7 @@ func Status(out io.Writer, dir string, asJSON bool) error {
 	} else {
 		var at place
 		at.home, _ = os.UserHomeDir()
-		at.dir, _ = os.Getwd()
+		at.dir, _ = unix.Getwd() // the daemon has the path without links, and os.Getwd can give $PWD
 		text = status(see(s, now), now, at)
 	}
 	_, err = io.WriteString(out, text)
@@ -181,12 +183,15 @@ func progress(b *strings.Builder, s state.State, running []state.Job, now time.T
 		switch p {
 		case working:
 			text += ". Making progress, with " + cores(j.Cores) + " and " + gb(j.Footprint) + " GB of memory."
+			text += expects(j)
 		case slow:
 			text += ". Slow, not stuck: other work holds the processor. It gets " + cores(j.Cores)
 			if j.Demand > j.Cores {
 				text += fmt.Sprintf(" and could use %.1f", j.Demand)
 			}
-			text += "."
+			text += "." + expects(j)
+		case elsewhere:
+			text += ". Its work runs in another process, such as Docker's, so himem cannot see its progress."
 		case idle:
 			quiet = true
 			text += ". No progress for " + span(since(now, last)) + ": it has hardly used the processor or read from disk."
@@ -200,6 +205,14 @@ func progress(b *strings.Builder, s state.State, running []state.Job, now time.T
 	if quiet {
 		b.WriteString(fold("", "No progress is normal for a server or a watcher that has nothing to do. A build or a test in that state may be stuck."))
 	}
+}
+
+// expects explains why others wait for memory that this job does not use yet.
+func expects(j state.Job) string {
+	if j.Estimate.Memory < j.Footprint+sched.GiB/2 {
+		return ""
+	}
+	return " It is expected to need " + gb(j.Estimate.Memory) + " GB."
 }
 
 func cores(n float64) string {

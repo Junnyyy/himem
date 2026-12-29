@@ -13,7 +13,7 @@
       6s       3.4    ~1m05s  agents              C Codex     npm run build         ~/code/shop/web
    1m20s       3.1   unknown  its turn            B Claude    cargo clippy          ~/code/himem
    1m19s       3.2   unknown  its turn            B Claude    cargo test            ~/code/himem
- First in line: Other agents' commands are using the memory it needs.
+ First in line: Other agent commands hold the memory it needs, or will need it.
 
    Ended    peak GB   waited  result         ran  agent       command               folder
  12s ago       2.6     1m05s  exit 0       2m10s  Claude      cargo test            ~/code/himem

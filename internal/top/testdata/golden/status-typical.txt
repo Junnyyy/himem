@@ -3,9 +3,9 @@ Now: 2 waiting, 3 running.
 
 WAITING, in queue order
 - `xcodebuild test` in ~/code/walks/ios, for Claude Code, pid 421
-  Waiting for 1m12s, position 1 of 2 for now. Other agents' commands are using
-  the memory it needs. It is expected to need 3.4 GB, and there is room for 2.7
-  GB.
+  Waiting for 1m12s, position 1 of 2 for now. Other agent commands hold the
+  memory it needs, or will need it. It is expected to need 3.4 GB, and there is
+  room for 2.7 GB.
   Expected start: in about 1m40s.
 - `cargo test` in this folder, for Codex, pid 422
   Waiting for 20s, position 2 of 2 for now. Another command is ahead of it in
@@ -20,10 +20,11 @@ RUNNING
   or read from disk.
 - `cargo build` in this folder, for Codex, pid 410
   Running for 2m05s, usually about 3m10s. Making progress, with 4.2 cores and
-  2.1 GB of memory.
+  2.1 GB of memory. It is expected to need 3.0 GB.
 - `pytest` in ~/code/api, for Claude Code, pid 415
   Running for 48s, usually about 1m20s. Slow, not stuck: other work holds the
-  processor. It gets 0.4 cores and could use 4.0.
+  processor. It gets 0.4 cores and could use 4.0. It is expected to need 1.2
+  GB.
 No progress is normal for a server or a watcher that has nothing to do. A build
 or a test in that state may be stuck.
 

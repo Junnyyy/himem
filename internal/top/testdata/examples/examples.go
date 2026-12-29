@@ -48,7 +48,8 @@ func fresh(now time.Time) map[string]state.State {
 		Recent: recent}
 
 	first := typical // a first run has no history, so no start can be predicted
-	unknown := running(now, 430, "docker build", "/Users/sam/code/api", "Codex", ago(5*time.Minute), 5.5, 3.0, 0, 8)
+	unknown := running(now, 430, "docker build", "/Users/sam/code/api", "Codex", ago(5*time.Minute), 0.1, 3.0, 0, 0)
+	unknown.Delegates = true
 	first.Jobs = []state.Job{unknown, waiting(431, "cargo test", "/Users/sam/code/himem", "Claude Code", ago(95*time.Second), 3.0, 7.5, sched.MemoryShort, 1, 0),
 		waiting(432, "tsc", "/Users/sam/code/shop/web", "Claude Code", ago(9*time.Second), 0.9, 1, sched.Behind, 2, 0)}
 	first.Pressure, first.Thermal = mac.PressureCritical, mac.ThermalTrapping
