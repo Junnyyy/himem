@@ -514,9 +514,9 @@ func unchanged(l *lab) {
 	}
 	with := l.dir + "/bin:" + without
 	for line, want := range map[string][]string{
-		"pytest a":              {"pytest: /no/such/python: bad interpreter: no such file or directory", "(exit 126)"},
-		"npm test":              {"command not found: npm", "(exit 127)"},
-		"exec -a mk mvn verify": {"mvn verify\n(exit 0)"},
+		"pytest a":               {"pytest: /no/such/python: bad interpreter: no such file or directory", "(exit 126)"},
+		"npm test":               {"command not found: npm", "(exit 127)"},
+		"exec -a mk mvn package": {"mvn package\n(exit 0)"},
 	} {
 		got := run(with, line)
 		for _, part := range want {
@@ -525,13 +525,20 @@ func unchanged(l *lab) {
 			}
 		}
 	}
+	eventually(l.t, "the queue knows a command by its file, not by argv[0]", func() bool {
+		return slices.ContainsFunc(l.state().Recent, func(p state.Past) bool { return p.Command == "mvn package" })
+	})
 	// macOS clears DYLD variables when it starts a program of its own, so the tool is a copy.
 	self, err := os.Executable()
 	must(l.t, err)
 	must(l.t, os.Remove(l.dir+"/real/mvn"))
 	must(l.t, os.Symlink(self, l.dir+"/real/mvn"))
+	// A link in PATH before `..` leads to another folder than the text of the path does.
+	must(l.t, os.Mkdir(l.dir+"/real/sub", 0700))
+	must(l.t, os.Symlink("real/sub", l.dir+"/link"))
+	must(l.t, os.WriteFile(l.dir+"/mvn", []byte("#!/bin/sh\necho wrong tool\n"), 0700))
 	c := l.cmd("mvn", "verify")
-	c.Env = append(c.Env, "DYLD_LIBRARY_PATH=/opt/a b", "HIMEM_TEST_PRINT=DYLD_LIBRARY_PATH")
+	c.Env = append(c.Env, "PATH="+l.dir+"/bin:"+l.dir+"/link/..:/usr/bin:/bin", "DYLD_LIBRARY_PATH=/opt/a b", "HIMEM_TEST_PRINT=DYLD_LIBRARY_PATH")
 	out, err := c.Output()
 	if err != nil || string(out) != "/opt/a b" {
 		l.t.Errorf("DYLD_LIBRARY_PATH %q, %v", out, err)

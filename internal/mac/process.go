@@ -15,6 +15,7 @@ type Process struct {
 	Usage
 	Parent int
 	Dir    string
+	Path   string // of the executed file, as given to exec
 	Argv   []string
 	Env    map[string]string
 }
@@ -78,6 +79,7 @@ func (p *Process) parseArgs(b []byte, names []string) error {
 	if !ok || offset > len(b) {
 		return io.ErrUnexpectedEOF
 	}
+	p.Path = string(path)
 	b = b[offset:]
 	for range argc {
 		arg, rest, ok := bytes.Cut(b, []byte{0})

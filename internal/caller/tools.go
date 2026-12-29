@@ -32,14 +32,14 @@ var tools = map[string]tool{
 	"go":         {match: subcommands, verbs: "build test run install vet generate tool"},
 	"swift":      {match: swift, verbs: "build test run package", queries: "--show-bin-path"},
 	"xcodebuild": {match: build, queries: "-list -showsdks -showBuildSettings -showdestinations -version -help"},
-	"make":       {match: build, queries: "-n --dry-run --just-print"},
+	"make":       {match: build, queries: "-n --dry-run --just-print --recon -q --question"},
 	"ninja":      {match: build, queries: "-n -t"},
 	"cmake":      {match: cmake},
 	"gradle":     {match: gradle, external: true, values: gradleValues, queries: "--continuous -t --stop --status --dry-run -m --help"},
 	"gradlew":    {match: gradle, external: true, values: gradleValues, queries: "--continuous -t --stop --status --dry-run -m --help"},
 	"mvn":        {match: build},
 	"bazel":      {match: subcommands, external: true, verbs: "build test run coverage mobile-install", values: "--output_user_root --max_idle_secs"},
-	"docker":     {match: docker, external: true, values: dockerValues},
+	"docker":     {match: docker, external: true, values: dockerValues, queries: "--print --check --call=check --call=outline --call=targets"},
 	"npm":        {match: packages, values: "-w", npm: true},
 	"pnpm":       {match: packages},
 	"yarn":       {match: packages, bare: true},
@@ -133,9 +133,23 @@ func (t tool) verb(args []string) (string, []string) {
 	return "", nil
 }
 
-// asks is for what follows a verb, as in `cargo build --help`. Further on, such an option can
-// belong to the program that the command runs.
-func asks(rest []string) bool { return len(rest) > 0 && has("-h --help --version", rest[0]) }
+// asks is for what follows a verb, as in `cargo build --release --help`. Behind the first word
+// that is not an option, it can belong to the program that the command runs. `--version` also
+// takes a value, as in `cargo install --version 1.2 tool`.
+func asks(rest []string) bool {
+	if len(rest) == 1 && rest[0] == "--version" {
+		return true
+	}
+	for _, a := range rest {
+		if !strings.HasPrefix(a, "-") || a == "--" {
+			return false
+		}
+		if a == "-h" || a == "--help" {
+			return true
+		}
+	}
+	return false
+}
 
 func build(tool, []string) (string, bool) { return "", true }
 

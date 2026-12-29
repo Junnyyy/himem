@@ -35,7 +35,7 @@ func realTool(exe, name, path string) string {
 		}
 		file := dir + "/" + name
 		// Another copy of himem has shims too, and each would exec the other for ever.
-		if link, _ := os.Readlink(file); link == "himem" {
+		if link, _ := os.Readlink(file); filepath.Base(link) == "himem" {
 			continue
 		}
 		st, err := os.Stat(file)
@@ -53,8 +53,12 @@ func installPath(root, path string) string {
 	if slices.Contains(filepath.SplitList(path), root+"/bin") {
 		return ""
 	}
+	const system = "/usr/bin:/bin"
 	saved, _ := os.ReadFile(root + "/path")
-	return string(saved) + ":/usr/bin:/bin"
+	if len(saved) == 0 {
+		return system // an empty entry would mean the current folder
+	}
+	return string(saved) + ":" + system
 }
 
 // Name is the tool that a path to a shim stands for. APFS ignores case, so `Make` starts the shim
@@ -70,7 +74,7 @@ func Shim(exe, name, root, label string, notices Notices) int {
 		return 127
 	}
 	absent := missingInterpreter(tool)
-	if root != "" && os.Getenv("HIMEM") != "off" && Family(os.Args) != "" && absent == "" {
+	if root != "" && os.Getenv("HIMEM") != "off" && Family(append([]string{name}, os.Args[1:]...)) != "" && absent == "" {
 		if wait(root, label, notices) {
 			argv := scheduled(tool)
 			unix.Exec(argv[0], argv, os.Environ())
@@ -101,8 +105,9 @@ func scheduled(tool string) []string {
 		argv = append(argv, tool)
 	} else {
 		// macOS takes these variables from taskpolicy, so env sets them again behind it.
-		argv = append(argv, "/usr/bin/env", "-P", filepath.Dir(tool))
-		argv = append(append(argv, dyld...), filepath.Base(tool))
+		dir, name := filepath.Split(tool) // Dir would shorten link/.. to another folder
+		argv = append(argv, "/usr/bin/env", "-P", dir)
+		argv = append(append(argv, dyld...), name)
 	}
 	return append(argv, os.Args[1:]...)
 }

@@ -347,10 +347,13 @@ func (s *server) scan(now time.Time) (bool, error) {
 
 func (s *server) arrive(pid int, project int64, now time.Time, members map[mac.ID]*job) bool {
 	p, err := mac.ReadProcess(pid, "CODEX_THREAD_ID", "CLAUDECODE", "OPENCODE", "CURSOR_AGENT")
-	if err != nil || caller.Family(p.Argv) == "" || mac.Watch(s.kq, pid) != nil {
+	if err != nil || len(p.Argv) == 0 {
 		return false
 	}
-	p.Argv[0] = caller.Name(p.Argv[0])
+	p.Argv[0] = caller.Name(p.Path)
+	if caller.Family(p.Argv) == "" || mac.Watch(s.kq, pid) != nil {
+		return false
+	}
 	if !s.greet(pid) {
 		return false
 	}

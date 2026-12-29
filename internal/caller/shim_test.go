@@ -1,6 +1,7 @@
 package caller
 
 import (
+	"errors"
 	"os"
 	"testing"
 	"time"
@@ -26,6 +27,23 @@ func TestSkipEveryAlias(t *testing.T) {
 	}
 	if got := realTool(dir+"/himem", "cargo", dir+"/self:"+dir+"/alias:"+dir+"/real"); got != dir+"/real/cargo" {
 		t.Fatal(got)
+	}
+	// Another himem, whose shims hold its whole path.
+	if err := errors.Join(os.Mkdir(dir+"/other", 0700), os.WriteFile(dir+"/other/himem", nil, 0700), os.Symlink(dir+"/other/himem", dir+"/other/cargo")); err != nil {
+		t.Fatal(err)
+	}
+	if got := realTool(dir+"/himem", "cargo", dir+"/other:"+dir+"/real"); got != dir+"/real/cargo" {
+		t.Error(got)
+	}
+}
+
+func TestInstallPathLeavesTheCurrentFolderOut(t *testing.T) {
+	t.Chdir(t.TempDir())
+	if err := os.WriteFile("cargo", nil, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if got := realTool("/bin/ls", "cargo", installPath(t.TempDir(), "/bin")); got != "" {
+		t.Errorf("without a saved PATH, found %s", got)
 	}
 }
 
