@@ -1,0 +1,12 @@
+himem starts the heavy commands of coding agents when this Mac has room.
+Now: nothing is waiting or running.
+
+FINISHED, newest first
+  result     ended    waited  ran     command
+  exit 0     12s ago  1m05s   2m10s   cargo test  this folder
+  exit 101   3m ago   0s      12s     cargo clippy  this folder
+  never ran  6m ago   2m00s   -       npm run build  …/web
+  exit 0     25m ago  0s      1m00s   tsc*  ~/code/shop/web
+"never ran" means that it was stopped while it waited. It did nothing, so it is
+safe to run again.
+* started without scheduling.

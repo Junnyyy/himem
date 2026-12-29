@@ -1,0 +1,24 @@
+ himem  ● The Mac is fine                                                                3 running, 1 waiting
+
+ Memory  16.0 GB                                                                 room for new commands 2.7 GB
+ ▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓███████████▒▒▒▒▒▒▒▒▒▒▒·························
+ ▓ apps and macOS  9.1   █ agents now  1.6   ▒ agents soon  1.6   · left  3.7
+
+ Processor  ██████████··········  agents use  4.9 of 10 cores
+
+ Running  memory GB    cores  state        usual  session     command                    folder
+     12s   0.6/1.2       2.2  working        40s  A Claude    npm run 构建               …/フロントエンド
+     31s   0.9/1.2       1.7  working        40s  B Codex     npm run build              👩💻 side ❤ project
+     33s   0.1/0.2       1.0  working        40s  C           make                       ~/code/café
+
+ Waiting   needs GB   starts  waits for           session     command                    folder
+      3s       3.0      ~20s  cores               D Codex     make                       …/evil?[2J?[31m?name
+
+   Ended    peak GB   waited  result         ran  agent       command                    folder
+ 12s ago       2.6     1m05s  exit 0       2m10s  Claude      cargo test                 ~/code/himem
+  3m ago       0.7        0s  exit 101       12s  Claude      cargo clippy               ~/code/himem
+  6m ago        -      2m00s  never ran        -  Codex       npm run build              …/web
+ 25m ago       1.1        0s  exit 0       1m00s  OpenCode    tsc                        ~/code/shop/web
+
+
+ q  quit

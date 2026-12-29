@@ -1,0 +1,24 @@
+ himem  ● The Mac is fine                                 7 running, 24 waiting
+
+ Memory  16.0 GB                                   room for new commands 0.0 GB
+ ▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓██████████████████████████████████▒▒▒▒▒▒▒▒▒·
+ ▓ apps and macOS  7.0   █ agents now  7.0   ▒ agents soon  1.8   · left  0.2
+
+ Processor  █████████·  agents use  9.1 of 10 cores      3 slowed by other work
+
+ Running  memory GB    cores  state      session   command          folder
+   7m03s   0.4/1.5       1.3  slow       A Claude  swift test       t3-617a81c0
+   6m16s   0.6/1.5       1.3  working    B Claude  swift test       t3-617a81c1
+   5m29s   0.8/1.5       1.3  working    C Claude  swift test       t3-617a81c2
+   4m42s   1.0/1.5       1.3  slow       D Claude  swift test       t3-617a81c3
+   3m55s   1.2/1.5       1.3  working    E Claude  swift test       t3-617a81c4
+ and 2 more
+
+ Waiting   needs GB   starts  waits for  session   command          folder
+   3m20s       1.8   unknown  apps       H Codex   go test          service-00
+   3m13s       1.8   unknown  its turn   I Codex   go test          service-01
+   3m06s       1.8   unknown  its turn   J Codex   go test          service-02
+   2m59s       1.8   unknown  its turn   K Codex   go test          service-03
+ and 20 more
+ First in line: Other apps on this Mac are using the memory it needs.
+ q  quit

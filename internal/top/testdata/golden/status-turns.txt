@@ -1,0 +1,37 @@
+himem starts the heavy commands of coding agents when this Mac has room.
+Now: 3 waiting, 1 running.
+
+WAITING, in queue order
+- `npm run build` in ~/code/shop/web, for Codex, pid 443
+  Waiting for 6s, position 1 of 3 for now. Other agent commands hold the memory
+  it needs, or will need it. It is expected to need 3.4 GB, and there is room
+  for 2.7 GB.
+  Expected start: in about 1m05s.
+- `cargo clippy` in this folder, for Claude Code, pid 441
+  Waiting for 1m20s, position 2 of 3 for now. Another command is ahead of it in
+  the queue.
+  Expected start: not known yet.
+- `cargo test` in this folder, for Claude Code, pid 442
+  Waiting for 1m19s, position 3 of 3 for now. Another agent has had less of
+  this Mac, so its command goes first.
+  Expected start: not known yet.
+A waiting command starts by itself. Keep it running and do not start a second
+copy.
+
+RUNNING
+- `cargo build` in this folder, for Codex, pid 410
+  Running for 2m05s, usually about 3m10s. Making progress, with 4.2 cores and
+  2.1 GB of memory. It is expected to need 3.0 GB.
+The Mac is hot, so its processor runs slower and every command takes longer.
+That is normal under a long load.
+
+FINISHED, newest first
+  result     ended    waited  ran     command
+  exit 0     12s ago  1m05s   2m10s   cargo test  this folder
+  unknown    1m ago   0s      3m30s   cargo build  this folder
+  exit 101   3m ago   0s      12s     cargo clippy  this folder
+  never ran  6m ago   2m00s   -       npm run build  …/web
+  exit 0     25m ago  0s      1m00s   tsc*  ~/code/shop/web
+"never ran" means that it was stopped while it waited. It did nothing, so it is
+safe to run again.
+* started without scheduling.

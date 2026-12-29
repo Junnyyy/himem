@@ -1,0 +1,251 @@
+package daemon
+
+import (
+	"os"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/Junnyyy/himem/internal/mac"
+	"github.com/Junnyyy/himem/internal/sched"
+	"github.com/Junnyyy/himem/internal/state"
+)
+
+func TestLearning(t *testing.T) {
+	path := t.TempDir() + "/history.json"
+	h := loadHistory(path)
+	now := time.Now()
+	m := sched.Machine{CPUs: 10, RAM: 16 * sched.GiB}
+	j := state.Job{Job: sched.Job{Started: now.Add(-time.Millisecond)}}
+	var s samples
+	run := s.result(j, now, true, m)
+	if run.Peak != m.RAM/64 {
+		t.Fatal(run)
+	}
+	argv := []string{"cargo", "build", "--token", "SECRET"}
+	first := h.identify(1, "a", argv)
+	h.learn(first, run, m, now)
+	again := h.identify(1, "a", argv)
+	if again.Command == first.Command || h.identify(1, "b", argv).Command != first.Command {
+		t.Fatal("fresh and repeated runs mixed")
+	}
+	if other := h.identify(1, "b", []string{"cargo", "build", "-j4"}); other.Family != first.Family || other.Command == first.Command {
+		t.Fatal("wrong family")
+	}
+	run.Peak = 700 * sched.MiB
+	h.learn(again, run, m, now)
+	run.Peak = 5 * sched.MiB
+	for range 5 {
+		h.learn(again, run, m, now)
+	}
+	if err := replace(path, h); err != nil {
+		t.Fatal(err)
+	}
+	data, _ := os.ReadFile(path)
+	if strings.Contains(string(data), "SECRET") {
+		t.Fatal("saved secret")
+	}
+	h = loadHistory(path)
+	if _, high := h.estimate(again, m, now); high != 700*sched.MiB {
+		t.Fatal(high)
+	}
+	if _, high := h.estimate(first, m, now); high != m.RAM/64 {
+		t.Fatal(high)
+	}
+	s.outside(100*sched.MiB, 100*sched.MiB)
+	s.outside(900*sched.MiB, 100*sched.MiB)
+	s.outside(-800*sched.MiB, 0)
+	if got := s.result(j, now, false, m); got.Elsewhere != 800*sched.MiB || got.Clean {
+		t.Fatal(got)
+	}
+}
+
+func TestProgress(t *testing.T) {
+	now := time.Now()
+	j := state.Job{Job: sched.Job{Started: now, GrewAt: now, ProgressAt: now}}
+	var s samples
+	u := mac.Usage{Footprint: 100 * sched.MiB}
+	for n := 1; n <= 20; n++ {
+		u.CPU += 20 * time.Millisecond
+		u.Runnable += 150 * time.Millisecond
+		u.Footprint += sched.MiB
+		s.observe(&j, now.Add(time.Duration(n)*time.Second), 10, []mac.Usage{u})
+	}
+	if j.Demand != .15 || j.Cores != .02 || !j.Slowed || j.ProgressAt != s.last || now == j.GrewAt || j.GrewAt == s.last {
+		t.Fatal(j)
+	}
+	u.PageIns++
+	s.observe(&j, now.Add(36*time.Second), 10, []mac.Usage{u})
+	if j.Demand != 0 || j.ProgressAt == s.last {
+		t.Fatal("one page held up the queue", j)
+	}
+	u.PageIns += 2048
+	s.observe(&j, now.Add(37*time.Second), 10, []mac.Usage{u})
+	if j.ProgressAt != s.last {
+		t.Fatal("missed page-ins", j)
+	}
+}
+
+func TestSwapHysteresis(t *testing.T) {
+	var m machine
+	at := time.Now()
+	for _, step := range []struct {
+		seconds, mb int
+		short       bool
+	}{{0, 0, false}, {5, 100, false}, {10, 260, true}, {22, 260, true}, {26, 270, false}, {70, 900, false}} {
+		m.update(at.Add(time.Duration(step.seconds)*time.Second), mac.Reading{Pressure: mac.PressureWarning, SwapOut: sched.Bytes(step.mb) * sched.MiB})
+		if m.MemoryShort != step.short {
+			t.Fatal(step, m)
+		}
+	}
+}
+
+func TestPressureAndHeat(t *testing.T) {
+	var m machine
+	now := time.Now()
+	for _, step := range []struct {
+		pressure   uint32
+		thermal    uint64
+		swap       sched.Bytes
+		short, hot bool
+	}{
+		{mac.PressureNormal, mac.ThermalNominal, 0, false, false},
+		{mac.PressureNormal, mac.ThermalHeavy, sched.GiB, false, false},
+		{mac.PressureWarning, mac.ThermalTrapping, sched.GiB, false, true},
+		{mac.PressureWarning, mac.ThermalSleeping, 2 * sched.GiB, true, true},
+		{mac.PressureNormal, mac.ThermalModerate, 3 * sched.GiB, false, false},
+		{mac.PressureCritical, mac.ThermalHeavy, 3 * sched.GiB, true, false},
+	} {
+		m.update(now, mac.Reading{Pressure: step.pressure, SwapOut: step.swap, ThermalKnown: true, Thermal: step.thermal})
+		if m.MemoryShort != step.short || m.Hot != step.hot {
+			t.Fatal(step, m)
+		}
+		now = now.Add(time.Second)
+	}
+}
+
+func TestPeakBetweenSamplesAndDiskProgress(t *testing.T) {
+	var s samples
+	start := time.Now()
+	j := state.Job{Job: sched.Job{Started: start}}
+	u := mac.Usage{Footprint: 2 * sched.MiB, Highest: 200 * sched.MiB, Disk: 20 * sched.MiB}
+	s.observe(&j, start.Add(window), 10, []mac.Usage{u})
+	if j.ProgressAt != s.last || j.Footprint != 2*sched.MiB || j.Highest != 200*sched.MiB {
+		t.Fatal(j)
+	}
+	s.observe(&j, start.Add(2*window), 10, []mac.Usage{u})
+	if s.last.Sub(j.ProgressAt) < window {
+		t.Fatal("disk activity counted twice")
+	}
+}
+
+func TestARepeatRunStartsFromWhatTheFirstOneShowed(t *testing.T) {
+	h, m, now := loadHistory(""), sched.Machine{CPUs: 10, RAM: 16 * sched.GiB}, time.Now()
+	argv := []string{"cargo", "test"}
+	h.learn(h.identify(1, "a", argv), sched.Run{Peak: 300 * sched.MiB, Cores: 1, Duration: time.Minute, Clean: true}, m, now)
+	again := h.identify(1, "a", argv)
+	if e, _ := h.estimate(again, m, now); e.Memory != 300*sched.MiB || e.Cores != 1 {
+		t.Errorf("second run in the same folder: %+v", e)
+	}
+	h.learn(again, sched.Run{Peak: 40 * sched.MiB, Cores: 1, Duration: time.Second, Clean: true}, m, now)
+	if e, _ := h.estimate(again, m, now); e.Memory != 40*sched.MiB {
+		t.Errorf("third run: %+v", e)
+	}
+}
+
+func TestShortLivedChildrenCount(t *testing.T) {
+	now := time.Now()
+	j := state.Job{Job: sched.Job{Started: now, ProgressAt: now}}
+	var s samples
+	shell := mac.Usage{ID: mac.ID{PID: 7}}
+	for n := 1; n <= 20; n++ {
+		// A second goes to children that no sample sees. Then one lives through two samples, and
+		// the shell gets its time again when it ends.
+		tree := []mac.Usage{shell}
+		if n <= 10 {
+			tree[0].Children = time.Duration(n) * time.Second
+		} else if n < 15 {
+			tree[0].Children = 10 * time.Second
+			tree = append(tree, mac.Usage{ID: mac.ID{PID: 8}, Parent: 7, CPU: time.Duration(n-10) * time.Second})
+		} else {
+			tree[0].Children = time.Duration(n) * time.Second
+		}
+		s.observe(&j, now.Add(time.Duration(n)*time.Second), 10, tree)
+	}
+	if j.Cores < .99 || j.Cores > 1.01 || j.Demand != j.Cores || s.work != 20*time.Second || j.ProgressAt != s.last {
+		t.Error(j.Cores, j.Demand, s.work)
+	}
+}
+
+func TestOnlyTheParentGetsTheTimeOfAChild(t *testing.T) {
+	now := time.Now()
+	leader, worker := mac.Usage{ID: mac.ID{PID: 7}, CPU: 3 * time.Second}, mac.Usage{ID: mac.ID{PID: 8}, Parent: 7}
+	child := mac.Usage{ID: mac.ID{PID: 9}, Parent: 8, CPU: 2 * time.Second}
+	collected, reparented := worker, worker
+	collected.Children = 2 * time.Second
+	reparented.Parent, reparented.Children = 1, 3*time.Second
+	j := state.Job{Job: sched.Job{Started: now}}
+	var s samples
+	for n, step := range []struct {
+		tree []mac.Usage
+		work time.Duration
+	}{
+		{[]mac.Usage{leader, worker, child}, 5 * time.Second},
+		{[]mac.Usage{leader, worker}, 5 * time.Second},    // the child has ended, and the worker has not looked yet
+		{[]mac.Usage{leader, collected}, 5 * time.Second}, // now it has
+		{[]mac.Usage{reparented}, 6 * time.Second},        // the leader has ended, and the worker had a child that no sample saw
+	} {
+		s.observe(&j, now.Add(time.Duration(n+1)*time.Second), 10, step.tree)
+		if s.work != step.work {
+			t.Errorf("sample %d: %v of work, want %v", n+1, s.work, step.work)
+		}
+	}
+}
+
+func TestAFailedRepeatRaisesWhatTheFirstRunShowed(t *testing.T) {
+	h, m, now := loadHistory(""), sched.Machine{CPUs: 10, RAM: 16 * sched.GiB}, time.Now()
+	argv := []string{"make", "all"}
+	h.learn(h.identify(1, "a", argv), sched.Run{Peak: 64 * sched.MiB, Duration: time.Second, Clean: true}, m, now)
+	again := h.identify(1, "a", argv)
+	h.learn(again, sched.Run{Peak: 8 * sched.GiB, Duration: 5 * time.Minute}, m, now)
+	if e, high := h.estimate(again, m, now); e.Memory != 6*sched.GiB || high != 8*sched.GiB {
+		t.Errorf("after a failed run with 8 GiB: %+v and %d", e, high)
+	}
+}
+
+func TestARetryKeepsItsReserve(t *testing.T) {
+	now := time.Now()
+	j := &job{}
+	j.PID, j.Session, j.Place, j.Submitted = 42, "a", now.Add(-time.Minute), now
+	j.Estimate = sched.Estimate{Memory: 3 * sched.GiB, Duration: time.Minute}
+	s := server{jobs: map[int]*job{42: j}, replies: map[int]int{42: -1}}
+	s.machine.Machine = sched.Machine{RAM: 16 * sched.GiB, CPUs: 10, Free: 8 * sched.GiB}
+	s.schedule(now, []*job{j})
+	before := s.turns.Jobs[42].Reserve
+	s.schedule(now.Add(time.Second), []*job{j})
+	if after := s.turns.Jobs[42].Reserve; before == 0 || after < before*.9 {
+		t.Errorf("the reserve fell from %.1f to %.1f in a second", before, after)
+	}
+}
+
+func TestAFullMacIsNotSlowedByOthers(t *testing.T) {
+	now := time.Now()
+	for cpus, want := range map[int]bool{10: false, 24: true} {
+		j := state.Job{Job: sched.Job{Started: now}}
+		var s samples
+		s.observe(&j, now.Add(window), cpus, []mac.Usage{{CPU: 10 * window, Runnable: 24 * window}})
+		if j.Slowed != want {
+			t.Errorf("10 cores of %d with work for 24: slowed %v", cpus, j.Slowed)
+		}
+	}
+}
+
+func TestAFailedFirstRunIsTheFirstOne(t *testing.T) {
+	h, m, now := loadHistory(""), sched.Machine{CPUs: 10, RAM: 16 * sched.GiB}, time.Now()
+	argv := []string{"cargo", "test"}
+	h.learn(h.identify(1, "a", argv), sched.Run{Peak: 800 * sched.MiB, Duration: 3 * time.Second}, m, now)
+	h.learn(h.identify(1, "a", argv), sched.Run{Peak: 2 * sched.MiB, Duration: time.Second, Clean: true}, m, now)
+	if e, _ := h.estimate(h.identify(1, "b", argv), m, now); e.Memory < 3*sched.GiB {
+		t.Error("a fresh folder expects only", e.Memory)
+	}
+}

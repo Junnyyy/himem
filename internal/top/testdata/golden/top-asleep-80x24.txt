@@ -1,0 +1,24 @@
+ himem  ○ Idle
+
+ himem last looked 2h ago. It starts by itself with the next heavy command of
+ an agent. The memory and processor figures return then.
+
+   Ended    peak GB   waited  result     agent     command          folder
+  2h ago       2.6     1m05s  exit 0     Claude    cargo test       …/himem
+  2h ago       0.7        0s  exit 101   Claude    cargo clippy     …/himem
+  2h ago        -      2m00s  never ran  Codex     npm run build    …/web
+  2h ago       1.1        0s  exit 0     OpenCode  tsc              …/shop/web
+
+
+
+
+
+
+
+
+
+
+
+
+
+ q  quit
