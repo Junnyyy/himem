@@ -57,7 +57,11 @@ func randomSnapshot(r *rand.Rand) Snapshot {
 func TestPropertiesOfRandomSnapshots(t *testing.T) {
 	r := rand.New(rand.NewPCG(1, 2))
 	seen := map[Reason]int{}
-	for range 100_000 {
+	snapshots := 100_000
+	if testing.Short() {
+		snapshots = 20_000
+	}
+	for range snapshots {
 		s := randomSnapshot(r)
 		before := s
 		before.Jobs = slices.Clone(s.Jobs)
