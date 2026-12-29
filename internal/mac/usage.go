@@ -16,6 +16,7 @@ type ID struct {
 
 type Usage struct {
 	ID
+	Parent        int // not from ReadUsage
 	Footprint     sched.Bytes
 	Highest       sched.Bytes // of this process so far, between samples too
 	CPU, Runnable time.Duration

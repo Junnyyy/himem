@@ -67,6 +67,14 @@ func (r Record) Add(run Run, m Machine, now time.Time) Record {
 	return r
 }
 
+// Raised returns r with the peak of a record that holds only failed runs, if that is higher.
+func (r Record) Raised(failed Record, now time.Time) Record {
+	if failed.high(now) > r.high(now) {
+		r.Peaks = failed.Peaks
+	}
+	return r
+}
+
 // Highest is the 30-day peak with the work done elsewhere, or zero without a clean run.
 // It is the value for Job.High.
 func (r Record) Highest(m Machine, now time.Time) Bytes {

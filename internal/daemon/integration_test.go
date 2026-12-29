@@ -36,6 +36,8 @@ case "$1" in
   receive) exec wc -c ;;
   leave) sleep 60 </dev/null >/dev/null 2>&1 & sleep 1; echo $! > left ;;
   image) docker build .; read line ;;
+  behind) docker build . & while ! test -s docker; do sleep .01; done ;;
+  become) exec docker build . ;;
   check) read line; echo "$$:$line:$MARK:$PWD" >&3 ;;
 esac
 exit 0
@@ -645,10 +647,28 @@ func delegated(l *lab) {
 	l.launch(c)
 	delegates := func() bool { jobs := l.state().Jobs; return len(jobs) == 1 && jobs[0].Delegates }
 	eventually(l.t, "a job whose work is in Docker", delegates)
-	var pid int
-	eventually(l.t, "docker", func() bool { pid, _ = strconv.Atoi(strings.TrimSpace(l.read("docker"))); return pid > 1 })
-	must(l.t, unix.Kill(pid, unix.SIGTERM))
+	number := func(name string) (pid int) {
+		eventually(l.t, name, func() bool { pid, _ = strconv.Atoi(strings.TrimSpace(l.read(name))); return pid > 1 })
+		return pid
+	}
+	must(l.t, unix.Kill(number("docker"), unix.SIGTERM))
 	eventually(l.t, "the end of that work", func() bool { return len(l.state().Jobs) == 1 && !delegates() })
 	in.Close()
 	c.Wait()
+
+	for _, how := range []string{"behind", "become"} {
+		must(l.t, os.Remove(l.dir+"/docker"))
+		c := l.cmd("make", how)
+		l.launch(c)
+		if how == "behind" {
+			c.Wait()
+			time.Sleep(2 * often) // longer than an idle helper keeps a job
+		}
+		eventually(l.t, "a job whose work is in Docker, make "+how, delegates)
+		must(l.t, unix.Kill(number("docker"), unix.SIGTERM))
+		eventually(l.t, "its end", func() bool { return len(l.state().Jobs) == 0 || !delegates() })
+		if how == "become" {
+			c.Wait()
+		}
+	}
 }

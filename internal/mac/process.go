@@ -13,11 +13,10 @@ import (
 
 type Process struct {
 	Usage
-	Parent int
-	Dir    string
-	Path   string // of the executed file, as given to exec
-	Argv   []string
-	Env    map[string]string
+	Dir  string
+	Path string // of the executed file, as given to exec
+	Argv []string
+	Env  map[string]string
 }
 
 // ReadProcess reads launch details once. Only named variables leave the parser.
@@ -31,7 +30,6 @@ func ReadProcess(pid int, names ...string) (Process, error) {
 	if err != nil {
 		return p, err
 	}
-	p.Parent = int(info.Eproc.Ppid)
 	p.Dir, err = directory(pid)
 	if err != nil {
 		return p, err
@@ -47,6 +45,7 @@ func ReadProcess(pid int, names ...string) (Process, error) {
 	if err != nil {
 		return Process{}, err
 	}
+	p.Parent = int(info.Eproc.Ppid)
 	if before.ID != p.ID {
 		return Process{}, unix.ESRCH
 	}

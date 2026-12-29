@@ -102,7 +102,7 @@ func (h history) estimate(k keys, m sched.Machine, now time.Time) (sched.Estimat
 		r := h.Records[key]
 		if later, ok := strings.CutPrefix(key, "again/"); ok && len(r.Runs) == 0 {
 			if first := h.Records["first/"+later]; len(first.Runs) > 0 {
-				return first
+				return first.Raised(r, now)
 			}
 		}
 		return r

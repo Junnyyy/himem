@@ -166,7 +166,7 @@ func TestShortLivedChildrenCount(t *testing.T) {
 			tree[0].Children = time.Duration(n) * time.Second
 		} else if n < 15 {
 			tree[0].Children = 10 * time.Second
-			tree = append(tree, mac.Usage{ID: mac.ID{PID: 8}, CPU: time.Duration(n-10) * time.Second})
+			tree = append(tree, mac.Usage{ID: mac.ID{PID: 8}, Parent: 7, CPU: time.Duration(n-10) * time.Second})
 		} else {
 			tree[0].Children = time.Duration(n) * time.Second
 		}
@@ -174,6 +174,57 @@ func TestShortLivedChildrenCount(t *testing.T) {
 	}
 	if j.Cores < .99 || j.Cores > 1.01 || j.Demand != j.Cores || s.work != 20*time.Second || j.ProgressAt != s.last {
 		t.Error(j.Cores, j.Demand, s.work)
+	}
+}
+
+func TestOnlyTheParentGetsTheTimeOfAChild(t *testing.T) {
+	now := time.Now()
+	leader, worker := mac.Usage{ID: mac.ID{PID: 7}, CPU: 3 * time.Second}, mac.Usage{ID: mac.ID{PID: 8}, Parent: 7}
+	child := mac.Usage{ID: mac.ID{PID: 9}, Parent: 8, CPU: 2 * time.Second}
+	collected, reparented := worker, worker
+	collected.Children = 2 * time.Second
+	reparented.Parent, reparented.Children = 1, 3*time.Second
+	j := state.Job{Job: sched.Job{Started: now}}
+	var s samples
+	for n, step := range []struct {
+		tree []mac.Usage
+		work time.Duration
+	}{
+		{[]mac.Usage{leader, worker, child}, 5 * time.Second},
+		{[]mac.Usage{leader, worker}, 5 * time.Second},    // the child has ended, and the worker has not looked yet
+		{[]mac.Usage{leader, collected}, 5 * time.Second}, // now it has
+		{[]mac.Usage{reparented}, 6 * time.Second},        // the leader has ended, and the worker had a child that no sample saw
+	} {
+		s.observe(&j, now.Add(time.Duration(n+1)*time.Second), 10, step.tree)
+		if s.work != step.work {
+			t.Errorf("sample %d: %v of work, want %v", n+1, s.work, step.work)
+		}
+	}
+}
+
+func TestAFailedRepeatRaisesWhatTheFirstRunShowed(t *testing.T) {
+	h, m, now := loadHistory(""), sched.Machine{CPUs: 10, RAM: 16 * sched.GiB}, time.Now()
+	argv := []string{"make", "all"}
+	h.learn(h.identify(1, "a", argv), sched.Run{Peak: 64 * sched.MiB, Duration: time.Second, Clean: true}, m, now)
+	again := h.identify(1, "a", argv)
+	h.learn(again, sched.Run{Peak: 8 * sched.GiB, Duration: 5 * time.Minute}, m, now)
+	if e, high := h.estimate(again, m, now); e.Memory != 6*sched.GiB || high != 8*sched.GiB {
+		t.Errorf("after a failed run with 8 GiB: %+v and %d", e, high)
+	}
+}
+
+func TestARetryKeepsItsReserve(t *testing.T) {
+	now := time.Now()
+	j := &job{}
+	j.PID, j.Session, j.Place, j.Submitted = 42, "a", now.Add(-time.Minute), now
+	j.Estimate = sched.Estimate{Memory: 3 * sched.GiB, Duration: time.Minute}
+	s := server{jobs: map[int]*job{42: j}, replies: map[int]int{42: -1}}
+	s.machine.Machine = sched.Machine{RAM: 16 * sched.GiB, CPUs: 10, Free: 8 * sched.GiB}
+	s.schedule(now, []*job{j})
+	before := s.turns.Jobs[42].Reserve
+	s.schedule(now.Add(time.Second), []*job{j})
+	if after := s.turns.Jobs[42].Reserve; before == 0 || after < before*.9 {
+		t.Errorf("the reserve fell from %.1f to %.1f in a second", before, after)
 	}
 }
 

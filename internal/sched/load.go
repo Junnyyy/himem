@@ -161,7 +161,7 @@ func (l *load) progressing() int {
 	return l.running[light] + l.running[settled] + l.running[busy]
 }
 
-func (j Job) peak() Bytes { return max(j.High, j.Footprint, j.expected()) }
+func (j Job) peak() Bytes { return max(j.High, j.Footprint, j.Expected()) }
 
 // demand is the estimate until the job has run long enough to be measured. A job that himem
 // did not admit has no estimate.
@@ -186,9 +186,9 @@ func (j Job) settledFor(now time.Time) time.Duration {
 	return min(now.Sub(j.Started)-2*j.Estimate.Duration, now.Sub(later(j.Started, j.GrewAt))-flat)
 }
 
-// expected is the estimate, or a higher one once the job has proved it too low. A job that
+// Expected is the estimate, or a higher one once the job has proved it too low. A job that
 // himem did not admit has none.
-func (j Job) expected() Bytes {
+func (j Job) Expected() Bytes {
 	if highest := max(j.Highest, j.Footprint); j.Estimate.Memory > 0 && highest > j.Estimate.Memory {
 		return max(j.Estimate.Most, highest*6/5)
 	}
@@ -197,7 +197,7 @@ func (j Job) expected() Bytes {
 
 // claim is the memory that the job has yet to use.
 func (j Job) claim(now time.Time) Bytes {
-	rest := max(0, j.expected()-j.Footprint)
+	rest := max(0, j.Expected()-j.Footprint)
 	since := j.settledFor(now)
 	switch {
 	case !j.progressing(now) || since >= fade:

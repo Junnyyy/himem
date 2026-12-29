@@ -113,7 +113,7 @@ func writeJSON(out io.Writer, s state.State, now time.Time) error {
 	}
 	for _, j := range started {
 		p, last := paceOf(j, s.Updated)
-		d.Running = append(d.Running, running{command{j.PID, j.Command, j.Folder, j.Agent}, j.Session, unscheduled(j), j.Submitted, j.Started, p, last, j.Cores, j.Footprint, j.Estimate.Memory, known(j.Estimate.Duration.Seconds())})
+		d.Running = append(d.Running, running{command{j.PID, j.Command, j.Folder, j.Agent}, j.Session, unscheduled(j), j.Submitted, j.Started, p, last, j.Cores, j.Footprint, j.Expected(), known(j.Estimate.Duration.Seconds())})
 	}
 	for _, p := range s.Recent {
 		r := recent{command{p.PID, p.Command, p.Folder, p.Agent}, p.Submitted, known(p.Started), p.Ended, &p.Exit, p.Peak, p.Unscheduled}

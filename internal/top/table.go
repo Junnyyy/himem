@@ -150,7 +150,7 @@ func runningTable(s state.State, jobs []state.Job, now time.Time, k pen) table {
 		}
 		memory, usual := fmt.Sprintf("%4s     ", gb(j.Footprint)), "-"
 		if j.Estimate.Memory > 0 {
-			memory = fmt.Sprintf("%4s/%-4s", gb(j.Footprint), gb(j.Estimate.Memory))
+			memory = fmt.Sprintf("%4s/%-4s", gb(j.Footprint), gb(j.Expected()))
 		}
 		if j.Estimate.Duration > 0 {
 			usual = span(j.Estimate.Duration)

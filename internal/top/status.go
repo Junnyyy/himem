@@ -209,10 +209,10 @@ func progress(b *strings.Builder, s state.State, running []state.Job, now time.T
 
 // expects explains why others wait for memory that this job does not use yet.
 func expects(j state.Job) string {
-	if j.Estimate.Memory < j.Footprint+sched.GiB/2 {
+	if j.Expected() < j.Footprint+sched.GiB/2 {
 		return ""
 	}
-	return " It is expected to need " + gb(j.Estimate.Memory) + " GB."
+	return " It is expected to need " + gb(j.Expected()) + " GB."
 }
 
 func cores(n float64) string {

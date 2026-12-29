@@ -25,7 +25,7 @@ func (t *Trees) Snapshot(roots []ID) (map[ID][]Usage, error) {
 	if err != nil {
 		return nil, err
 	}
-	children := make(map[int][]int)
+	children, parents := make(map[int][]int), make(map[int]int, len(ps))
 	wanted := make(map[int]ID, len(roots))
 	for _, root := range roots {
 		wanted[root.PID] = root
@@ -34,6 +34,7 @@ func (t *Trees) Snapshot(roots []ID) (map[ID][]Usage, error) {
 	for _, p := range ps {
 		pid, parent := int(p.Proc.P_pid), int(p.Eproc.Ppid)
 		children[parent] = append(children[parent], pid)
+		parents[pid] = parent
 		if root, ok := wanted[pid]; ok {
 			queue = append(queue, member{root, root})
 		} else if parent == 1 {
@@ -57,6 +58,7 @@ func (t *Trees) Snapshot(roots []ID) (map[ID][]Usage, error) {
 		if err != nil || u.Start >= uint64(cutoff) || (i < seeds && m.id != u.ID) {
 			continue
 		}
+		u.Parent = parents[pid]
 		next[pid] = member{u.ID, m.root}
 		samples[m.root] = append(samples[m.root], u)
 		for _, child := range children[pid] {

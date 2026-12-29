@@ -169,7 +169,7 @@ func (s *server) sample(now time.Time) error {
 		if gap {
 			j.samples.missed = true
 			j.samples.recent = nil
-			j.samples.previous = nil
+			j.samples.previous, j.samples.owed = nil, nil
 			j.samples.last = now
 			j.Demand, j.Cores = 0, 0
 		}
@@ -217,7 +217,7 @@ func (s *server) leftovers(j *job, now time.Time) {
 	switch {
 	case j.end.IsZero(): // this interval still holds work of the command itself
 		j.end = now
-	case j.samples.busy:
+	case j.samples.busy || j.Delegates:
 		j.end, j.lives = now, true
 	}
 	grace := often * 3 / 2
@@ -249,14 +249,20 @@ func (s *server) snapshot(now time.Time, list []*job) sched.Snapshot {
 		if j.unscheduled && j.Demand < .1 {
 			continue
 		}
-		item := j.Job.Job
-		item.Submitted = j.Place
+		item := j.placed()
 		if j.unscheduled {
 			item.Estimate.Cores = item.Demand
 		}
 		snap.Jobs = append(snap.Jobs, item)
 	}
 	return snap
+}
+
+// placed is the job as the scheduler sees it, with the place that a retry keeps.
+func (j *job) placed() sched.Job {
+	placed := j.Job.Job
+	placed.Submitted = j.Place
+	return placed
 }
 
 type grant struct {
@@ -290,7 +296,7 @@ func (s *server) schedule(now time.Time, list []*job) (granted []grant) {
 				reply = "say " + line + "\n" + reply
 			}
 			granted = append(granted, grant{j.PID, reply})
-			s.turns.Start(s.machine.Machine, j.Job.Job, d)
+			s.turns.Start(s.machine.Machine, j.placed(), d)
 			j.Started, j.GrewAt, j.ProgressAt = now, now, now
 			j.samples.free = s.machine.Free
 			s.startup(j, now)
@@ -322,7 +328,7 @@ func (s *server) publish(now time.Time, list []*job) {
 	for _, j := range list {
 		out.Jobs = append(out.Jobs, j.Job)
 	}
-	replace(s.root+"/state.json", out)
+	_ = replace(s.root+"/state.json", out) // a full disk must not keep commands waiting
 }
 
 func (s *server) restore() {
@@ -347,7 +353,8 @@ func (s *server) restore() {
 			}
 		}
 		j := &job{Job: old, notice: old.Submitted.Add(time.Second)}
-		j.external = caller.External(strings.Fields(old.Command + " -")[0])
+		// Which child it handed work to is not saved, so it counts as delegating until it ends.
+		j.external = old.Delegates || caller.External(strings.Fields(old.Command + " -")[0])
 		j.samples.missed = true
 		j.calibration.Estimate = j.Estimate
 		j.calibration.Family, _, _ = strings.Cut(j.Command, " ")

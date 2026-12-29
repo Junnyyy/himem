@@ -358,7 +358,9 @@ func (s *server) arrive(pid int, project int64, now time.Time, members map[mac.I
 		return false
 	}
 	old := s.jobs[pid]
-	if old != nil && old.id() == p.ID && !old.Waiting() {
+	if old != nil && old.id() == p.ID && !old.Waiting() { // it has become another tool by exec
+		old.external = old.external || caller.External(p.Argv[0])
+		old.delegate()
 		s.send(pid, "run\n")
 		return true
 	}

@@ -63,6 +63,7 @@ type interval struct {
 type samples struct {
 	last                                     time.Time
 	previous                                 map[mac.ID]mac.Usage
+	owed                                     map[mac.ID]time.Duration // see collected
 	recent                                   []interval
 	free, growthBase, unexplained, elsewhere sched.Bytes
 	work                                     time.Duration
@@ -70,37 +71,59 @@ type samples struct {
 	busy                                     bool // in the last interval
 }
 
-// observe takes the tree of j. A short-lived child is seen only in what its parent waited for, so
-// that counts too, without what earlier samples saw of the children that are gone.
+// collected prepares s.owed for a new tree. A short-lived child is seen only in what its parent
+// collects from it when it ends, so that counts too. What earlier samples saw of the child would
+// then count twice. The parent owes it until it has collected as much, which can be later.
+func (s *samples) collected(next map[mac.ID]mac.Usage) {
+	living := make(map[int]mac.ID, len(next))
+	for id := range next {
+		living[id.PID] = id
+	}
+	owed := make(map[mac.ID]time.Duration)
+	for id, time := range s.owed {
+		if _, lives := next[id]; lives && time > 0 {
+			owed[id] = time
+		}
+	}
+	for id, old := range s.previous {
+		if _, lives := next[id]; lives {
+			continue
+		}
+		if parent, ok := living[old.Parent]; ok {
+			owed[parent] += old.CPU + old.Children
+		}
+	}
+	s.owed = owed
+}
+
+// observe takes the tree of j.
 func (s *samples) observe(j *state.Job, now time.Time, cpus int, tree []mac.Usage) {
 	if s.last.IsZero() {
 		s.last = j.Started
 	}
 	i := interval{from: s.last, to: now}
 	next := make(map[mac.ID]mac.Usage, len(tree))
+	for _, u := range tree {
+		next[u.ID] = u
+	}
+	s.collected(next)
 	j.Footprint = 0
-	var reaped time.Duration
 	for _, u := range tree {
 		old := s.previous[u.ID]
-		cpu := max(0, u.CPU-old.CPU)
-		i.cpu += cpu
-		reaped += max(0, u.Children-old.Children)
+		cpu, children := max(0, u.CPU-old.CPU), max(0, u.Children-old.Children)
+		if owed := min(children, s.owed[u.ID]); owed > 0 {
+			s.owed[u.ID] -= owed
+			children -= owed
+		}
+		i.cpu += cpu + children
 		// Runnable includes time on a CPU. Summing the two would count it twice.
-		i.demand += max(cpu, u.Runnable-old.Runnable)
+		i.demand += max(cpu, u.Runnable-old.Runnable) + children
 		// A page-in can also appear in the disk counters.
 		pages := sched.Bytes(u.PageIns-min(u.PageIns, old.PageIns)) * sched.Bytes(os.Getpagesize())
 		i.input += max(pages, u.Disk-old.Disk)
 		j.Highest = max(j.Highest, u.Highest)
 		j.Footprint += u.Footprint
-		next[u.ID] = u
 	}
-	for id, old := range s.previous {
-		if _, lives := next[id]; !lives {
-			reaped -= old.CPU + old.Children
-		}
-	}
-	i.cpu += max(0, reaped)
-	i.demand += max(0, reaped)
 	s.previous = next
 	s.last = now
 	j.Highest = max(j.Highest, j.Footprint)
