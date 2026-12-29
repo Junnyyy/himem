@@ -50,7 +50,7 @@ You do not have to notice or write down anything. himem keeps notes on the last 
    Run `himem report > ~/Desktop/himem-report.txt`, then `open -R ~/Desktop/himem-report.txt`. Do not send the file anywhere. Tell me in two sentences what its summary says.
    ```
 
-2. Send the file to the person who invited you, or drag it into a [feedback issue](https://github.com/Junnyyy/himem/issues/new?template=beta.yml).
+2. Send the file to the person who invited you, in any way you like: a message, AirDrop, or email.
 
 3. If you noticed something, add one sentence with the rough time, such as "Tuesday around 15:00 the Mac got hot".
 
