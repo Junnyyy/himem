@@ -32,8 +32,8 @@ var messages = struct {
 	busy:         " Other work is using most of the processor, so it may be slow. `himem status` shows whether it is making progress.",
 	stopped:      "himem: stopped while still queued. %s never started, so this is not a failure of the command.",
 	unscheduled:  "himem: starting %s now without scheduling, because himem is not answering. The command itself is not affected.",
-	missing:      "himem: could not find the real %s on PATH.",
-	failed:       "himem: could not execute %s.",
+	missing:      "himem: command not found: %s. himem starts the real one, and it is not on PATH.",
+	failed:       "himem: could not execute %s:",
 }
 
 // Only a plain prefix is public. The full argv is used solely for hashing.

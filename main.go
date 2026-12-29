@@ -42,12 +42,13 @@ func main() {
 
 func run() error {
 	exe, err := os.Executable()
+	name := caller.Name(exe) // of the link, which argv[0] need not tell
 	if err == nil {
 		exe, err = filepath.EvalSymlinks(exe)
 	}
 	root := filepath.Dir(filepath.Dir(exe))
-	if caller.IsTool(filepath.Base(os.Args[0])) {
-		os.Exit(caller.Shim(exe, root, label, daemon.Notices(os.Args)))
+	if caller.IsTool(name) {
+		os.Exit(caller.Shim(exe, name, root, label, daemon.Notices(append([]string{name}, os.Args[1:]...))))
 	}
 	args := os.Args[1:]
 	if len(args) == 0 || args[0] == "--help" || args[0] == "help" {

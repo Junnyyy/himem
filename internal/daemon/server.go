@@ -323,6 +323,7 @@ func (s *server) arrive(pid int, project int64, now time.Time, members map[mac.I
 	if err != nil || caller.Family(p.Argv) == "" || mac.Watch(s.kq, pid) != nil {
 		return false
 	}
+	p.Argv[0] = caller.Name(p.Argv[0])
 	if !s.greet(pid) {
 		return false
 	}

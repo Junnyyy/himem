@@ -10,49 +10,59 @@ import (
 
 // A rule returns the family suffix and whether to schedule the command.
 // An empty suffix groups all invocations of a single-purpose tool.
-type rule func([]string) (string, bool)
+type rule func(t tool, args []string) (suffix string, heavy bool)
 
 type tool struct {
 	match    rule
-	external bool // work runs outside the observed process tree
+	verbs    string // what subcommands accepts
+	values   string // options before the verb that take a separate value, besides the common ones
+	queries  string // arguments, in any place, that make it only answer or print
+	external bool   // work runs outside the observed process tree
+	npm      bool   // needs `run` before the name of a script
+	bare     bool   // installs when it gets no arguments
 }
 
+const dockerValues = "-f --file --env-file --profile --log-level -l --project-name --project-directory --ansi --parallel --builder"
+
+const gradleValues = "-x --exclude-task --configuration --dependency --tests --console --max-workers " +
+	"-b --build-file --project-dir -g --gradle-user-home -I --init-script -P --project-prop -D --system-prop"
+
 var tools = map[string]tool{
-	"cargo":      {match: subcommands("build b test t run r check c bench clippy doc install rustc rustdoc fix nextest llvm-cov tarpaulin expand watch")},
-	"go":         {match: subcommands("build test run install vet generate tool")},
-	"swift":      {match: subcommands("build test run package")},
-	"xcodebuild": {match: build},
-	"make":       {match: build},
-	"ninja":      {match: build},
-	"cmake":      {match: flag("--build")},
-	"gradle":     {match: gradle, external: true},
-	"gradlew":    {match: gradle, external: true},
+	"cargo":      {match: cargo, verbs: "build b test t run r check c bench clippy doc install rustc rustdoc fix nextest llvm-cov tarpaulin expand watch", values: "-Z"},
+	"go":         {match: subcommands, verbs: "build test run install vet generate tool"},
+	"swift":      {match: swift, verbs: "build test run package", queries: "--show-bin-path"},
+	"xcodebuild": {match: build, queries: "-list -showsdks -showBuildSettings -showdestinations -version -help"},
+	"make":       {match: build, queries: "-n --dry-run --just-print"},
+	"ninja":      {match: build, queries: "-n -t"},
+	"cmake":      {match: cmake},
+	"gradle":     {match: gradle, external: true, values: gradleValues, queries: "--continuous -t --stop --status --dry-run -m --help"},
+	"gradlew":    {match: gradle, external: true, values: gradleValues, queries: "--continuous -t --stop --status --dry-run -m --help"},
 	"mvn":        {match: build},
-	"bazel":      {match: subcommands("build test run coverage mobile-install")},
-	"docker":     {match: docker, external: true},
-	"npm":        {match: packages("npm")},
-	"pnpm":       {match: packages("pnpm")},
-	"yarn":       {match: packages("yarn")},
-	"bun":        {match: packages("bun")},
-	"npx":        {match: runner},
-	"bunx":       {match: runner},
+	"bazel":      {match: subcommands, external: true, verbs: "build test run coverage mobile-install", values: "--output_user_root --max_idle_secs"},
+	"docker":     {match: docker, external: true, values: dockerValues},
+	"npm":        {match: packages, values: "-w", npm: true},
+	"pnpm":       {match: packages},
+	"yarn":       {match: packages, bare: true},
+	"bun":        {match: packages},
+	"npx":        {match: runner, queries: "--stdio"}, // a language server or an MCP server
+	"bunx":       {match: runner, queries: "--stdio"},
 	"node":       {match: node},
 	"vitest":     {match: build},
 	"jest":       {match: build},
 	"mocha":      {match: build},
-	"playwright": {match: subcommands("test install install-deps")},
+	"playwright": {match: subcommands, verbs: "test install install-deps"},
 	"turbo":      {match: runner},
 	"nx":         {match: runner},
 	"vite":       {match: build},
-	"next":       {match: subcommands("build dev start lint typegen experimental-compile")},
-	"tsc":        {match: build},
-	"eslint":     {match: build},
+	"next":       {match: subcommands, verbs: "build dev start lint typegen experimental-compile"},
+	"tsc":        {match: build, queries: "--showConfig --init"},
+	"eslint":     {match: build, queries: "--print-config"},
 	"pytest":     {match: build},
 	"tox":        {match: build},
-	"uv":         {match: subcommands("run sync build tool")},
-	"pod":        {match: subcommands("install update")},
+	"uv":         {match: uv, verbs: "run sync build tool", values: "--cache-dir --config-file"},
+	"pod":        {match: subcommands, verbs: "install update"},
 	"fastlane":   {match: runner},
-	"flutter":    {match: subcommands("build test run drive analyze pub")},
+	"flutter":    {match: subcommands, verbs: "build test run drive analyze pub", values: "-d --device-id"},
 }
 
 func External(name string) bool { return tools[name].external }
@@ -66,16 +76,19 @@ func Family(argv []string) string {
 	if len(argv) == 0 {
 		return ""
 	}
-	name := filepath.Base(argv[0])
-	match := tools[name].match
-	if match == nil {
+	name := Name(argv[0])
+	t, args := tools[name], argv[1:]
+	if t.match == nil {
 		return ""
 	}
-	args := argv[1:]
 	if len(args) > 0 {
 		switch args[0] {
-		case "-h", "--help", "--version", "-version", "-V", "help", "version":
+		case "-h", "--help", "--version", "-version", "help", "version":
 			return ""
+		case "-V": // Maven and Gradle print the version and go on with the build
+			if name != "mvn" && !strings.HasPrefix(name, "gradle") {
+				return ""
+			}
 		case "-v":
 			if len(args) == 1 && name != "pytest" && name != "tox" && name != "ninja" {
 				return ""
@@ -85,7 +98,10 @@ func Family(argv []string) string {
 			args = args[1:]
 		}
 	}
-	suffix, heavy := match(args)
+	if slices.ContainsFunc(args, func(a string) bool { return has(t.queries, a) }) {
+		return ""
+	}
+	suffix, heavy := t.match(t, args)
 	if !heavy {
 		return ""
 	}
@@ -95,54 +111,77 @@ func Family(argv []string) string {
 	return name
 }
 
-func build([]string) (string, bool) { return "", true }
+// has looks for a word in a list that is written as one string.
+func has(list, word string) bool { return slices.Contains(strings.Fields(list), word) }
 
-func flag(want string) rule {
-	return func(args []string) (string, bool) {
-		return "", slices.Contains(args, want)
-	}
-}
+const commonValues = "-C --cwd --dir --prefix -F --filter --filter-prod --workspace --userconfig --registry --cache " +
+	"--location --package -p --color --config -c --context -H --host --package-path --project --directory --sdk " +
+	"--output_base --bazelrc --host_jvm_args --loglevel --reporter"
 
-// Only options that take a separate value need to be known to find the verb.
-func verb(args []string) (string, []string) {
+// verb returns the first argument that is neither an option nor the value of one, and the rest.
+func (t tool) verb(args []string) (string, []string) {
 	for len(args) > 0 {
 		a := args[0]
 		args = args[1:]
 		if !strings.HasPrefix(a, "-") {
 			return a, args
 		}
-		switch a {
-		case "-C", "--cwd", "--dir", "--prefix", "-F", "--filter", "--filter-prod", "--workspace",
-			"--userconfig", "--registry", "--cache", "--location", "--package", "-p", "--color",
-			"--config", "-c", "--context", "-H", "--host", "--package-path", "--project", "--directory",
-			"--sdk", "--output_base", "--bazelrc", "--host_jvm_args", "--loglevel", "--reporter":
-			if len(args) > 0 {
-				args = args[1:]
-			}
+		if len(args) > 0 && (has(commonValues, a) || has(t.values, a)) {
+			args = args[1:]
 		}
 	}
 	return "", nil
 }
 
-func subcommands(names string) rule {
-	all := strings.Fields(names)
-	return func(args []string) (string, bool) {
-		v, _ := verb(args)
-		return v, slices.Contains(all, v)
-	}
+// asks is for what follows a verb, as in `cargo build --help`. Further on, such an option can
+// belong to the program that the command runs.
+func asks(rest []string) bool { return len(rest) > 0 && has("-h --help --version", rest[0]) }
+
+func build(tool, []string) (string, bool) { return "", true }
+
+func cmake(_ tool, args []string) (string, bool) { return "", slices.Contains(args, "--build") }
+
+func subcommands(t tool, args []string) (string, bool) {
+	v, rest := t.verb(args)
+	return v, has(t.verbs, v) && !asks(rest)
 }
 
-func gradle(args []string) (string, bool) {
-	for _, a := range args {
-		if a == "--continuous" || a == "-t" || a == "--stop" || a == "--status" || a == "--dry-run" {
+func cargo(t tool, args []string) (string, bool) {
+	if v, rest := t.verb(args); v == "install" && slices.Contains(rest, "--list") {
+		return "", false
+	}
+	return subcommands(t, args)
+}
+
+func swift(t tool, args []string) (string, bool) {
+	v, rest := t.verb(args)
+	if v == "package" {
+		what, _ := t.verb(rest)
+		if has("init describe dump-package show-dependencies tools-version completion-tool config edit unedit reset clean", what) {
 			return "", false
 		}
 	}
+	return subcommands(t, args)
+}
+
+func uv(t tool, args []string) (string, bool) {
+	v, rest := t.verb(args)
+	if v == "tool" {
+		what, _ := t.verb(rest)
+		return v, has("run install upgrade", what)
+	}
+	return subcommands(t, args)
+}
+
+func gradle(t tool, args []string) (string, bool) {
 	for len(args) > 0 {
-		task, rest := verb(args)
+		task, rest := t.verb(args)
 		args = rest
 		if i := strings.LastIndexByte(task, ':'); i >= 0 {
 			task = task[i+1:]
+		}
+		if task == "buildEnvironment" {
+			continue
 		}
 		for _, action := range []string{"assemble", "build", "test", "check", "compile", "bundle", "lint", "publish", "install", "integrationTest", "connectedAndroidTest", "jar", "bootJar", "shadowJar", "detekt", "kapt", "ksp"} {
 			if tail, ok := strings.CutPrefix(task, action); ok && (tail == "" || tail[0] >= 'A' && tail[0] <= 'Z') {
@@ -153,70 +192,80 @@ func gradle(args []string) (string, bool) {
 	return "", false
 }
 
-func docker(args []string) (string, bool) {
-	v, rest := verb(args)
+func docker(t tool, args []string) (string, bool) {
+	v, rest := t.verb(args)
 	if v == "buildx" || v == "image" || v == "compose" {
-		v, _ = verb(rest)
+		v, rest = t.verb(rest)
 	}
-	return v, v == "build" || v == "bake"
+	// Without -d it need not end.
+	if v == "up" && slices.Contains(rest, "--build") && slices.ContainsFunc(rest, func(a string) bool { return has("-d --detach --wait", a) }) {
+		v = "build"
+	}
+	return v, (v == "build" || v == "bake") && !asks(rest)
 }
 
-func runner(args []string) (string, bool) {
-	v, rest := verb(args)
+func runner(t tool, args []string) (string, bool) {
+	v, rest := t.verb(args)
 	if v == "run" {
-		v, _ = verb(rest)
+		v, rest = t.verb(rest)
 	}
-	return v, true
+	return v, !asks(rest) && !has("show report list daemon ls info login logout link unlink telemetry lanes", v)
 }
 
-func packages(tool string) rule {
-	return func(args []string) (string, bool) {
-		if tool == "npm" && len(args) > 1 && args[0] == "-w" {
-			args = args[2:]
-		}
-		v, rest := verb(args)
-		if v == "workspace" {
-			_, rest = verb(rest)
-			v, rest = verb(rest)
-		}
-		switch v {
-		case "run", "run-script", "exec", "dlx", "x":
-			v, _ = verb(rest)
-			return v, v != ""
-		case "list", "ls", "why", "outdated", "info", "view", "show", "help", "config", "root", "bin", "prefix",
-			"whoami", "ping", "get", "set", "login", "logout", "audit", "fund", "link", "unlink",
-			"completion", "version", "versions", "cache", "store", "init", "publish", "unpublish", "dist-tag",
-			"owner", "search", "docs", "repo", "explain", "env", "prune", "patch", "workspaces":
-			return "", false
-		case "":
-			return "install", tool == "yarn"
-		case "install", "i", "ci", "add", "update", "upgrade", "remove", "uninstall", "rebuild", "test", "t",
-			"start", "stop", "restart", "build", "dev", "lint", "pack", "prepare", "create":
-			return v, true
-		}
-		return v, tool != "npm" // pnpm, yarn and bun accept script names without "run".
+func packages(t tool, args []string) (string, bool) {
+	v, rest := t.verb(args)
+	if v == "workspace" {
+		_, rest = t.verb(rest)
+		v, rest = t.verb(rest)
 	}
+	switch v {
+	case "run", "run-script", "exec", "dlx", "x":
+		v, rest = t.verb(rest)
+		return v, v != "" && !asks(rest)
+	case "workspaces": // of Yarn
+		v, _ = t.verb(rest)
+		return "workspaces", has("foreach run focus", v)
+	case "list", "ls", "why", "outdated", "info", "view", "show", "help", "config", "root", "bin", "prefix",
+		"whoami", "ping", "get", "set", "login", "logout", "audit", "fund", "link", "unlink",
+		"completion", "completions", "version", "versions", "cache", "store", "init", "publish", "unpublish", "dist-tag",
+		"owner", "search", "docs", "repo", "explain", "env", "prune", "patch", "pm":
+		return "", false
+	case "":
+		return "install", t.bare
+	case "clean-install", "install-clean", "ic":
+		v = "ci"
+	case "it", "install-test", "cit", "install-ci-test":
+		v = "test"
+	case "install", "i", "ci", "add", "update", "upgrade", "remove", "uninstall", "rebuild", "test", "t",
+		"start", "stop", "restart", "build", "dev", "lint", "pack", "prepare", "create":
+	default:
+		return v, !t.npm && !asks(rest) // pnpm, yarn and bun accept script names without "run".
+	}
+	return v, !asks(rest)
 }
 
-func node(args []string) (string, bool) {
+func node(_ tool, args []string) (string, bool) {
 	for len(args) > 0 {
 		arg := args[0]
 		args = args[1:]
 		switch arg {
 		case "-e", "--eval", "-p", "--print":
 			return "", false
-		case "-r", "--require", "--import", "--loader", "--experimental-loader":
+		case "--test":
+			return "test", true
+		case "-r", "--require", "--import", "--loader", "--experimental-loader", "--env-file",
+			"--test-reporter", "--test-reporter-destination", "--test-name-pattern", "-C", "--conditions":
 			if len(args) > 0 {
 				args = args[1:]
 			}
 			continue
 		}
-		if arg == "--test" {
-			return "test", true
-		}
 		if !strings.HasPrefix(arg, "-") {
-			name := strings.TrimSuffix(filepath.Base(arg), ".js")
-			return name, slices.Contains([]string{"jest", "vitest", "mocha", "playwright", "ava", "tap"}, name)
+			name := filepath.Base(arg)
+			if ext := filepath.Ext(name); has(".js .mjs .cjs", ext) {
+				name = strings.TrimSuffix(name, ext)
+			}
+			return name, has("jest vitest mocha playwright ava tap", name)
 		}
 	}
 	return "", false

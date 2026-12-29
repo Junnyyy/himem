@@ -77,16 +77,16 @@ func TestBlockingReadEndsAtWriterDeath(t *testing.T) {
 	}
 	unix.Write(w, []byte("ok 1\nsay queued\n"))
 	got := make(chan string, 1)
-	result := make(chan bool)
+	result := make(chan answer)
 	go func() { result <- listen(r, func(s string) { got <- s }, time.Minute) }()
 	if <-got != "queued" {
 		t.Fatal("missing queue line")
 	}
 	unix.Close(w)
 	select {
-	case run := <-result:
-		if run {
-			t.Fatal("EOF granted")
+	case got := <-result:
+		if got != ended {
+			t.Fatal("EOF gave", got)
 		}
 	case <-time.After(2 * time.Second):
 		t.Fatal("missed EOF")

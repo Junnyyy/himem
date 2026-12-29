@@ -39,6 +39,15 @@ esac
 exit 0
 `
 
+// The test binary can stand in for a tool that is not a program of macOS.
+func TestMain(m *testing.M) {
+	if name := os.Getenv("HIMEM_TEST_PRINT"); name != "" {
+		fmt.Print(os.Getenv(name))
+		return
+	}
+	os.Exit(m.Run())
+}
+
 type lab struct {
 	t      *testing.T
 	dir    string
@@ -55,7 +64,7 @@ func TestCommands(t *testing.T) {
 	}
 	for name, check := range map[string]func(*lab){
 		"restart": restart, "order": order, "signals": signals, "crash": crash, "nested": nested, "orphan": orphan,
-		"pipe": pipeline, "head": head, "burst": burst, "exec": execution, "stderr": stderr, "bypass": bypass,
+		"pipe": pipeline, "head": head, "burst": burst, "exec": execution, "stderr": stderr, "bypass": bypass, "unchanged": unchanged, "limits": limits,
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -457,5 +466,96 @@ func bypass(l *lab) {
 	c := l.cmd("make", "json")
 	if out, err := c.CombinedOutput(); err != nil || string(out) != "{\"ok\":true}\n" {
 		l.t.Fatal(err, string(out))
+	}
+}
+
+// unchanged runs commands with and without himem in PATH, and compares what they write and how
+// they end. The comparison stands for "the same as without himem" in the design.
+func unchanged(l *lab) {
+	tool := func(name, text string) { must(l.t, os.WriteFile(l.dir+"/real/"+name, []byte(text), 0700)) }
+	tool("gradle", "echo \"plain $*\"\n")
+	tool("pytest", "#!/no/such/python\n")
+	tool("mvn", "#!/bin/sh\necho \"mvn $*\"\n")
+	for _, name := range []string{"gradle", "pytest", "mvn", "npm"} {
+		must(l.t, os.Symlink("himem", l.dir+"/bin/"+name))
+	}
+	// Another himem on PATH, with shims of its own.
+	other := l.dir + "/other"
+	must(l.t, os.Mkdir(other, 0700))
+	data, err := os.ReadFile(l.dir + "/bin/himem")
+	must(l.t, err)
+	must(l.t, os.WriteFile(other+"/himem", data, 0700))
+	must(l.t, os.Symlink("himem", other+"/mvn"))
+
+	without := l.dir + "/real:" + other + ":/bin:/usr/bin"
+	must(l.t, os.WriteFile(l.dir+"/path", []byte(without), 0600))
+	run := func(path, line string) string {
+		ctx, cancel := context.WithTimeout(l.t.Context(), 10*time.Second)
+		defer cancel()
+		c := exec.CommandContext(ctx, "/bin/bash", "-c", line)
+		c.Dir = l.dir
+		c.Env = []string{"PATH=" + path, "CODEX_THREAD_ID=private"}
+		c.WaitDelay = time.Second
+		out, _ := c.CombinedOutput()
+		return fmt.Sprintf("%s(exit %d)", out, c.ProcessState.ExitCode())
+	}
+	for _, line := range []string{
+		"mvn --version", "mvn verify", "Mvn verify", // case, and two himems
+		"gradle tasks", "gradle build", "HIMEM=off gradle build", // no #! line
+		`PATH=$PATH:/x; tool=$(command -v mvn); env -i "$tool" verify; env -i PATH=/bin "$tool" verify`,
+	} {
+		want := run(without, line)
+		if got := run(l.dir+"/bin:"+strings.Replace(without, l.dir+"/real:"+other, other+":"+l.dir+"/real", 1), line); got != want || !strings.Contains(want, "(exit 0)") {
+			l.t.Errorf("%s\nwithout himem %s\nwith himem %s", line, want, got)
+		}
+	}
+	with := l.dir + "/bin:" + without
+	for line, want := range map[string][]string{
+		"pytest a":              {"pytest: /no/such/python: bad interpreter: no such file or directory", "(exit 126)"},
+		"npm test":              {"command not found: npm", "(exit 127)"},
+		"exec -a mk mvn verify": {"mvn verify\n(exit 0)"},
+	} {
+		got := run(with, line)
+		for _, part := range want {
+			if !strings.Contains(got, part) {
+				l.t.Errorf("%s: %q lacks %q", line, got, part)
+			}
+		}
+	}
+	// macOS clears DYLD variables when it starts a program of its own, so the tool is a copy.
+	self, err := os.Executable()
+	must(l.t, err)
+	must(l.t, os.Remove(l.dir+"/real/mvn"))
+	must(l.t, os.Symlink(self, l.dir+"/real/mvn"))
+	c := l.cmd("mvn", "verify")
+	c.Env = append(c.Env, "DYLD_LIBRARY_PATH=/opt/a b", "HIMEM_TEST_PRINT=DYLD_LIBRARY_PATH")
+	out, err := c.Output()
+	if err != nil || string(out) != "/opt/a b" {
+		l.t.Errorf("DYLD_LIBRARY_PATH %q, %v", out, err)
+	}
+}
+
+// limits sends signals to queued commands.
+func limits(l *lab) {
+	_, release := l.block()
+	alarm := l.cmd("make", "alarm")
+	alarm.Path = "/usr/bin/perl"
+	alarm.Args = append([]string{"perl", "-e", "alarm 2; exec @ARGV", l.dir + "/bin/make"}, "alarm")
+	l.output(alarm, "alarm")
+	l.launch(alarm)
+	hup := l.cmd("make", "nohup")
+	hup.Path = "/usr/bin/nohup"
+	hup.Args = []string{"nohup", l.dir + "/bin/make", "nohup"}
+	l.output(hup, "nohup")
+	l.launch(hup)
+	l.queued(hup.Process.Pid)
+	must(l.t, hup.Process.Signal(unix.SIGHUP))
+	if alarm.Wait() == nil || alarm.ProcessState.ExitCode() != 128+int(unix.SIGALRM) || !strings.Contains(l.read("alarm"), "never started") {
+		l.t.Error("a time limit did not end the wait", alarm.ProcessState, l.read("alarm"))
+	}
+	release()
+	must(l.t, hup.Wait())
+	if l.read("ran") != "block\nnohup\n" {
+		l.t.Error(l.read("ran"))
 	}
 }

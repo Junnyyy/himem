@@ -38,6 +38,7 @@ Everything is under `~/.himem`. The installer creates it with mode 0700. `~/.him
 | `state.json` | Jobs and machine figures, replaced atomically. Read by `status`, `top`, and a restarted daemon. |
 | `history.json` | The last five clean runs of each command, and its highest peak in 30 days. |
 | `runs.jsonl` | The last 2,000 runs: expected and measured memory, cores, and time. For calibration. |
+| `path` | The `PATH` of `himem install`, for a shim that is started without a useful one. |
 | `path.zsh` | The guard that puts `bin/` first in an agent's `PATH`. |
 | `installed.json` | The text of each file that install edited, from before and after the edit. |
 | `bin/` | `himem`, and one symlink to it for each managed tool. |
@@ -52,7 +53,7 @@ The caller:
 2. Opens `bell` read-only and non-blocking, and keeps it open until step 4 succeeds.
 3. If `daemon.lock` is free, runs `launchctl kickstart gui/<uid>/dev.himem`. If that fails, runs the real command unscheduled at once.
 4. Opens `run/<pid>`, retrying for up to 3 s. Accepts it only when the greeting is readable immediately.
-5. Reads lines until `run`. After 90 s of silence or an end of file, rings again, at most three times. launchd restarts a daemon that died after about 1 s, so waiting commands survive a crash.
+5. Reads lines until `run`. After an end of file, rings again, at most three times. launchd restarts a daemon that died after about 1 s, so waiting commands survive a crash. After 90 s of silence the daemon hangs, and the caller runs the real command unscheduled.
 
 Every descriptor is close-on-exec, so nothing leaks into the build.
 
@@ -65,7 +66,7 @@ Five traps that need a standing test:
 - `F_GETLK` returns some conflicting lock, not the lowest. Search both sides of every hit.
 - `poll` and `kevent` on the FIFO can miss the daemon's death. Use a blocking read.
 - Hold `daemon.lock` as a raw descriptor. The garbage collector closes an unreferenced `os.File`.
-- Skip every `PATH` entry that is himem itself, by file identity. Otherwise a shim can exec itself forever.
+- Skip every `PATH` entry that is himem itself, by file identity and by the target `himem` of a link. Otherwise a shim can exec itself, or two copies of himem can exec each other, forever.
 - `kevent` can report success while the registration was refused. Check the receipt.
 
 ## Job states
@@ -233,9 +234,9 @@ Rules for every message:
 - After any queue message, a line with the word "starting" always comes before the command runs.
 - himem shows the tool and the plain words before the first flag, and nothing after. Other agents can read this text, and flags can hold secrets.
 - A closed or full stderr never stops a command. The shim ignores `SIGPIPE` while it waits and restores it before exec. Agents often add `2>&1 | head -n 20`.
-- himem never exits by itself while a command waits, and never invents an exit code. A shim stopped by signal *n* exits with 128 + *n*.
+- himem never exits by itself while a command waits, and never invents an exit code. A shim stopped by signal *n* exits with 128 + *n*. `SIGALRM` stops it too, because `perl -e 'alarm 60; exec @ARGV'` is how macOS users set a time limit. A signal that the parent ignores, as `nohup` does, does not.
 
-**himem prints nothing when stdout and stderr are the same pipe.** Agents write `build 2>&1 | head -n 5` and `tool --json 2>&1 | jq`. A himem line there would replace the output that the agent asked for, or break the parser. Claude Code captures output in one regular file, and Codex in two pipes, so a command without a pipe still gets every message in both.
+**himem prints nothing about the queue when stdout and stderr are the same pipe.** Agents write `build 2>&1 | head -n 5` and `tool --json 2>&1 | jq`. A himem line there would replace the output that the agent asked for, or break the parser. Claude Code captures output in one regular file, and Codex in two pipes, so a command without a pipe still gets every message in both. When the real tool is missing or cannot start, there is no other output, so himem says that in a pipe too.
 
 Two other channels cover the silent case. `himem status` works in every sandbox, and lists recent commands with the time each one waited. A short text at session start tells the agent that himem is in the path, that a piped command can wait without a message, and that `himem status` explains it.
 
@@ -254,9 +255,17 @@ The two zsh files are in `$ZDOTDIR`, or in the home folder when it is not set. W
 
 The guarded line acts only when an agent's variable is set and the shell is not interactive, so the person's terminal is unchanged. Hooks end in `|| exit 0`, because a Go panic exits with 2, which agents read as a block.
 
-himem manages only the subcommands that do heavy work, such as `cargo build` and `cargo test`. `cargo --version`, `cargo metadata`, and every subcommand that is not in the table run the real tool at once.
+himem manages only the subcommands that do heavy work, such as `cargo build` and `cargo test`. `cargo --version`, `cargo metadata`, and every subcommand that is not in the table run the real tool at once. So do questions to a managed subcommand, such as `cargo build --help`, `make -n`, and `xcodebuild -list`.
 
 Two managed commands in one pipe can block each other when the second must wait. himem sees that neither makes progress and starts the second after about 15 s.
+
+A few things about a command change, because the shim is a Go program and starts the tool through `taskpolicy`:
+
+- A scheduled tool gets its full path as `argv[0]`.
+- A signal that the parent ignores stays ignored only if it is `SIGHUP` or `SIGINT`. The Go runtime resets the others.
+- A standard stream that the parent closed is open on `/dev/null`.
+- When a variable is in the environment twice, the tool gets only the first one.
+- `GODEBUG` settings that print, such as `inittrace=1`, also print for the shim.
 
 These bypass himem: absolute paths, `xcrun xcodebuild`, `env -i`, `node_modules/.bin/x` by path, `zsh -lc` inside Claude Code for tools in `/etc/paths`, and `/bin/bash` in Codex. Their memory still counts.
 
@@ -318,7 +327,7 @@ These were set before himem was measured. The README reports each result, also a
 | The daemon with 10 running commands | at most 0.3 % of one core, and 20 MB |
 | The daemon with nothing to do | no process after 5 min |
 | A command that waits longer than 1 s | says so, says why, and says when it starts |
-| What a command writes, its exit status, and its signals | the same as without himem |
+| What a command writes, its exit status, and its signals | the same as without himem, apart from the list under "Getting into the path" |
 | The daemon is killed at any moment | no waiting command is lost, and none starts twice |
 | A waiting command that fits | is never held back without a reason that `himem status` names |
 | One session starts many commands | the 95th percentile wait of the other sessions is at most 60 % of that in order of arrival (simulated) |

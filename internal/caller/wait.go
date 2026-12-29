@@ -31,8 +31,11 @@ func admit(root, label string, say func(string)) bool {
 		if fd < 0 {
 			return false
 		}
-		if listen(fd, say, 90*time.Second) {
+		switch listen(fd, say, 90*time.Second) {
+		case granted:
 			return true
+		case silent: // the daemon hangs, because a live one speaks every 30 s
+			return false
 		}
 	}
 	return false
@@ -85,7 +88,15 @@ func ring(root, label string) int {
 	return -1
 }
 
-func listen(fd int, say func(string), silence time.Duration) bool {
+type answer int
+
+const (
+	ended answer = iota // the daemon is gone, and another can take over
+	granted
+	silent
+)
+
+func listen(fd int, say func(string), silence time.Duration) answer {
 	// On Darwin poll and kevent can miss the last writer closing a FIFO.
 	// Use a blocking read. A stuck reader dies at exec, even on timeout.
 	lines := make(chan string)
@@ -110,17 +121,17 @@ func listen(fd int, say func(string), silence time.Duration) bool {
 		select {
 		case line, ok := <-lines:
 			if !ok {
-				return false
+				return ended
 			}
 			if line == "run" {
-				return true
+				return granted
 			}
 			if text, ok := strings.CutPrefix(line, "say "); ok {
 				say(text)
 			}
 			timer.Reset(silence)
 		case <-timer.C:
-			return false
+			return silent
 		}
 	}
 }
