@@ -73,7 +73,7 @@ func Report(out io.Writer, dir, home, version, checks string) error {
 		b.Write(append(data, '\n'))
 	}
 
-	b.WriteString("\nRUNS, oldest first. Durations are in nanoseconds and memory is in bytes.\n")
+	b.WriteString("\nRUNS, in the order in which they ended. Durations are in nanoseconds and memory is in bytes.\n")
 	for _, line := range lines {
 		b.Write(append(line, '\n'))
 	}
@@ -124,7 +124,8 @@ func summary(b io.Writer, runs []state.Run) {
 		}
 		return n
 	}
-	first, last := runs[0].Submitted, runs[len(runs)-1].Submitted
+	asked := func(a, b state.Run) int { return a.Submitted.Compare(b.Submitted) }
+	first, last := slices.MinFunc(runs, asked).Submitted, slices.MaxFunc(runs, asked).Submitted
 	fmt.Fprintf(b, "%d commands, %s to %s\n", len(runs), first.Format("2 Jan 15:04"), last.Format("2 Jan 15:04"))
 
 	var waits []time.Duration
