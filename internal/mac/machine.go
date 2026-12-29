@@ -30,7 +30,7 @@ type Reading struct {
 	Pressure      uint32
 	Thermal       uint64
 	ThermalKnown  bool
-	ticks         [4]uint32 // HOST_CPU_LOAD_INFO: user, system, idle, nice
+	ticks         [4]uint32 // PROCESSOR_CPU_LOAD_INFO: user, system, idle, nice
 }
 
 // BusySince returns the fraction of all CPU time spent busy, or zero
@@ -77,20 +77,41 @@ func ReadMachine() (Reading, error) {
 	page := sched.Bytes(os.Getpagesize())
 	r.Free = page * freePages(free, external, speculative)
 	r.SwapOut = page * sched.Bytes(swap)
-	const hostCPULoadInfo = 3
-	count := uint32(len(r.ticks))
-	status, _, _ := call(hostStatistics, hostPort(), hostCPULoadInfo, uintptr(unsafe.Pointer(&r.ticks)), uintptr(unsafe.Pointer(&count)), 0, 0)
-	if status != 0 {
-		return r, fmt.Errorf("host_statistics: %d", status)
+	if err := r.readCPU(); err != nil {
+		return r, err
 	}
 	r.Thermal, r.ThermalKnown = thermal()
 	return r, nil
 }
 
-// One Mach send right and one notify registration for the daemon's lifetime.
-var hostPort = sync.OnceValue(func() uintptr {
-	port, _, _ := call(machHostSelf, 0, 0, 0, 0, 0, 0)
-	return port
+// host_statistics caches the aggregate across short samples. Fetch the
+// live per-processor counters and release the array returned by Mach.
+func (r *Reading) readCPU() error {
+	const processorCPULoadInfo = 2
+	host, task := ports()
+	var cpus, words uint32
+	var data *[4]uint32
+	status, _, _ := call(hostProcessorInfo, host, processorCPULoadInfo,
+		uintptr(unsafe.Pointer(&cpus)), uintptr(unsafe.Pointer(&data)), uintptr(unsafe.Pointer(&words)), 0)
+	if status != 0 {
+		return fmt.Errorf("host_processor_info: %d", status)
+	}
+	for _, cpu := range unsafe.Slice(data, cpus) {
+		for i, ticks := range cpu {
+			r.ticks[i] += ticks
+		}
+	}
+	status, _, _ = call(machVMDeallocate, task, uintptr(unsafe.Pointer(data)), uintptr(words)*4, 0, 0, 0)
+	if status != 0 {
+		return fmt.Errorf("mach_vm_deallocate: %d", status)
+	}
+	return nil
+}
+
+var ports = sync.OnceValues(func() (uintptr, uintptr) {
+	host, _, _ := call(machHostSelf, 0, 0, 0, 0, 0, 0)
+	task, _, _ := call(machTaskSelf, 0, 0, 0, 0, 0, 0)
+	return host, task
 })
 
 var thermalToken = sync.OnceValues(func() (int32, bool) {

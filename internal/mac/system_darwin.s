@@ -6,9 +6,9 @@ GLOBL ·machHostSelf(SB), RODATA, $8
 DATA ·machHostSelf(SB)/8, $host<>(SB)
 
 TEXT statistics<>(SB),NOSPLIT,$0-0
-	JMP libc_host_statistics(SB)
-GLOBL ·hostStatistics(SB), RODATA, $8
-DATA ·hostStatistics(SB)/8, $statistics<>(SB)
+	JMP libc_host_processor_info(SB)
+GLOBL ·hostProcessorInfo(SB), RODATA, $8
+DATA ·hostProcessorInfo(SB)/8, $statistics<>(SB)
 
 TEXT register<>(SB),NOSPLIT,$0-0
 	JMP libc_notify_register_check(SB)
@@ -39,3 +39,13 @@ TEXT absolute<>(SB),NOSPLIT,$0-0
 	JMP libc_mach_absolute_time(SB)
 GLOBL ·machAbsoluteTime(SB), RODATA, $8
 DATA ·machAbsoluteTime(SB)/8, $absolute<>(SB)
+
+TEXT task<>(SB),NOSPLIT,$0-0
+	JMP libc_mach_task_self(SB)
+GLOBL ·machTaskSelf(SB), RODATA, $8
+DATA ·machTaskSelf(SB)/8, $task<>(SB)
+
+TEXT release<>(SB),NOSPLIT,$0-0
+	JMP libc_mach_vm_deallocate(SB)
+GLOBL ·machVMDeallocate(SB), RODATA, $8
+DATA ·machVMDeallocate(SB)/8, $release<>(SB)
