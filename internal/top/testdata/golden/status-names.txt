@@ -2,9 +2,10 @@ himem starts the heavy commands of coding agents when this Mac has room.
 Now: 1 waiting, 3 running.
 
 WAITING, in queue order
-1. `make` in ~/code/evil?[2J?[31m?name, for Codex, pid 704
-   Waiting for 3s. Other agents' commands are using all processor cores.
-   Expected start: in about 20s.
+- `make` in ~/code/evil?[2J?[31m?name, for Codex, pid 704
+  Waiting for 3s, position 1 of 1 for now. Other agents' commands are using all
+  processor cores.
+  Expected start: in about 20s.
 A waiting command starts by itself. Keep it running and do not start a second
 copy.
 

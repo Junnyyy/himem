@@ -17,7 +17,7 @@ func TestScreens(t *testing.T) {
 	}{
 		{"typical", 80, 24}, {"typical", 120, 30}, {"typical", 240, 40}, {"typical", 40, 12}, {"typical", 20, 5},
 		{"empty", 80, 24}, {"quiet", 80, 24}, {"asleep", 80, 24}, {"stopped", 80, 24},
-		{"first-run", 100, 24}, {"crowded", 80, 24}, {"crowded", 120, 50}, {"names", 110, 24},
+		{"first-run", 100, 24}, {"turns", 100, 24}, {"crowded", 80, 24}, {"crowded", 120, 50}, {"names", 110, 24},
 	} {
 		lines := screen(example(t, c.name), nil, noon, c.w, c.h, pen{home: sam.home})
 		golden(t, fmt.Sprintf("top-%s-%dx%d.txt", c.name, c.w, c.h), uncoded(strings.Join(lines, "\n"))+"\n")

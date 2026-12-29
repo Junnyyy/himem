@@ -3,11 +3,14 @@
 package top
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"io/fs"
+	"math"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 	"unicode"
@@ -17,8 +20,9 @@ import (
 	"github.com/Junnyyy/himem/internal/state"
 )
 
-// The daemon writes at least every 30 s. Three missed writes mean that it stopped, or that the
-// Mac was asleep. Either way the figures no longer describe the present.
+// The daemon writes at least every 30 s while it has a job, and not at all without one. An older
+// state means that it had nothing to do, that it stopped, or that the Mac was asleep. In each
+// case the figures no longer describe the present.
 const staleAfter = 90 * time.Second
 
 // These two are ordinary answers. Every other error means that there is no answer.
@@ -110,6 +114,8 @@ func observe(dir string, now time.Time) (state.State, error) {
 	return s, err
 }
 
+// split puts the waiting jobs in queue order. The state holds them in order of arrival, but
+// sessions take turns.
 func split(jobs []state.Job) (waiting, running []state.Job) {
 	for _, j := range jobs {
 		if j.Waiting() {
@@ -118,7 +124,15 @@ func split(jobs []state.Job) (waiting, running []state.Job) {
 			running = append(running, j)
 		}
 	}
+	slices.SortStableFunc(waiting, func(a, b state.Job) int { return cmp.Compare(rank(a), rank(b)) })
 	return waiting, running
+}
+
+func rank(j state.Job) int {
+	if j.Decision.Position == 0 && !j.Decision.Start { // no decision yet
+		return math.MaxInt
+	}
+	return j.Decision.Position
 }
 
 type pace string

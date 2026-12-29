@@ -1,4 +1,4 @@
- himem  ▲ Memory is short and the Mac is hot                                   1 running, 2 waiting
+ himem  ▲ Memory is short and the Mac is too hot                               1 running, 2 waiting
 
  Memory  16.0 GB                                                       room for new commands 0.0 GB
  ▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓█████████████████████████████████······

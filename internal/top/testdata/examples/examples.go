@@ -3,8 +3,10 @@ package examples
 
 import (
 	"fmt"
+	"slices"
 	"time"
 
+	"github.com/Junnyyy/himem/internal/mac"
 	"github.com/Junnyyy/himem/internal/sched"
 	"github.com/Junnyyy/himem/internal/state"
 )
@@ -38,7 +40,7 @@ func fresh(now time.Time) map[string]state.State {
 	tests := running(now, 415, "pytest", "/Users/sam/code/api", "Claude Code", ago(48*time.Second), 0.6, 1.2, 80*time.Second, 0.4)
 	tests.Slowed, tests.Demand = true, 4
 
-	typical := state.State{Version: 1, Updated: now, Machine: air, ForAgents: gigabytes(2.7),
+	typical := state.State{Version: 1, Updated: now, Machine: air, Pressure: mac.PressureNormal, ForAgents: gigabytes(2.7),
 		Jobs: []state.Job{server, build, tests,
 			waiting(421, "xcodebuild test", "/Users/sam/code/walks/ios", "Claude Code", ago(72*time.Second), 3.4, 2, sched.NeedsMemory, 1, 98*time.Second),
 			waiting(422, "cargo test", "/Users/sam/code/himem", "Codex", ago(20*time.Second), 3.0, 7.5, sched.Behind, 2, 0),
@@ -49,9 +51,10 @@ func fresh(now time.Time) map[string]state.State {
 	unknown := running(now, 430, "docker build", "/Users/sam/code/api", "Codex", ago(5*time.Minute), 5.5, 3.0, 0, 8)
 	first.Jobs = []state.Job{unknown, waiting(431, "cargo test", "/Users/sam/code/himem", "Claude Code", ago(95*time.Second), 3.0, 7.5, sched.MemoryShort, 1, 0),
 		waiting(432, "tsc", "/Users/sam/code/shop/web", "Claude Code", ago(9*time.Second), 0.9, 1, sched.Behind, 2, 0)}
+	first.Pressure, first.Thermal = mac.PressureCritical, mac.ThermalTrapping
 	first.Machine.Free, first.Machine.MemoryShort, first.Machine.Hot, first.ForAgents = gigabytes(0.9), true, true, gigabytes(-0.1)
 
-	crowded := state.State{Version: 1, Updated: now, Machine: air, ForAgents: gigabytes(-0.8), Recent: recent}
+	crowded := state.State{Version: 1, Updated: now, Machine: air, Pressure: mac.PressureNormal, ForAgents: gigabytes(-0.8), Recent: recent}
 	crowded.Machine.Free = gigabytes(2)
 	for i := range 7 {
 		j := running(now, 500+i, "swift test", fmt.Sprintf("/Users/sam/.t3/worktrees/walks/t3-%08x", 0x617a81c0+i), "Claude Code", ago(time.Duration(9-i)*47*time.Second), 0.4+0.2*float64(i), 1.5, 4*time.Minute, 1.3)
@@ -70,6 +73,18 @@ func fresh(now time.Time) map[string]state.State {
 		crowded.Recent = append(crowded.Recent, state.Past{PID: 300 - i, Command: "go vet", Folder: "/Users/sam/code/api", Agent: "Codex", Submitted: at, Started: at, Ended: at.Add(4 * time.Second), Peak: gigabytes(0.02)})
 	}
 
+	// Four commands of one session, and one that came last from a session that has had less.
+	// The Mac is hot and tight on memory, and neither stops a start. Its reason "turn" stands for
+	// any that this version does not know.
+	turns := typical
+	turns.Pressure, turns.Thermal = mac.PressureWarning, mac.ThermalHeavy
+	turns.Jobs = []state.Job{build,
+		waiting(441, "cargo clippy", "/Users/sam/code/himem", "Claude Code", ago(80*time.Second), 3.1, 2, sched.Behind, 2, 0),
+		waiting(442, "cargo test", "/Users/sam/code/himem", "Claude Code", ago(79*time.Second), 3.2, 7.5, "turn", 3, 0),
+		waiting(443, "npm run build", "/Users/sam/code/shop/web", "Codex", ago(6*time.Second), 3.4, 4, sched.NeedsMemory, 1, 65*time.Second),
+	}
+	turns.Recent = slices.Insert(slices.Clone(recent), 1, state.Past{PID: 436, Command: "cargo build", Folder: "/Users/sam/code/himem", Agent: "Claude Code", Submitted: ago(5 * time.Minute), Started: ago(5 * time.Minute), Ended: ago(90 * time.Second), Peak: gigabytes(2.2), Exit: -1})
+
 	names := typical // names that a terminal can get wrong
 	names.Jobs = []state.Job{
 		running(now, 701, "npm run 构建", "/Users/sam/代码/天気アプリ/フロントエンド", "Claude Code", ago(12*time.Second), 0.6, 1.2, 40*time.Second, 2.2),
@@ -78,10 +93,11 @@ func fresh(now time.Time) map[string]state.State {
 		waiting(704, "make", "/Users/sam/code/evil\x1b[2J\x1b[31m\nname", "Codex", ago(3*time.Second), 3, 7.5, sched.NeedsCores, 1, 20*time.Second),
 	}
 
-	quiet := state.State{Version: 1, Updated: now, Machine: air, ForAgents: air.Free - gib, Recent: recent}
+	quiet := state.State{Version: 1, Updated: now, Machine: air, Pressure: mac.PressureNormal, ForAgents: air.Free - gib, Recent: recent}
 	return map[string]state.State{
 		"typical": typical, "first-run": first, "crowded": crowded, "names": names,
-		"quiet": quiet, "empty": {Version: 1, Updated: now, Machine: air, ForAgents: air.Free - gib},
+		"quiet": quiet, "turns": turns,
+		"empty": {Version: 1, Updated: now, Machine: air, Pressure: mac.PressureNormal, ForAgents: air.Free - gib},
 	}
 }
 

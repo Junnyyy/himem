@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Junnyyy/himem/internal/mac"
 	"github.com/Junnyyy/himem/internal/sched"
 	"github.com/Junnyyy/himem/internal/state"
 )
@@ -98,18 +99,27 @@ func queue(b *strings.Builder, s state.State, waiting, running []state.Job, now 
 		return
 	}
 	b.WriteString("\nWAITING, in queue order\n")
-	hidden := 0
+	hidden, queued := 0, 0
+	for _, j := range waiting {
+		if !j.Decision.Start {
+			queued++
+		}
+	}
 	for i, j := range waiting {
 		if i >= maxWaiting && !at.here(j.Folder) {
 			hidden++
 			continue
 		}
-		b.WriteString(title(fmt.Sprintf("%d.", i+1), j, at))
-		text := "Waiting for " + span(since(now, j.Submitted)) + "."
+		b.WriteString(title("-", j, at))
+		text := "Waiting for " + span(since(now, j.Submitted))
 		if j.Decision.Start {
-			b.WriteString(fold("   ", text+" It is starting now."))
+			b.WriteString(fold("  ", text+". It is starting now."))
 			continue
 		}
+		if j.Decision.Position > 0 {
+			text += fmt.Sprintf(", position %d of %d for now", j.Decision.Position, queued)
+		}
+		text += "."
 		reason := reasons[j.Decision.Reason]
 		if reason.sentence != "" {
 			text += " " + reason.sentence
@@ -117,8 +127,8 @@ func queue(b *strings.Builder, s state.State, waiting, running []state.Job, now 
 		if memory(j.Decision.Reason) && j.Estimate.Memory > s.ForAgents {
 			text += fmt.Sprintf(" It is expected to need %s GB, and there is room for %s GB.", gb(j.Estimate.Memory), gb(max(0, s.ForAgents)))
 		}
-		b.WriteString(fold("   ", text))
-		b.WriteString(fold("   ", "Expected start: "+start(j, s, running, now)))
+		b.WriteString(fold("  ", text))
+		b.WriteString(fold("  ", "Expected start: "+start(j, s, running, now)))
 	}
 	more(b, hidden)
 	b.WriteString(fold("", "A waiting command starts by itself. Keep it running and do not start a second copy."))
@@ -132,6 +142,9 @@ func start(j state.Job, s state.State, running []state.Job, now time.Time) strin
 			return "in about " + span(in) + "."
 		}
 		return "any moment now."
+	}
+	if _, ok := reasons[j.Decision.Reason]; !ok {
+		return "not known."
 	}
 	switch j.Decision.Reason {
 	case sched.NeedsApps:
@@ -182,6 +195,9 @@ func progress(b *strings.Builder, s state.State, running []state.Job, now time.T
 		b.WriteString(fold("  ", text))
 	}
 	more(b, hidden)
+	if s.Thermal == mac.ThermalHeavy {
+		b.WriteString(fold("", "The Mac is hot, so its processor runs slower and every command takes longer. That is normal under a long load."))
+	}
 	if quiet {
 		b.WriteString(fold("", "No progress is normal for a server or a watcher that has nothing to do. A build or a test in that state may be stuck."))
 	}

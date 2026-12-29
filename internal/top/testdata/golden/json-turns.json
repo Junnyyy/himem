@@ -9,47 +9,46 @@
     "expected_bytes": 1710437172,
     "room_bytes": 2899102924,
     "memory_short": false,
-    "hot": false
+    "hot": false,
+    "pressure": "warning",
+    "thermal": "heavy"
   },
   "waiting": [
     {
-      "pid": 421,
-      "command": "xcodebuild test",
-      "folder": "/Users/sam/code/walks/ios",
-      "agent": "Claude Code",
-      "submitted_at": "2026-12-29T11:58:48Z",
+      "pid": 443,
+      "command": "npm run build",
+      "folder": "/Users/sam/code/shop/web",
+      "agent": "Codex",
+      "submitted_at": "2026-12-29T11:59:54Z",
       "starting": false,
       "reason": "memory",
-      "expected_start_at": "2026-12-29T12:01:38Z",
+      "expected_start_at": "2026-12-29T12:01:05Z",
       "expected_memory_bytes": 3650722201
     },
     {
-      "pid": 422,
-      "command": "cargo test",
+      "pid": 441,
+      "command": "cargo clippy",
       "folder": "/Users/sam/code/himem",
-      "agent": "Codex",
-      "submitted_at": "2026-12-29T11:59:40Z",
+      "agent": "Claude Code",
+      "submitted_at": "2026-12-29T11:58:40Z",
       "starting": false,
       "reason": "behind",
       "expected_start_at": null,
-      "expected_memory_bytes": 3221225472
+      "expected_memory_bytes": 3328599654
+    },
+    {
+      "pid": 442,
+      "command": "cargo test",
+      "folder": "/Users/sam/code/himem",
+      "agent": "Claude Code",
+      "submitted_at": "2026-12-29T11:58:41Z",
+      "starting": false,
+      "reason": "turn",
+      "expected_start_at": null,
+      "expected_memory_bytes": 3435973836
     }
   ],
   "running": [
-    {
-      "pid": 377,
-      "command": "npm run dev",
-      "folder": "/Users/sam/code/shop/web",
-      "agent": "Claude Code",
-      "submitted_at": "2026-12-29T11:45:58Z",
-      "started_at": "2026-12-29T11:45:58Z",
-      "progress": "idle",
-      "progress_at": "2026-12-29T11:50:48Z",
-      "cores": 0,
-      "memory_bytes": 322122547,
-      "expected_memory_bytes": 429496729,
-      "usual_seconds": null
-    },
     {
       "pid": 410,
       "command": "cargo build",
@@ -63,20 +62,6 @@
       "memory_bytes": 2254857830,
       "expected_memory_bytes": 3221225472,
       "usual_seconds": 190
-    },
-    {
-      "pid": 415,
-      "command": "pytest",
-      "folder": "/Users/sam/code/api",
-      "agent": "Claude Code",
-      "submitted_at": "2026-12-29T11:59:12Z",
-      "started_at": "2026-12-29T11:59:12Z",
-      "progress": "slow",
-      "progress_at": "2026-12-29T12:00:00Z",
-      "cores": 0.4,
-      "memory_bytes": 644245094,
-      "expected_memory_bytes": 1288490188,
-      "usual_seconds": 80
     }
   ],
   "recent": [
@@ -90,6 +75,18 @@
       "ended_at": "2026-12-29T11:59:48Z",
       "exit": 0,
       "peak_memory_bytes": 2791728742,
+      "unscheduled": false
+    },
+    {
+      "pid": 436,
+      "command": "cargo build",
+      "folder": "/Users/sam/code/himem",
+      "agent": "Claude Code",
+      "submitted_at": "2026-12-29T11:55:00Z",
+      "started_at": "2026-12-29T11:55:00Z",
+      "ended_at": "2026-12-29T11:58:30Z",
+      "exit": null,
+      "peak_memory_bytes": 2362232012,
       "unscheduled": false
     },
     {

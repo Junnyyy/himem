@@ -2,14 +2,15 @@ himem starts the heavy commands of coding agents when this Mac has room.
 Now: 2 waiting, 1 running.
 
 WAITING, in queue order
-1. `cargo test` in this folder, for Claude Code, pid 431
-   Waiting for 1m35s. macOS reports that memory is short.
-   Expected start: not known, because it depends on when macOS has memory
-   again.
-2. `tsc` in ~/code/shop/web, for Claude Code, pid 432
-   Waiting for 9s. A command that asked earlier gets the next free memory.
-   Expected start: not known, because `docker build` has no earlier run that
-   tells how long it takes.
+- `cargo test` in this folder, for Claude Code, pid 431
+  Waiting for 1m35s, position 1 of 2 for now. macOS reports that memory is
+  short.
+  Expected start: not known, because it depends on when macOS has memory again.
+- `tsc` in ~/code/shop/web, for Claude Code, pid 432
+  Waiting for 9s, position 2 of 2 for now. Another command is next in line for
+  the free memory.
+  Expected start: not known, because `docker build` has no earlier run that
+  tells how long it takes.
 A waiting command starts by itself. Keep it running and do not start a second
 copy.
 

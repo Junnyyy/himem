@@ -2,13 +2,15 @@ himem starts the heavy commands of coding agents when this Mac has room.
 Now: 2 waiting, 3 running.
 
 WAITING, in queue order
-1. `xcodebuild test` in ~/code/walks/ios, for Claude Code, pid 421
-   Waiting for 1m12s. Other agents' commands are using the memory it needs. It
-   is expected to need 3.4 GB, and there is room for 2.7 GB.
-   Expected start: in about 1m40s.
-2. `cargo test` in this folder, for Codex, pid 422
-   Waiting for 20s. A command that asked earlier gets the next free memory.
-   Expected start: not known.
+- `xcodebuild test` in ~/code/walks/ios, for Claude Code, pid 421
+  Waiting for 1m12s, position 1 of 2 for now. Other agents' commands are using
+  the memory it needs. It is expected to need 3.4 GB, and there is room for 2.7
+  GB.
+  Expected start: in about 1m40s.
+- `cargo test` in this folder, for Codex, pid 422
+  Waiting for 20s, position 2 of 2 for now. Another command is next in line for
+  the free memory.
+  Expected start: not known.
 A waiting command starts by itself. Keep it running and do not start a second
 copy.
 

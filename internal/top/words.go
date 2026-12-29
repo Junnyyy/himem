@@ -11,14 +11,15 @@ import (
 )
 
 // The sentences are those of the queue messages in docs/design.md, so an agent reads one
-// explanation in both places. The short form completes "waits for".
+// explanation in both places. The short form completes "waits for". A newer daemon can send a
+// reason that is not here. Then the reader learns that there is a wait, and no cause.
 var reasons = map[sched.Reason]struct{ sentence, short string }{
 	sched.NeedsMemory: {"Other agents' commands are using the memory it needs.", "agents"},
 	sched.NeedsApps:   {"Other apps on this Mac are using the memory it needs.", "apps"},
 	sched.NeedsCores:  {"Other agents' commands are using all processor cores.", "cores"},
-	sched.TooHot:      {"The Mac is hot, so fewer commands run at once.", "cooling"},
+	sched.TooHot:      {"The Mac is too hot to run more than one command.", "cooling"},
 	sched.MemoryShort: {"macOS reports that memory is short.", "memory"},
-	sched.Behind:      {"A command that asked earlier gets the next free memory.", "its turn"},
+	sched.Behind:      {"Another command is next in line for the free memory.", "its turn"},
 }
 
 // since counts whole seconds on the clock's own grid, so that every duration on a screen ticks

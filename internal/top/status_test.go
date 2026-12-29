@@ -44,7 +44,7 @@ func page(t *testing.T, name, text string) {
 }
 
 func TestJSON(t *testing.T) {
-	for _, name := range []string{"typical", "stopped"} {
+	for _, name := range []string{"turns", "stopped"} {
 		var b strings.Builder
 		if err := writeJSON(&b, example(t, name), noon); err != nil {
 			t.Fatal(err)
@@ -110,5 +110,24 @@ func TestExpectedStart(t *testing.T) {
 		if got := start(j, state.State{Updated: noon}, nil, noon.Add(age)); got != want {
 			t.Errorf("after %v: %q, want %q", age, got, want)
 		}
+	}
+}
+
+// A newer daemon can send a reason that this version does not know. It must not get a cause.
+func TestUnknownReason(t *testing.T) {
+	s := example(t, "typical")
+	s.Jobs = s.Jobs[len(s.Jobs)-1:]
+	// A first run explains an unknown start, but only for a reason that depends on it.
+	first := s.Jobs[0]
+	first.Started, first.ProgressAt = noon, noon
+	s.Jobs[0].Decision = sched.Decision{Reason: "new", Position: 1}
+	s.Jobs = append(s.Jobs, first)
+	text := status(s, noon, sam)
+	if !strings.Contains(text, "Waiting for 20s, position 1 of 1 for now.\n  Expected start: not known.\n") {
+		t.Errorf("status explains what it does not know:\n%s", text)
+	}
+	top := uncoded(strings.Join(screen(s, nil, noon, 80, 24, pen{}), "\n"))
+	if strings.Contains(top, "First in line") || !strings.Contains(top, "cargo test") {
+		t.Errorf("the dashboard explains what it does not know:\n%s", top)
 	}
 }

@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Junnyyy/himem/internal/mac"
 	"github.com/Junnyyy/himem/internal/sched"
 	"github.com/Junnyyy/himem/internal/state"
 )
@@ -111,13 +112,22 @@ func live(s state.State, now time.Time, w, h int, k pen) []string {
 func headline(s state.State, k pen) string {
 	switch over := expected(s) - s.Machine.Free; {
 	case s.Machine.MemoryShort && s.Machine.Hot:
-		return k.trouble("▲ Memory is short and the Mac is hot")
+		return k.trouble("▲ Memory is short and the Mac is too hot")
 	case s.Machine.MemoryShort:
 		return k.trouble("▲ Memory is short")
 	case s.Machine.Hot:
-		return k.trouble("▲ The Mac is hot")
+		return k.trouble("▲ The Mac is too hot")
 	case over > 0:
 		return k.bold("▲ Running commands may need " + gb(over) + " GB more than is free")
+	}
+	// Neither of these stops a start. A fanless Mac is hot under any long load.
+	switch hot, tight := s.Thermal == mac.ThermalHeavy, s.Pressure >= mac.PressureWarning; {
+	case hot && tight:
+		return "● The Mac is fine, if hot and tight on memory"
+	case hot:
+		return "● The Mac is fine, if hot and slower"
+	case tight:
+		return "● The Mac is fine, if tight on memory"
 	}
 	return "● The Mac is fine"
 }
