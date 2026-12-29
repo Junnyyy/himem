@@ -2,9 +2,6 @@ package setup
 
 import (
 	"encoding/json"
-	"errors"
-	"io/fs"
-	"os"
 	"slices"
 )
 
@@ -36,23 +33,16 @@ func (e *edited) learn(added version) {
 
 const recordName = "installed.json"
 
-func (c Config) loadRecord() (record, error) {
-	var r record
-	if !isDir(c.at()) {
-		return r, nil
-	}
-	data, err := os.ReadFile(c.at(recordName))
-	if errors.Is(err, fs.ErrNotExist) {
-		return r, nil
-	}
+func (c Config) loadRecord() (r record, saved content, err error) {
+	saved, err = read(c.at(recordName))
 	if err != nil {
-		return r, err
+		return r, saved, err
 	}
 	// Damage here costs exactness, not safety: uninstall still knows its own lines by sight.
-	if json.Unmarshal(data, &r) != nil {
-		return record{}, nil
+	if json.Unmarshal([]byte(saved.text), &r) != nil {
+		r = record{}
 	}
-	return r, nil
+	return r, saved, nil
 }
 
 func (r *record) file(path string) *edited {

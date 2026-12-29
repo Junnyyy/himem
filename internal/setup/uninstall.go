@@ -10,10 +10,12 @@ import (
 // Uninstall takes out what Install put in and leaves the rest of each file as it is. Commands
 // that are waiting run: their daemon is stopped before its files go.
 func (c Config) Uninstall() error {
-	if err := c.check(); err != nil {
+	release, err := c.begin()
+	if err != nil {
 		return err
 	}
-	rec, err := c.loadRecord()
+	defer release()
+	rec, _, err := c.loadRecord()
 	if err != nil {
 		return err
 	}
@@ -77,15 +79,15 @@ func (c Config) editedFiles(rec record) []edited {
 
 func (c Config) clean(file edited) error {
 	mark := marks[file.Kind]
-	text, exists, err := read(file.Path)
+	now, err := read(file.Path)
 	if err != nil {
 		c.say("Left %s alone: %v.", c.short(file.Path), err)
 		return nil
 	}
-	if !exists || !mark.has(text) {
+	if !now.exists || !mark.has(now.text) {
 		return nil
 	}
-	rest, err := mark.cut(text, file.Versions)
+	rest, err := mark.cut(now.text, file.Versions)
 	if why := leave(""); errors.As(err, &why) {
 		c.say("Left %s alone: %s. Delete the himem entry by hand.", c.short(file.Path), why)
 		return nil
@@ -93,8 +95,8 @@ func (c Config) clean(file edited) error {
 	if err != nil {
 		return err
 	}
-	if rest != text {
-		if err := c.putBack(file, mark, text, rest); err != nil {
+	if rest != now.text {
+		if err := c.putBack(file, mark, now, rest); err != nil {
 			return err
 		}
 	}
@@ -104,33 +106,30 @@ func (c Config) clean(file edited) error {
 	return nil
 }
 
-func (c Config) putBack(file edited, mark mark, text, rest string) error {
+func (c Config) putBack(file edited, mark mark, now content, rest string) error {
 	info, err := os.Lstat(file.Path)
 	if err != nil {
 		return err
 	}
+	to, done := content{exists: true, text: rest}, "Removed himem from %s"
 	if file.Created && info.Mode().IsRegular() && mark.empty(rest) {
-		if err := os.Remove(file.Path); err != nil {
-			return err
-		}
-		c.say("Deleted %s", c.short(file.Path))
-		return nil
+		to, done = content{}, "Deleted %s"
 	}
-	if err := rewrite(file.Path, text, rest); err != nil {
+	if err := swap(file.Path, now, to, 0); err != nil {
 		return err
 	}
-	c.say("Removed himem from %s", c.short(file.Path))
+	c.say(done, c.short(file.Path))
 	return nil
 }
 
 func (c Config) cleanPlist(rec record) error {
 	path := c.plistPath()
-	text, exists, err := read(path)
-	if err != nil || !exists {
+	now, err := read(path)
+	if err != nil || !now.exists {
 		return err
 	}
 	known := rec.file(path)
-	if text != c.plist() && !known.knows(text) {
+	if now.text != c.plist() && !known.knows(now.text) {
 		c.say("Left %s alone: himem did not write what it holds. Delete it by hand if you do not want it.", c.short(path))
 		return nil
 	}

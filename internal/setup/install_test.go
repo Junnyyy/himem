@@ -351,7 +351,7 @@ func (m *mac) age(interrupted bool) {
 	m.t.Helper()
 	old := strings.NewReplacer(`"timeout": 5`, `"timeout": 3`, "Several coding agents", "Many agents",
 		"fi # himem", "fi # by himem", "Interactive", "Standard").Replace
-	rec, err := m.loadRecord()
+	rec, _, err := m.loadRecord()
 	if err != nil {
 		m.t.Fatal(err)
 	}
@@ -432,6 +432,20 @@ func TestAFailedStepUndoesTheRun(t *testing.T) {
 		})
 	}
 
+	t.Run("damaged installation", func(t *testing.T) {
+		m := newMac(t, nil)
+		m.install()
+		if err := os.Remove(m.at("bell")); err != nil {
+			t.Fatal(err)
+		}
+		m.write(m.at("bell"), "", 0o600)
+		before := m.tree()
+		if err := m.Install(); err == nil || !strings.HasSuffix(err.Error(), "Every change this run made was undone") {
+			t.Errorf("install gave %v", err)
+		}
+		m.same("failed repair", before)
+	})
+
 	t.Run("upgrade", func(t *testing.T) {
 		m := newMac(t, map[string]string{".claude/x": "", ".codex/x": ""})
 		m.install()
@@ -441,7 +455,7 @@ func TestAFailedStepUndoesTheRun(t *testing.T) {
 		folder(".zlogin")(m)
 		old := strings.Replace(m.plist(), "Interactive", "Standard", 1)
 		m.write(m.plistPath(), old, 0o644)
-		rec, _ := m.loadRecord()
+		rec, _, _ := m.loadRecord()
 		rec.file(m.plistPath()).Versions = []version{{old}}
 		m.write(m.at("installed.json"), rec.encode(), 0o600)
 		m.write(m.Binary, "himem, second version", 0o755)
@@ -455,6 +469,65 @@ func TestAFailedStepUndoesTheRun(t *testing.T) {
 			t.Error("the job was not put back")
 		}
 	})
+}
+
+// onSay runs f once, when himem has said a line that holds text.
+type onSay struct {
+	text string
+	f    func()
+}
+
+func (o *onSay) Write(b []byte) (int, error) {
+	if f := o.f; f != nil && strings.Contains(string(b), o.text) {
+		o.f = nil
+		f()
+	}
+	return len(b), nil
+}
+
+func TestAFailedStepKeepsWhatAPersonSavedMeanwhile(t *testing.T) {
+	const theirs = `{"model": "opus"}`
+	for name, files := range map[string]map[string]string{
+		"new file": {".claude/x": ""}, "old file": {".claude/settings.json": "{}"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			m := newMac(t, files)
+			m.write(m.CodexDir+"/AGENTS.md/x", "", 0o644) // the step after the settings fails
+			settings := m.ClaudeDir + "/settings.json"
+			m.write(m.Home+"/theirs", theirs, 0o600)
+			m.Out = &onSay{"~/.claude/settings.json", func() { _ = os.Rename(m.Home+"/theirs", settings) }}
+			before := m.tree()
+			delete(before, "/theirs")
+			before["/.claude/settings.json"] = "-rw------- " + theirs
+
+			err := m.Install()
+			if err == nil || !strings.Contains(err.Error(), settings+" changed while himem was working") || strings.Contains(err.Error(), "Every change") {
+				t.Errorf("install gave %v", err)
+			}
+			if !m.installed() {
+				t.Error("the record is gone")
+			}
+			m.Out = &m.out
+			m.uninstall()
+			m.same("failed install and uninstall", before)
+		})
+	}
+}
+
+func TestOneRunAtATime(t *testing.T) {
+	m := newMac(t, bothAgents)
+	before := m.tree()
+	other := m.Config
+	for name, run := range map[string]func() error{"install": other.Install, "uninstall": other.Uninstall} {
+		var err error
+		m.Out = &onSay{"Created ~/.himem", func() { err = run() }}
+		m.install()
+		if err == nil || !strings.Contains(err.Error(), "another himem install or uninstall is running") {
+			t.Errorf("a second %s gave %v", name, err)
+		}
+		m.uninstall()
+		m.same(name, before)
+	}
 }
 
 func TestEditedEntriesStay(t *testing.T) {

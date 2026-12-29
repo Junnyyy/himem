@@ -9,6 +9,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"golang.org/x/sys/unix"
 )
 
 // Config is everything setup needs from outside. Folders are absolute.
@@ -35,6 +37,30 @@ func (c Config) check() error {
 		return errors.New("run himem as yourself, without sudo, or your own files would belong to root")
 	}
 	return nil
+}
+
+// begin checks the configuration and keeps other installs and uninstalls out until release. A
+// lock on the home folder itself needs no file, and ends with the process.
+func (c Config) begin() (release func(), err error) {
+	if err := c.check(); err != nil {
+		return nil, err
+	}
+	home, err := os.Open(c.Home)
+	if err != nil {
+		return nil, err
+	}
+	if err := unix.Flock(int(home.Fd()), unix.LOCK_EX|unix.LOCK_NB); err != nil {
+		home.Close()
+		if err == unix.EWOULDBLOCK {
+			return nil, errors.New("another himem install or uninstall is running. Run this again when it has ended")
+		}
+		return nil, fmt.Errorf("%s cannot be locked: %w", c.Home, err)
+	}
+	return func() {
+		// Closing is not enough while a child that has yet to exec holds a copy.
+		_ = unix.Flock(int(home.Fd()), unix.LOCK_UN)
+		home.Close()
+	}, nil
 }
 
 // at names a path inside himem's own folder.

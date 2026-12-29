@@ -78,7 +78,7 @@ func (d *checkup) files() {
 			d.fail(d.short(d.at(name))+" has the wrong mode", fmt.Sprintf("Run `chmod %o '%s'`", want.Perm(), d.at(name)))
 		}
 	}
-	if text, _, err := read(d.at("path.zsh")); err != nil || text != pathZsh {
+	if path, err := read(d.at("path.zsh")); err != nil || path.text != pathZsh {
 		d.fail(d.short(d.at("path.zsh"))+" is missing or changed", reinstall)
 	}
 	if d.failed == before {
@@ -105,8 +105,8 @@ func (d *checkup) shims() []string {
 }
 
 func (d *checkup) job() {
-	text, _, err := read(d.plistPath())
-	if err != nil || text != d.plist() {
+	plist, err := read(d.plistPath())
+	if err != nil || plist.text != d.plist() {
 		d.fail(d.short(d.plistPath())+" is missing or changed", "Delete it if it exists, then run `himem install`")
 	}
 	on, err := d.loaded()
@@ -119,11 +119,12 @@ func (d *checkup) job() {
 }
 
 func (d *checkup) entry(path, kind string) {
-	text, _, err := read(path)
+	now, err := read(path)
 	if err != nil {
 		d.fail(err.Error(), "Correct that, then run `himem install`")
 		return
 	}
+	text := now.text
 	if text == "" {
 		text = marks[kind].blank()
 	}
@@ -142,8 +143,8 @@ func (d *checkup) claude(tools []string) {
 	}
 	d.entry(d.claudeFile())
 	path, _ := d.claudeFile()
-	if text, _, err := read(path); err == nil {
-		if settings, ok := decode(text).(map[string]any); ok && settings["disableAllHooks"] == true {
+	if now, err := read(path); err == nil {
+		if settings, ok := decode(now.text).(map[string]any); ok && settings["disableAllHooks"] == true {
 			d.fail(d.short(path)+" turns all hooks off, himem's included", "Remove disableAllHooks from it")
 		}
 	}
@@ -157,7 +158,7 @@ func (d *checkup) codex() {
 	}
 	d.entry(d.codexFile())
 	other := filepath.Join(d.CodexDir, "AGENTS.override.md")
-	if text, _, err := read(other); err == nil && strings.TrimSpace(text) != "" && !codexMark.has(text) {
+	if now, err := read(other); err == nil && strings.TrimSpace(now.text) != "" && !codexMark.has(now.text) {
 		d.fail("Codex reads "+d.short(other)+" in place of AGENTS.md", "Copy the himem block into it")
 	}
 }
