@@ -26,20 +26,19 @@ type job struct {
 
 func (j *job) id() mac.ID { return mac.ID{PID: j.PID, Start: j.ProcessStart} }
 
-type place struct{ submitted, left time.Time }
+type place struct{ Submitted, Left time.Time }
 
 type server struct {
-	root          string
-	kq, queue     int
-	jobs          map[int]*job
-	replies       map[int]int
-	places        map[string]place
-	history       history
-	recent        []state.Past
-	machine       machine
-	trees         mac.Trees
-	sampled, next time.Time
-	free          sched.Bytes
+	root        string
+	kq, queue   int
+	jobs        map[int]*job
+	replies     map[int]int
+	history     history
+	saveHistory bool
+	recent      []state.Past
+	machine     machine
+	trees       mac.Trees
+	next        time.Time
 }
 
 // Run owns the event loop for the life of the daemon process.
@@ -62,7 +61,11 @@ func Run(root string, idle time.Duration) error {
 		return err
 	}
 	defer unix.Close(kq)
-	s := server{root: root, kq: kq, queue: q, jobs: make(map[int]*job), replies: make(map[int]int), places: make(map[string]place), history: loadHistory(root + "/history.json")}
+	s := server{
+		root: root, kq: kq, queue: q,
+		jobs: make(map[int]*job), replies: make(map[int]int),
+		history: loadHistory(root + "/history.json"),
+	}
 	defer func() {
 		for pid := range s.replies {
 			s.closeReply(pid)
@@ -316,10 +319,13 @@ func (s *server) arrive(pid int, project int64, now time.Time, members map[mac.I
 	j := &job{keys: k, sent: now}
 	j.PID, j.ProcessStart = pid, p.Start
 	j.Submitted = now
-	if old, ok := s.places[k.Folder]; ok && now.Sub(old.left) < 10*time.Minute {
-		j.Submitted = old.submitted
+	if old, ok := s.history.Places[k.Folder]; ok && now.Sub(old.Left) < 10*time.Minute {
+		j.Submitted = old.Submitted
 	}
-	delete(s.places, k.Folder)
+	if _, ok := s.history.Places[k.Folder]; ok {
+		delete(s.history.Places, k.Folder)
+		s.saveHistory = true
+	}
 	if old != nil && old.id() == p.ID {
 		j.Submitted = old.Submitted
 	}

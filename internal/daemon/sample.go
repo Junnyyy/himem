@@ -38,7 +38,8 @@ func (m *machine) update(now time.Time, r mac.Reading) {
 	delta := r.SwapOut - m.swap[0].bytes
 	m.swapping = delta >= 256*sched.MiB || m.swapping && delta >= 128*sched.MiB
 	m.MemoryShort = r.Pressure != 1 || m.swapping
-	m.Hot = r.ThermalKnown && r.Thermal >= 2
+	const heavy = 2 // kOSThermalPressureLevelHeavy in the macOS SDK
+	m.Hot = r.ThermalKnown && r.Thermal >= heavy
 	m.Free = r.Free
 	m.last = r
 }
@@ -50,12 +51,12 @@ type interval struct {
 }
 
 type samples struct {
-	last                               time.Time
-	previous                           map[mac.ID]mac.Usage
-	recent                             []interval
-	growthBase, unexplained, elsewhere sched.Bytes
-	work                               time.Duration
-	missed                             bool
+	last                                     time.Time
+	previous                                 map[mac.ID]mac.Usage
+	recent                                   []interval
+	free, growthBase, unexplained, elsewhere sched.Bytes
+	work                                     time.Duration
+	missed                                   bool
 }
 
 func (s *samples) observe(j *state.Job, now time.Time, tree []mac.Usage) {
@@ -107,6 +108,10 @@ func (s *samples) observe(j *state.Job, now time.Time, tree []mac.Usage) {
 	j.Slowed = j.Demand >= .1 && j.Cores < j.Demand*.5
 	if j.Demand >= .1 || input/span.Seconds() >= 1e6 {
 		j.ProgressAt = now
+	} else if span == window && j.ProgressAt.After(cut) {
+		// The scheduler already gives ProgressAt a full window of grace.
+		// A rolling average below threshold must not buy a second window.
+		j.ProgressAt = cut
 	}
 }
 

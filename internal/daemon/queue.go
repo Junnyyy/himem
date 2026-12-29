@@ -43,7 +43,8 @@ func (s *server) event(e mac.Event, now time.Time) bool {
 		}
 	}
 	if j.Waiting() {
-		s.places[j.keys.Folder] = place{j.Submitted, now}
+		s.history.Places[j.keys.Folder] = place{j.Submitted, now}
+		s.saveHistory = true
 		s.finish(j, now)
 	}
 	return true
@@ -54,9 +55,13 @@ func (s *server) finish(j *job, now time.Time) {
 	if !j.Waiting() && !j.unscheduled && !j.samples.missed && j.keys.Command != "" {
 		run := j.samples.result(j.Job, now, j.exit == 0, s.machine.Machine)
 		s.history.learn(j.keys, run, s.machine.Machine, now)
-		replace(s.root+"/history.json", s.history)
+		s.saveHistory = true
 	}
-	past := state.Past{PID: j.PID, Command: j.Command, Folder: j.Folder, Agent: j.Agent, Submitted: j.Submitted, Started: j.Started, Ended: now, Peak: j.Peak, Exit: j.exit, Unscheduled: j.unscheduled}
+	past := state.Past{
+		PID: j.PID, Command: j.Command, Folder: j.Folder, Agent: j.Agent,
+		Submitted: j.Submitted, Started: j.Started, Ended: now,
+		Peak: j.Peak, Exit: j.exit, Unscheduled: j.unscheduled,
+	}
 	s.recent = append([]state.Past{past}, s.recent[:min(len(s.recent), 19)]...)
 }
 
@@ -66,9 +71,10 @@ func (s *server) step(now time.Time) error {
 		return err
 	}
 	s.machine.update(now, r)
-	for key, p := range s.places {
-		if now.Sub(p.left) >= 10*time.Minute {
-			delete(s.places, key)
+	for key, p := range s.history.Places {
+		if now.Sub(p.Left) >= 10*time.Minute {
+			delete(s.history.Places, key)
+			s.saveHistory = true
 		}
 	}
 	if err := s.sample(now); err != nil {
@@ -84,11 +90,10 @@ func (s *server) step(now time.Time) error {
 		}
 		return cmp.Compare(a.PID, b.PID)
 	})
-	if len(s.roots()) == 0 {
-		s.free = s.machine.Free
-		s.sampled = now
-	}
 	s.schedule(now, list)
+	if s.saveHistory {
+		s.saveHistory = replace(s.root+"/history.json", s.history) != nil
+	}
 	s.publish(now, list)
 	return nil
 }
@@ -139,14 +144,15 @@ func (s *server) sample(now time.Time) error {
 	}
 	quiet := true
 	for _, j := range s.jobs {
-		if !j.Waiting() && !gap && !s.sampled.IsZero() {
-			j.samples.outside(s.free-s.machine.Free, growth)
+		if !j.Waiting() && !gap && !j.samples.missed {
+			j.samples.outside(j.samples.free-s.machine.Free, growth)
+			j.samples.free = s.machine.Free
 		}
 		if j.Waiting() || now.Sub(j.ProgressAt) < window {
 			quiet = false
 		}
 	}
-	s.sampled, s.free = now, s.machine.Free
+
 	s.next = now.Add(2 * time.Second)
 	if quiet {
 		s.next = now.Add(30 * time.Second)
@@ -213,6 +219,7 @@ func (s *server) schedule(now time.Time, list []*job) {
 				continue
 			}
 			j.Started, j.GrewAt, j.ProgressAt = now, now, now
+			j.samples.free = s.machine.Free
 			s.startup(j, now)
 			running++
 		} else if !j.notice.After(now) {

@@ -18,12 +18,16 @@ type history struct {
 	Version int
 	Records map[string]sched.Record
 	Seen    map[string]time.Time
+	Places  map[string]place `json:",omitempty"`
 }
 
 func loadHistory(path string) history {
 	var h history
 	if !readJSON(path, &h) || h.Version != 1 || h.Records == nil || h.Seen == nil {
-		return history{1, make(map[string]sched.Record), make(map[string]time.Time)}
+		h = history{Version: 1, Records: make(map[string]sched.Record), Seen: make(map[string]time.Time)}
+	}
+	if h.Places == nil {
+		h.Places = make(map[string]place)
 	}
 	return h
 }
@@ -79,11 +83,17 @@ func (h history) identify(project int64, dir string, argv []string) keys {
 func (h history) estimate(k keys, m sched.Machine, now time.Time) (sched.Estimate, sched.Bytes) {
 	cmd, family := h.Records[k.Command], h.Records[k.Family]
 	e := sched.Expect(m, cmd, family, now)
-	var high sched.Bytes
-	if len(cmd.Runs) > 0 && now.Sub(cmd.HighAt) < 30*24*time.Hour {
-		high = cmd.High
+	// The policy package includes off-tree work in the lane's peak. The
+	// initial scheduler only exposes the recorded tree peak.
+	if r, ok := any(cmd).(interface {
+		Highest(sched.Machine, time.Time) sched.Bytes
+	}); ok {
+		return e, r.Highest(m, now)
 	}
-	return e, high
+	if len(cmd.Runs) == 0 || now.Sub(cmd.HighAt) > 30*24*time.Hour {
+		return e, 0
+	}
+	return e, cmd.High
 }
 
 func (h history) learn(k keys, run sched.Run, m sched.Machine, now time.Time) {
