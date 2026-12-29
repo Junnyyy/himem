@@ -19,6 +19,9 @@ type node struct {
 }
 
 func parse(text string) (node, error) {
+	if strings.TrimSpace(text) == "" {
+		return node{}, leave("it is empty, and the least that JSON allows is {}")
+	}
 	if !json.Valid([]byte(text)) {
 		return node{}, leave("it is not valid JSON")
 	}

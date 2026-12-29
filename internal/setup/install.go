@@ -188,14 +188,10 @@ func (in *installer) swap(path string, from, to content, mode fs.FileMode, done 
 	return nil
 }
 
-// shims links every managed tool this Mac has. A shim for a missing tool would make scripts
-// believe the tool is there.
 func (in *installer) shims() error {
-	var added, removed []string
-	for _, tool := range in.Tools {
-		if _, ok := in.find(tool); !ok {
-			continue
-		}
+	var added []string
+	wanted := in.managed()
+	for _, tool := range wanted {
 		path := in.at("bin", tool)
 		if isShim(path) {
 			continue
@@ -214,26 +210,22 @@ func (in *installer) shims() error {
 		})
 		added = append(added, tool)
 	}
-	entries, err := os.ReadDir(in.at("bin"))
+	stale, err := in.staleShims(wanted)
 	if err != nil {
 		return err
 	}
-	for _, entry := range entries {
-		path := in.at("bin", entry.Name())
-		if _, ok := in.find(entry.Name()); !isShim(path) || ok && slices.Contains(in.Tools, entry.Name()) {
-			continue
-		}
+	for _, tool := range stale {
+		path := in.at("bin", tool)
 		if err := os.Remove(path); err != nil {
 			return err
 		}
 		in.onUndo(func() error { return os.Symlink("himem", path) })
-		removed = append(removed, entry.Name())
 	}
 	if len(added) > 0 {
 		in.did("Added shims in %s for %s", in.short(in.at("bin")), strings.Join(added, ", "))
 	}
-	if len(removed) > 0 {
-		in.did("Removed shims for tools that are not on PATH: %s", strings.Join(removed, ", "))
+	if len(stale) > 0 {
+		in.did("Removed shims for tools that are not on PATH: %s", strings.Join(stale, ", "))
 	}
 	return nil
 }
@@ -307,7 +299,7 @@ func (in *installer) codex() error {
 }
 
 func (in *installer) zsh() error {
-	if !in.usesZshLine() {
+	if len(in.zshAgents()) == 0 {
 		in.say("Skipped the zsh files: neither Codex nor OpenCode is installed.")
 		return nil
 	}

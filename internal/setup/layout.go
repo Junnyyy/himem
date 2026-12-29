@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 )
 
@@ -53,6 +54,27 @@ func isShim(path string) bool {
 	return err == nil && target == "himem"
 }
 
+// managed is every managed tool this Mac has. A shim for a missing tool would make scripts
+// believe the tool is there.
+func (c Config) managed() []string {
+	return slices.DeleteFunc(slices.Clone(c.Tools), func(tool string) bool { _, ok := c.find(tool); return !ok })
+}
+
+func (c Config) staleShims(wanted []string) (stale []string, err error) {
+	entries, err := os.ReadDir(c.at("bin"))
+	for _, entry := range entries {
+		if isShim(c.at("bin", entry.Name())) && !slices.Contains(wanted, entry.Name()) {
+			stale = append(stale, entry.Name())
+		}
+	}
+	return stale, err
+}
+
+func isFolder(path string) bool {
+	info, err := os.Lstat(path)
+	return err == nil && info.IsDir()
+}
+
 func notOurs(path string) error {
 	return fmt.Errorf("%s is not what himem made. Move it away and run this again", path)
 }
@@ -61,14 +83,10 @@ func notOurs(path string) error {
 // so an interrupted run can be repeated.
 func (c Config) removeOwn() error {
 	root := c.at()
-	info, err := os.Lstat(root)
-	if errors.Is(err, fs.ErrNotExist) {
+	if !exists(root) {
 		return nil
 	}
-	if err != nil {
-		return err
-	}
-	if !info.IsDir() {
+	if !isFolder(root) {
 		c.say("Left %s: it is not a folder that himem made.", c.short(root))
 		return nil
 	}
