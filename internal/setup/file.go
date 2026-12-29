@@ -11,6 +11,11 @@ import (
 	"golang.org/x/sys/unix"
 )
 
+const (
+	cloneACL = 4       // CLONE_ACL in sys/clonefile.h
+	deleteOK = 1 << 12 // _DELETE_OK in sys/unistd.h
+)
+
 // content is what a path holds. The zero value is no file.
 type content struct {
 	exists bool
@@ -64,7 +69,7 @@ func swap(path string, from, to content, mode fs.FileMode) error {
 			}
 			mode = info.Mode()
 			// A clone keeps the access list and the extended attributes. It never replaces a file.
-			if unix.Clonefile(target, temp, 0) == nil {
+			if unix.Clonefile(target, temp, cloneACL) == nil {
 				create = os.O_TRUNC
 			}
 		}
@@ -115,6 +120,9 @@ func editable(path string) error {
 	}
 	if unix.Access(path, unix.W_OK) != nil {
 		return leave{"it is read-only", "Run `chmod u+w " + quote(path) + "`"}
+	}
+	if unix.Access(filepath.Dir(path), unix.W_OK) == nil && unix.Access(path, deleteOK) != nil {
+		return leave{"its access list forbids to replace it", "Run `chmod -N " + quote(path) + "`, which removes the list"}
 	}
 	return nil
 }

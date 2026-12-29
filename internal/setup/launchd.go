@@ -13,7 +13,8 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// launchd kills a job that ignores the request to stop after 20 s.
+// launchd kills a job that ignores the request to stop after a time that it does not promise: 5 s on
+// macOS 27.
 var stopTimeout = 25 * time.Second
 
 func (c Config) plistPath() string {

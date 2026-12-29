@@ -14,7 +14,7 @@ const (
 type Machine struct {
 	CPUs        int
 	RAM         Bytes
-	Free        Bytes // free pages plus half of the file cache
+	Free        Bytes // what the Mac can give without compressing or swapping
 	MemoryShort bool
 	Hot         bool // so hot that macOS stops work by itself
 }

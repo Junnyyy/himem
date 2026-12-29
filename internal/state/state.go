@@ -31,7 +31,7 @@ type Past struct {
 	Started     time.Time
 	Ended       time.Time
 	Peak        sched.Bytes
-	Exit        int // exit code, or 128 plus the signal
+	Exit        int // exit code, 128 plus the signal, or -1 when it is not known
 	Unscheduled bool
 }
 

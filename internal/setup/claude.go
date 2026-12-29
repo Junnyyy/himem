@@ -9,7 +9,8 @@ import (
 )
 
 // The command is the same on every Mac, so settings.json can be shared between them.
-// A Go panic exits with 2, which Claude Code reads as "block this", hence the last part.
+// The last part hides a failure of himem: Claude Code shows the person every hook that fails, and
+// for other events than these two, exit code 2 blocks the agent.
 const (
 	hookCommand = `"$HOME/.himem/bin/himem" hook claude `
 	hookGuard   = ` || exit 0`

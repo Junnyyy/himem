@@ -34,7 +34,7 @@ type document struct {
 type machine struct {
 	CPUs        int         `json:"cpus"`
 	Memory      sched.Bytes `json:"memory_bytes"`
-	Free        sched.Bytes `json:"free_bytes"`     // free pages and half of the file cache
+	Free        sched.Bytes `json:"free_bytes"`     // without compressing: free and purgeable pages, and half of the file cache while pressure is normal
 	Expected    sched.Bytes `json:"expected_bytes"` // what running commands have yet to take
 	Room        sched.Bytes `json:"room_bytes"`     // what a new command may take; negative when overcommitted
 	MemoryShort bool        `json:"memory_short"`   // stops new starts, unlike a pressure warning alone

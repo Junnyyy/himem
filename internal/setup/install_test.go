@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"maps"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -493,6 +494,7 @@ func TestLinkedFilesAreEditedThroughTheLink(t *testing.T) {
 		os.Symlink("../dotfiles/agents.md", m.Home+"/.codex/AGENTS.md"),
 		os.Chmod(target, 0o640),
 		unix.Setxattr(target, "user.mine", []byte("kept"), 0),
+		exec.Command("/bin/chmod", "+a", "everyone allow read", target).Run(),
 	); err != nil {
 		t.Fatal(err)
 	}
@@ -512,6 +514,9 @@ func TestLinkedFilesAreEditedThroughTheLink(t *testing.T) {
 	value := make([]byte, 16)
 	if n, err := unix.Getxattr(target, "user.mine", value); err != nil || string(value[:n]) != "kept" {
 		t.Errorf("the extended attribute is %q, %v", value[:max(n, 0)], err)
+	}
+	if out, err := exec.Command("/bin/ls", "-le", target).Output(); err != nil || !strings.Contains(string(out), "everyone allow read") {
+		t.Errorf("the access list is gone: %s, %v", out, err)
 	}
 	m.uninstall()
 	m.same("uninstall", before)

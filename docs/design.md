@@ -266,7 +266,7 @@ himem uses `PATH` shims and never rewrites a command. Rewriting let a denied com
 
 The two zsh files are in `$ZDOTDIR`, or in the home folder when it is not set. With `$ZDOTDIR` set, an existing `~/.zshenv` gets the line too, because an agent started from the Dock reads that one.
 
-The guarded line acts only when an agent's variable is set and the shell is not interactive, so the person's terminal is unchanged. Hooks end in `|| exit 0`, because a Go panic exits with 2, which agents read as a block.
+The guarded line acts only when an agent's variable is set and the shell is not interactive, so the person's terminal is unchanged. Hooks end in `|| exit 0`, so a himem that is gone or broken shows no error in every session.
 
 himem manages only the subcommands that do heavy work, such as `cargo build` and `cargo test`. `cargo --version`, `cargo metadata`, and every subcommand that is not in the table run the real tool at once. So do questions to a managed subcommand, such as `cargo build --help`, `make -n`, and `xcodebuild -list`.
 
@@ -291,7 +291,7 @@ Install edits files that belong to a person: the settings of Claude Code, `AGENT
 - **There is no rollback.** Undoing an install would mean deleting from files that a person may have saved in the meantime. A failed install stops, and says what is in place. `himem install` continues from there, and `himem uninstall` takes it out. The files of the agents come last, so a session never hears of a himem that does not work.
 - **A running daemon stops before its files are replaced.** When the queue, the bell or the lock is missing, install stops the job first, because a daemon that holds the old file would never hear from new callers. An install that stops in between then leaves a job that the next one starts.
 - **Without a sound record, himem changes no file of the person's.** A version, a checksum, and the launchd job that every install has show whether it is sound. Uninstall then names the files that hold an entry, stops the job, and removes `~/.himem`.
-- **Some files are left alone:** read-only files, files with several hard links, and settings that are not plain JSON with unique keys. A launchd job with himem's label that himem did not make stops the install.
+- **Some files are left alone:** read-only files, files with several hard links or with an access list that forbids to replace them, and settings that are not plain JSON with unique keys. A launchd job with himem's label that himem did not make stops the install.
 
 These rules cover a person or a tool that changes files between two runs, or saves one during a run. They do not cover an attacker who swaps folders during a run.
 

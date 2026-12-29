@@ -152,6 +152,10 @@ func TestDoctorNamesTheProblemAndTheCure(t *testing.T) {
 			hand: swap(".claude/settings.json", `"disableAllHooks": true,`, "")},
 		"settings read-only": {harm: func(m *mac) { m.write(m.ClaudeDir+"/settings.json", "{}", 0o444) }, want: []string{"it is read-only", "Run `chmod u+w '"},
 			hand: func(m *mac) { m.shell("chmod u+w ") }},
+		"settings that deny a change": {harm: func(m *mac) {
+			set(".claude/settings.json", "{}")(m)
+			_ = exec.Command("/bin/chmod", "+a", "everyone deny delete", m.ClaudeDir+"/settings.json").Run()
+		}, want: []string{"its access list", "Run `chmod -N '"}, hand: func(m *mac) { m.shell("chmod -N ") }},
 		"settings with a hard link": {harm: func(m *mac) {
 			set(".claude/settings.json", "{}")(m)
 			_ = os.Link(m.ClaudeDir+"/settings.json", m.Home+"/mine")
