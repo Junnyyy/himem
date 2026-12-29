@@ -17,10 +17,12 @@ var errNotReversible = errors.New("himem could not work out how to undo its own 
 
 // mark knows how himem's text goes into one kind of file and how it comes out.
 type mark interface {
-	// add returns the edited text and the pieces it put in. Text that needs no edit comes back unchanged.
-	add(text string, added []string) (string, []string, error)
-	// cut removes every entry that is exactly himem's. Others are for the person to decide on.
-	cut(text string, added []string) (string, error)
+	// add returns the text with today's version in it, and the pieces of that version. It replaces
+	// a known version. Text that needs no edit comes back as it is.
+	add(text string, known []version) (string, version, error)
+	// cut removes every entry that is exactly today's or a known version. Others are for the
+	// person to decide on.
+	cut(text string, known []version) (string, error)
 	// has reports whether any himem entry is left, edited or not.
 	has(text string) bool
 	blank() string // a file with nothing in it
@@ -38,21 +40,20 @@ func (b block) has(text string) bool   { return strings.Contains(text, b.sign) }
 func (b block) blank() string          { return "" }
 func (b block) empty(text string) bool { return strings.TrimSpace(text) == "" }
 
-func (b block) add(text string, added []string) (string, []string, error) {
+func (b block) add(text string, known []version) (string, version, error) {
 	nl := newline(text)
 	ours := strings.ReplaceAll(b.text, "\n", nl)
-	if at := findLines(text, ours); at >= 0 {
-		return text, added, nil
+	if findLines(text, ours) >= 0 {
+		return text, nil, nil
 	}
-	if len(added) == 1 {
-		old := strings.Trim(added[0], "\r\n")
+	for _, piece := range slices.Concat(known...) {
+		old := strings.Trim(piece, "\r\n")
 		if at := findLines(text, old); at >= 0 {
-			text = text[:at] + ours + text[at+len(old):]
-			return text, []string{strings.Replace(added[0], old, ours, 1)}, nil
+			return text[:at] + ours + text[at+len(old):], version{strings.Replace(piece, old, ours, 1)}, nil
 		}
 	}
 	if b.has(text) {
-		return text, added, byHand
+		return text, nil, byHand
 	}
 	piece := ours + nl
 	if text != "" && !strings.HasSuffix(text, "\n") {
@@ -61,17 +62,18 @@ func (b block) add(text string, added []string) (string, []string, error) {
 	after := text + piece
 	if b.valid != nil {
 		if err := b.valid(after); err != nil {
-			return text, added, err
+			return text, nil, err
 		}
 	}
-	if before, err := b.cut(after, []string{piece}); err != nil || before != text {
-		return text, added, errNotReversible
+	if before, err := b.cut(after, []version{{piece}}); err != nil || before != text {
+		return text, nil, errNotReversible
 	}
-	return after, []string{piece}, nil
+	return after, version{piece}, nil
 }
 
-func (b block) cut(text string, added []string) (string, error) {
-	for _, piece := range append(slices.Clone(added), strings.ReplaceAll(b.text, "\n", newline(text))) {
+func (b block) cut(text string, known []version) (string, error) {
+	today := strings.ReplaceAll(b.text, "\n", newline(text))
+	for _, piece := range append(slices.Concat(known...), today) {
 		ours := strings.Trim(piece, "\r\n")
 		// himem's text begins with a newline when the file did not end with one.
 		lead := piece[:strings.Index(piece, ours)]

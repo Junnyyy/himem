@@ -224,7 +224,7 @@ func (in *installer) job() error {
 		return err
 	}
 	known := in.rec.file(path)
-	if exists && old != want && (known == nil || !slices.Contains(known.Added, old)) {
+	if exists && old != want && !known.knows(old) {
 		in.say("Left %s alone: %s.", in.short(path), "himem did not write what it holds")
 	} else if old != want {
 		if on, err := in.loaded(); err != nil {
@@ -235,7 +235,12 @@ func (in *installer) job() error {
 				return err
 			}
 		}
-		if err := in.remember(edited{Path: path, Kind: "launchd", Created: true, Added: []string{want}}); err != nil {
+		file := edited{Path: path, Kind: "launchd", Created: true}
+		if known != nil {
+			file = *known
+		}
+		file.learn(version{want})
+		if err := in.remember(file); err != nil {
 			return err
 		}
 		if err := in.put(path, want, 0o644); err != nil {
@@ -322,12 +327,12 @@ func (in *installer) edit(path, kind string) error {
 	}
 	file := edited{Path: path, Kind: kind, Created: !exists}
 	if known := in.rec.file(path); known != nil {
-		file.Added, file.Created = known.Added, known.Created || !exists
+		file.Versions, file.Created = known.Versions, known.Created || !exists
 	}
 	if !exists {
 		text = mark.blank()
 	}
-	after, added, err := mark.add(text, file.Added)
+	after, added, err := mark.add(text, file.Versions)
 	if why := leave(""); errors.As(err, &why) {
 		in.say("Left %s alone: %s.", in.short(path), why)
 		return nil
@@ -338,7 +343,7 @@ func (in *installer) edit(path, kind string) error {
 	if after == text {
 		return nil
 	}
-	file.Added = added
+	file.learn(added)
 	if err := in.remember(file); err != nil {
 		return err
 	}

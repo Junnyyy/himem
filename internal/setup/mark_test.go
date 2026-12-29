@@ -47,22 +47,23 @@ var settingsFiles = map[string]string{
 	"hooks at the end": "{\"a\": 1,\n \"hooks\": {\"Stop\": [\n{}]}}",
 }
 
-func reversible(t *testing.T, m mark, text string) (after string, added []string) {
+func reversible(t *testing.T, m mark, text string) (after string, known []version) {
 	t.Helper()
 	after, added, err := m.add(text, nil)
+	known = []version{added}
 	if err != nil {
 		t.Fatalf("add: %v\n%s", err, text)
 	}
 	if !m.has(after) {
 		t.Fatalf("no entry in\n%s", after)
 	}
-	if again, _, err := m.add(after, added); err != nil || again != after {
+	if again, _, err := m.add(after, known); err != nil || again != after {
 		t.Errorf("a second add changed the file: %v\n%s", err, again)
 	}
-	if back, err := m.cut(after, added); err != nil || back != text {
+	if back, err := m.cut(after, known); err != nil || back != text {
 		t.Errorf("cut gave %q, %v; want %q", back, err, text)
 	}
-	return after, added
+	return after, known
 }
 
 func TestHooksKeepEverythingElse(t *testing.T) {
@@ -218,6 +219,42 @@ func TestPersonChangedSettingsAfterInstall(t *testing.T) {
 	}
 }
 
+func TestAnOlderHookIsFoundAfterARewrite(t *testing.T) {
+	for name, text := range settingsFiles {
+		after, known := reversible(t, hooks{}, text)
+		old := strings.NewReplacer(`"timeout": 5`, `"timeout": 3`, `"timeout":5`, `"timeout":3`).Replace
+		for i, piece := range known[0] {
+			known[0][i] = old(piece)
+		}
+		var again bytes.Buffer
+		if err := json.Indent(&again, []byte(old(after)), "", "      "); err != nil {
+			t.Fatal(err)
+		}
+		if back, err := (hooks{}).cut(again.String(), known); err != nil || !reflect.DeepEqual(decode(back), decode(text)) {
+			t.Errorf("%s: cut gave %s, %v", name, back, err)
+		}
+		if newer, _, err := (hooks{}).add(again.String(), known); err != nil || strings.Contains(newer, `"timeout": 3`) || countOurs(t, newer, "SessionStart") != 1 {
+			t.Errorf("%s: add gave %s, %v", name, newer, err)
+		}
+	}
+}
+
+func TestSettingsOfAnotherShapeStay(t *testing.T) {
+	_, known := reversible(t, hooks{}, "{}")
+	ours, _ := json.Marshal([]hookGroup{hookEvents[0].group()})
+	for _, value := range []string{
+		`"mine"`, `{}`, `null`, `0`,
+		`{"hooks":[{"type":"command","command":"mine"}]}`,
+		strings.Replace(string(ours), `{"hooks":[`, `{"hooks":["mine"],"hooks":[`, 1),
+		strings.Replace(string(ours), `"timeout"`, `"command":"mine","timeout"`, 1),
+	} {
+		text := `{"hooks":{"SessionStart":` + value + `}}`
+		if back, err := (hooks{}).cut(text, known); err != nil || back != text {
+			t.Errorf("%s became %s, %v", text, back, err)
+		}
+	}
+}
+
 func FuzzHooksAreReversible(f *testing.F) {
 	for _, text := range settingsFiles {
 		f.Add(text)
@@ -230,7 +267,7 @@ func FuzzHooksAreReversible(f *testing.F) {
 		if err != nil || hooks.has(hooks{}, text) {
 			return
 		}
-		if back, err := (hooks{}).cut(after, added); err != nil || back != text {
+		if back, err := (hooks{}).cut(after, []version{added}); err != nil || back != text {
 			t.Fatalf("%q became %q, %v", text, back, err)
 		}
 	})
@@ -270,16 +307,17 @@ func TestNewVersionReplacesItsOwnBlock(t *testing.T) {
 		t.Fatal(err)
 	}
 	text += "# More\n"
-	after, added, err := codexMark.add(text, added)
+	known := []version{added}
+	after, added, err := codexMark.add(text, known)
 	if err != nil || strings.Contains(after, "old text") || !strings.HasSuffix(after, "# More\n") {
 		t.Fatalf("got %q, %v", after, err)
 	}
-	if back, _ := codexMark.cut(after, added); back != "# Mine\n# More\n" {
+	if back, _ := codexMark.cut(after, append(known, added)); back != "# Mine\n# More\n" {
 		t.Errorf("got %q", back)
 	}
 
 	edited := strings.Replace(text, "old text", "my text", 1)
-	if after, _, err := codexMark.add(edited, added); err != byHand || after != edited {
+	if after, _, err := codexMark.add(edited, known); err != byHand || after != edited {
 		t.Errorf("an edited block: got %q, %v", after, err)
 	}
 }

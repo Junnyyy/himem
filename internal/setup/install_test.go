@@ -342,6 +342,59 @@ func TestUpgradeKeepsWhatADaemonHolds(t *testing.T) {
 	}
 }
 
+// age turns an installation into one that an earlier himem made. If interrupted, today's himem
+// had written its record of an upgrade and nothing else.
+func (m *mac) age(interrupted bool) {
+	m.t.Helper()
+	old := strings.NewReplacer(`"timeout": 5`, `"timeout": 3`, "Several coding agents", "Many agents",
+		"fi # himem", "fi # by himem", "Interactive", "Standard").Replace
+	rec, err := m.loadRecord()
+	if err != nil {
+		m.t.Fatal(err)
+	}
+	for i, file := range rec.Files {
+		data, err := os.ReadFile(file.Path)
+		if err != nil || old(string(data)) == string(data) {
+			m.t.Fatalf("%s holds no older text, %v", file.Path, err)
+		}
+		m.write(file.Path, old(string(data)), 0o644)
+		var before version
+		for _, piece := range file.Versions[0] {
+			before = append(before, old(piece))
+		}
+		rec.Files[i].Versions = []version{before}
+		if interrupted {
+			rec.Files[i].Versions = append(rec.Files[i].Versions, file.Versions...)
+		}
+	}
+	m.write(m.at("installed.json"), rec.encode(), 0o600)
+}
+
+func TestAnOlderHimemIsReplacedAndRemoved(t *testing.T) {
+	for _, interrupted := range []bool{false, true} {
+		t.Run(fmt.Sprintf("interrupted %t", interrupted), func(t *testing.T) {
+			m := newMac(t, bothAgents)
+			before := m.tree()
+			m.install()
+			today := m.tree()
+			m.age(interrupted)
+			m.uninstall()
+			m.same("uninstall", before)
+
+			m.install()
+			m.age(interrupted)
+			out := m.install()
+			for _, name := range []string{".claude/settings.json", ".codex/AGENTS.md", ".zshenv", "Library/LaunchAgents/dev.himem.plist"} {
+				if m.tree()["/"+name] != today["/"+name] {
+					t.Errorf("%s is %q after\n%s", name, m.read(name), out)
+				}
+			}
+			m.uninstall()
+			m.same("upgrade and uninstall", before)
+		})
+	}
+}
+
 func TestAFailedStepUndoesTheRun(t *testing.T) {
 	folder := func(name string) func(*mac) {
 		return func(m *mac) { m.write(filepath.Join(m.Home, name, "x"), "", 0o644) }
@@ -386,7 +439,7 @@ func TestAFailedStepUndoesTheRun(t *testing.T) {
 		old := strings.Replace(m.plist(), "Interactive", "Standard", 1)
 		m.write(m.plistPath(), old, 0o644)
 		rec, _ := m.loadRecord()
-		rec.file(m.plistPath()).Added = []string{old}
+		rec.file(m.plistPath()).Versions = []version{{old}}
 		m.write(m.at("installed.json"), rec.encode(), 0o600)
 		m.write(m.Binary, "himem, second version", 0o755)
 		m.write(m.at("path.zsh"), "# old\n", 0o600)

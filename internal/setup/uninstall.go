@@ -87,7 +87,7 @@ func (c Config) clean(file edited) error {
 	if !exists || !mark.has(text) {
 		return nil
 	}
-	rest, err := mark.cut(text, file.Added)
+	rest, err := mark.cut(text, file.Versions)
 	if why := leave(""); errors.As(err, &why) {
 		c.say("Left %s alone: %s. Delete the himem entry by hand.", c.short(file.Path), why)
 		return nil
@@ -132,7 +132,7 @@ func (c Config) cleanPlist(rec record) error {
 		return err
 	}
 	known := rec.file(path)
-	if text != c.plist() && (known == nil || !slices.Contains(known.Added, text)) {
+	if text != c.plist() && !known.knows(text) {
 		c.say("Left %s alone: himem did not write what it holds. Delete it by hand if you do not want it.", c.short(path))
 		return nil
 	}
