@@ -58,8 +58,8 @@ func (c Config) Uninstall() error {
 	if err := c.clean(job); err != nil {
 		return err
 	}
-	if !c.daemonGone() {
-		return fmt.Errorf("the himem daemon is still running, and commands may be waiting for it. %s was kept. Run uninstall again", c.short(c.at()))
+	if err := c.daemonGone(); err != nil {
+		return fmt.Errorf("%w. %s was kept. Run uninstall again", err, c.short(c.at()))
 	}
 	if err := c.removeOwn(); err != nil {
 		return err

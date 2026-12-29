@@ -4,6 +4,7 @@ import (
 	"encoding/xml"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -93,8 +94,12 @@ func (c Config) bootout() error {
 
 // daemonGone waits for the daemon's end. Until then a waiting command listens to it, and after
 // that the command sees the end of the file, fails to start a daemon, and runs.
-func (c Config) daemonGone() bool {
-	return eventually(func() bool { return !locked(c.at("daemon.lock")) })
+func (c Config) daemonGone() error {
+	var err error
+	if eventually(func() bool { var on bool; on, err = locked(c.at("daemon.lock")); return !on }) {
+		return err
+	}
+	return errors.New("the himem daemon is still running, and commands may be waiting for it")
 }
 
 func eventually(done func() bool) bool {
@@ -107,13 +112,20 @@ func eventually(done func() bool) bool {
 }
 
 // locked asks without taking the lock, which would look like a daemon to a caller. F_GETLK
-// reports both kinds of lock on macOS.
-func locked(path string) bool {
-	f, err := os.Open(path)
+// reports both kinds of lock on macOS. Opening does not wait, in case the file is a pipe.
+func locked(path string) (bool, error) {
+	f, err := os.OpenFile(path, os.O_RDONLY|unix.O_NONBLOCK, 0)
+	if errors.Is(err, fs.ErrNotExist) {
+		return false, nil
+	}
 	if err != nil {
-		return false
+		return false, err
 	}
 	defer f.Close()
+	if info, err := f.Stat(); err != nil || !info.Mode().IsRegular() {
+		return false, notOurs(path)
+	}
 	lock := unix.Flock_t{Type: unix.F_WRLCK}
-	return unix.FcntlFlock(f.Fd(), unix.F_GETLK, &lock) == nil && lock.Type != unix.F_UNLCK
+	err = unix.FcntlFlock(f.Fd(), unix.F_GETLK, &lock)
+	return lock.Type != unix.F_UNLCK, err
 }
