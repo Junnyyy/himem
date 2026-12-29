@@ -93,9 +93,48 @@ func TestSwapHysteresis(t *testing.T) {
 		seconds, mb int
 		short       bool
 	}{{0, 0, false}, {5, 100, false}, {10, 260, true}, {22, 260, true}, {26, 270, false}, {70, 900, false}} {
-		m.update(at.Add(time.Duration(step.seconds)*time.Second), mac.Reading{Pressure: 1, SwapOut: sched.Bytes(step.mb) * sched.MiB})
+		m.update(at.Add(time.Duration(step.seconds)*time.Second), mac.Reading{Pressure: mac.PressureWarning, SwapOut: sched.Bytes(step.mb) * sched.MiB})
 		if m.MemoryShort != step.short {
 			t.Fatal(step, m)
 		}
+	}
+}
+
+func TestPressureAndHeat(t *testing.T) {
+	var m machine
+	now := time.Now()
+	for _, step := range []struct {
+		pressure   uint32
+		thermal    uint64
+		swap       sched.Bytes
+		short, hot bool
+	}{
+		{mac.PressureNormal, mac.ThermalNominal, 0, false, false},
+		{mac.PressureNormal, mac.ThermalHeavy, sched.GiB, false, false},
+		{mac.PressureWarning, mac.ThermalTrapping, sched.GiB, false, true},
+		{mac.PressureWarning, mac.ThermalSleeping, 2 * sched.GiB, true, true},
+		{mac.PressureNormal, mac.ThermalModerate, 3 * sched.GiB, false, false},
+		{mac.PressureCritical, mac.ThermalHeavy, 3 * sched.GiB, true, false},
+	} {
+		m.update(now, mac.Reading{Pressure: step.pressure, SwapOut: step.swap, ThermalKnown: true, Thermal: step.thermal})
+		if m.MemoryShort != step.short || m.Hot != step.hot {
+			t.Fatal(step, m)
+		}
+		now = now.Add(time.Second)
+	}
+}
+
+func TestPeakBetweenSamplesAndDiskProgress(t *testing.T) {
+	var s samples
+	start := time.Now()
+	j := state.Job{Job: sched.Job{Started: start}}
+	u := mac.Usage{Footprint: 2 * sched.MiB, Highest: 200 * sched.MiB, Disk: 20 * sched.MiB}
+	s.observe(&j, start.Add(window), []mac.Usage{u})
+	if j.ProgressAt != s.last || j.Footprint != 2*sched.MiB || j.Peak != 200*sched.MiB {
+		t.Fatal(j)
+	}
+	s.observe(&j, start.Add(2*window), []mac.Usage{u})
+	if s.last.Sub(j.ProgressAt) < window {
+		t.Fatal("disk activity counted twice")
 	}
 }

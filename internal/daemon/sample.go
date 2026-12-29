@@ -34,12 +34,16 @@ func (m *machine) update(now time.Time, r mac.Reading) {
 	} else {
 		m.busy = false
 	}
+	// Normal pressure permits background swap housekeeping. Start a new
+	// baseline so a later warning cannot charge it to a build.
+	if r.Pressure == mac.PressureNormal {
+		m.swap = m.swap[:0]
+	}
 	m.swap = append(m.swap, swapPoint{now, r.SwapOut})
 	delta := r.SwapOut - m.swap[0].bytes
 	m.swapping = delta >= 256*sched.MiB || m.swapping && delta >= 128*sched.MiB
-	m.MemoryShort = r.Pressure != 1 || m.swapping
-	const heavy = 2 // kOSThermalPressureLevelHeavy in the macOS SDK
-	m.Hot = r.ThermalKnown && r.Thermal >= heavy
+	m.MemoryShort = r.Pressure == mac.PressureCritical || r.Pressure == mac.PressureWarning && m.swapping
+	m.Hot = r.ThermalKnown && r.Thermal >= mac.ThermalTrapping
 	m.Free = r.Free
 	m.last = r
 }
@@ -72,9 +76,10 @@ func (s *samples) observe(j *state.Job, now time.Time, tree []mac.Usage) {
 		i.cpu += cpu
 		// Runnable includes time on a CPU. Summing the two would count it twice.
 		i.demand += max(cpu, u.Runnable-old.Runnable)
-		if u.PageIns > old.PageIns {
-			i.input += sched.Bytes(u.PageIns-old.PageIns) * sched.Bytes(os.Getpagesize())
-		}
+		// A page-in can also appear in the disk counters.
+		pages := sched.Bytes(u.PageIns-min(u.PageIns, old.PageIns)) * sched.Bytes(os.Getpagesize())
+		i.input += max(pages, u.Disk-old.Disk)
+		j.Peak = max(j.Peak, u.Highest)
 		j.Footprint += u.Footprint
 		next[u.ID] = u
 	}

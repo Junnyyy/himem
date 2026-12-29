@@ -240,7 +240,11 @@ func (s *server) schedule(now time.Time, list []*job) {
 }
 
 func (s *server) publish(now time.Time, list []*job) {
-	out := state.State{Version: state.Version, Updated: now, Machine: s.machine.Machine, ForAgents: sched.Room(s.snapshot(now, list)), Recent: s.recent}
+	out := state.State{
+		Version: state.Version, Updated: now, Machine: s.machine.Machine,
+		Pressure: s.machine.last.Pressure, Thermal: s.machine.last.Thermal,
+		ForAgents: sched.Room(s.snapshot(now, list)), Recent: s.recent,
+	}
 	for _, j := range list {
 		out.Jobs = append(out.Jobs, j.Job)
 	}

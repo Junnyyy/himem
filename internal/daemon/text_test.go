@@ -44,7 +44,7 @@ func TestMessages(t *testing.T) {
 	for _, reason := range []sched.Reason{sched.NeedsApps, sched.NeedsMemory, sched.NeedsCores, sched.TooHot, sched.MemoryShort, sched.Behind} {
 		d := sched.Decision{Position: 1, Reason: reason}
 		lines := queueText("make", d, 2, time.Second, true)
-		if len(lines) != 3 || messages.reason[reason] == "" || !strings.Contains(lines[1], "because") {
+		if len(lines) != 3 || !strings.Contains(lines[0], "position 1 of 2 for now") || messages.reason[reason] == "" || !strings.Contains(lines[1], "because") {
 			t.Error(lines)
 		}
 		d.Wait = 40 * time.Second
