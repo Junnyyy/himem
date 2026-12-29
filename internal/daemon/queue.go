@@ -32,6 +32,12 @@ func (s *server) event(e mac.Event, now time.Time) bool {
 		return j != nil && j.unscheduled
 	}
 	if j == nil {
+		for _, parent := range s.jobs {
+			if _, ok := parent.children[e.PID]; ok {
+				delete(parent.children, e.PID)
+				return parent.exited
+			}
+		}
 		return false
 	}
 	j.exited = true
@@ -136,6 +142,18 @@ func (s *server) sample(now time.Time) error {
 			continue
 		}
 		tree := trees[j.id()]
+		if j.exited {
+			// A snapshot can straddle reparenting. An admitted child still
+			// belongs to this job even while its parent link is unavailable.
+			for pid, id := range j.children {
+				if slices.ContainsFunc(tree, func(u mac.Usage) bool { return u.ID == id }) {
+					continue
+				}
+				if u, err := mac.ReadUsage(pid); err == nil && u.ID == id {
+					tree = append(tree, u)
+				}
+			}
+		}
 		if gap {
 			j.samples.missed = true
 			j.samples.recent = nil

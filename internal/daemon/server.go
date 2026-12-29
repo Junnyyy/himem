@@ -19,6 +19,7 @@ type job struct {
 	state.Job
 	keys                keys
 	samples             samples
+	children            map[int]mac.ID
 	calibration         calibration
 	notice, sent        time.Time
 	queued              bool
@@ -265,7 +266,7 @@ func (s *server) scan(now time.Time) (bool, error) {
 		return false, err
 	}
 	found := make(map[int]bool, len(holders))
-	var members map[mac.ID]bool
+	var members map[mac.ID]*job
 	changed := false
 	for _, lk := range holders {
 		pid := int(lk.Pid)
@@ -279,7 +280,7 @@ func (s *server) scan(now time.Time) (bool, error) {
 		if members == nil {
 			// Remember nested callers before releasing them. The parent may exit
 			// before even the first 50 ms sample.
-			members = make(map[mac.ID]bool)
+			members = make(map[mac.ID]*job)
 			if roots := s.roots(); len(roots) > 0 {
 				trees, err := s.trees.Snapshot(roots)
 				if err != nil {
@@ -288,7 +289,7 @@ func (s *server) scan(now time.Time) (bool, error) {
 				for root, tree := range trees {
 					for _, u := range tree {
 						if u.ID != root {
-							members[u.ID] = true
+							members[u.ID] = s.jobs[root.PID]
 						}
 					}
 				}
@@ -308,7 +309,7 @@ func (s *server) scan(now time.Time) (bool, error) {
 	return changed, nil
 }
 
-func (s *server) arrive(pid int, project int64, now time.Time, members map[mac.ID]bool) bool {
+func (s *server) arrive(pid int, project int64, now time.Time, members map[mac.ID]*job) bool {
 	p, err := mac.ReadProcess(pid, "CODEX_THREAD_ID", "CLAUDECODE", "OPENCODE", "CURSOR_AGENT")
 	if err != nil || caller.Family(p.Argv) == "" || mac.Watch(s.kq, pid) != nil {
 		return false
@@ -321,7 +322,11 @@ func (s *server) arrive(pid int, project int64, now time.Time, members map[mac.I
 		s.send(pid, "run\n")
 		return true
 	}
-	if members[p.ID] {
+	if parent := members[p.ID]; parent != nil {
+		if parent.children == nil {
+			parent.children = make(map[int]mac.ID)
+		}
+		parent.children[pid] = p.ID
 		s.send(pid, "run\n")
 		return true
 	}
