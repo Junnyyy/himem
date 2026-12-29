@@ -2,6 +2,7 @@ package setup
 
 import (
 	"errors"
+	"slices"
 	"strings"
 )
 
@@ -70,17 +71,17 @@ func (b block) add(text string, added []string) (string, []string, error) {
 }
 
 func (b block) cut(text string, added []string) (string, error) {
-	known := []string{strings.ReplaceAll(b.text, "\n", newline(text))}
-	for _, piece := range added {
-		if before, ok := strings.CutSuffix(text, piece); ok && piece != "" {
-			text = before
-		}
-		known = append(known, strings.Trim(piece, "\r\n"))
-	}
-	for _, ours := range known {
+	for _, piece := range append(slices.Clone(added), strings.ReplaceAll(b.text, "\n", newline(text))) {
+		ours := strings.Trim(piece, "\r\n")
+		// himem's text begins with a newline when the file did not end with one.
+		lead := piece[:strings.Index(piece, ours)]
 		for at := findLines(text, ours); at >= 0; at = findLines(text, ours) {
+			before := text[:at]
 			_, rest, _ := strings.Cut(text[at+len(ours):], "\n")
-			text = text[:at] + rest
+			if rest == "" {
+				before = strings.TrimSuffix(before, lead)
+			}
+			text = before + rest
 		}
 	}
 	return text, nil

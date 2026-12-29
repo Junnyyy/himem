@@ -284,6 +284,16 @@ func TestNewVersionReplacesItsOwnBlock(t *testing.T) {
 	}
 }
 
+func TestAPersonsPrefixKeepsTheLine(t *testing.T) {
+	for _, text := range []string{"", "export A=1\n", "export A=1"} {
+		after, added := reversible(t, zshMark, text)
+		edited := strings.Replace(after, zshLine, "[[ -n $OPENCODE ]] && "+zshLine, 1)
+		if back, err := zshMark.cut(edited, added); err != nil || back != edited {
+			t.Errorf("cut gave %q, %v; want %q", back, err, edited)
+		}
+	}
+}
+
 func TestDotfileThatWouldSwallowTheLine(t *testing.T) {
 	for _, text := range []string{"alias a=b \\", "if true; then\n", "echo 'open\n"} {
 		if after, _, err := zshMark.add(text, nil); err == nil || after != text {
