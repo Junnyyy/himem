@@ -1,0 +1,94 @@
+package caller
+
+import (
+	"os"
+	"testing"
+	"time"
+
+	"golang.org/x/sys/unix"
+)
+
+func TestSkipEveryAlias(t *testing.T) {
+	dir := t.TempDir()
+	for _, name := range []string{"self", "real"} {
+		if err := os.Mkdir(dir+"/"+name, 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(dir+"/"+name+"/cargo", nil, 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Link(dir+"/self/cargo", dir+"/himem"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(dir+"/self", dir+"/alias"); err != nil {
+		t.Fatal(err)
+	}
+	if got := realTool(dir+"/himem", "cargo", dir+"/self:"+dir+"/alias:"+dir+"/real"); got != dir+"/real/cargo" {
+		t.Fatal(got)
+	}
+}
+
+func TestMerged(t *testing.T) {
+	p := make([]int, 2)
+	if err := unix.Pipe(p); err != nil {
+		t.Fatal(err)
+	}
+	s, err := unix.Socketpair(unix.AF_UNIX, unix.SOCK_STREAM, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f, err := os.CreateTemp(t.TempDir(), "out")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	for _, fd := range []int{p[0], p[1], s[0], s[1]} {
+		defer unix.Close(fd)
+		dup, err := unix.Dup(fd)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer unix.Close(dup)
+		if !merged(fd, dup) {
+			t.Fatalf("fd %d", fd)
+		}
+	}
+	if merged(s[0], s[1]) || merged(p[1], s[1]) || merged(int(f.Fd()), int(f.Fd())) {
+		t.Fatal("suppressed separate streams or file")
+	}
+}
+
+func TestBlockingReadEndsAtWriterDeath(t *testing.T) {
+	path := t.TempDir() + "/reply"
+	if err := unix.Mkfifo(path, 0600); err != nil {
+		t.Fatal(err)
+	}
+	r, err := unix.Open(path, unix.O_RDONLY|unix.O_NONBLOCK, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	w, err := unix.Open(path, unix.O_WRONLY, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := unix.SetNonblock(r, false); err != nil {
+		t.Fatal(err)
+	}
+	unix.Write(w, []byte("ok 1\nsay queued\n"))
+	got := make(chan string, 1)
+	result := make(chan bool)
+	go func() { result <- listen(r, func(s string) { got <- s }, time.Minute) }()
+	if <-got != "queued" {
+		t.Fatal("missing queue line")
+	}
+	unix.Close(w)
+	select {
+	case run := <-result:
+		if run {
+			t.Fatal("EOF granted")
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("missed EOF")
+	}
+}

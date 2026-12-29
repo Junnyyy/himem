@@ -1,0 +1,140 @@
+package daemon
+
+import (
+	"os"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/Junnyyy/himem/internal/mac"
+	"github.com/Junnyyy/himem/internal/sched"
+	"github.com/Junnyyy/himem/internal/state"
+)
+
+func TestLearning(t *testing.T) {
+	path := t.TempDir() + "/history.json"
+	h := loadHistory(path)
+	now := time.Now()
+	m := sched.Machine{CPUs: 10, RAM: 16 * sched.GiB}
+	j := state.Job{Job: sched.Job{Started: now.Add(-time.Millisecond)}}
+	var s samples
+	run := s.result(j, now, true, m)
+	if run.Peak != m.RAM/64 {
+		t.Fatal(run)
+	}
+	argv := []string{"cargo", "build", "--token", "SECRET"}
+	first := h.identify(1, "a", argv)
+	h.learn(first, run, m, now)
+	again := h.identify(1, "a", argv)
+	if again.Command == first.Command || h.identify(1, "b", argv).Command != first.Command {
+		t.Fatal("fresh and repeated runs mixed")
+	}
+	if other := h.identify(1, "b", []string{"cargo", "build", "-j4"}); other.Family != first.Family || other.Command == first.Command {
+		t.Fatal("wrong family")
+	}
+	run.Peak = 700 * sched.MiB
+	h.learn(again, run, m, now)
+	run.Peak = 5 * sched.MiB
+	for range 5 {
+		h.learn(again, run, m, now)
+	}
+	if err := replace(path, h); err != nil {
+		t.Fatal(err)
+	}
+	data, _ := os.ReadFile(path)
+	if strings.Contains(string(data), "SECRET") {
+		t.Fatal("saved secret")
+	}
+	h = loadHistory(path)
+	if _, high := h.estimate(again, m, now); high != 700*sched.MiB {
+		t.Fatal(high)
+	}
+	if _, high := h.estimate(first, m, now); high != m.RAM/64 {
+		t.Fatal(high)
+	}
+	s.outside(100*sched.MiB, 100*sched.MiB)
+	s.outside(900*sched.MiB, 100*sched.MiB)
+	s.outside(-800*sched.MiB, 0)
+	if got := s.result(j, now, false, m); got.Elsewhere != 800*sched.MiB || got.Clean {
+		t.Fatal(got)
+	}
+}
+
+func TestProgress(t *testing.T) {
+	now := time.Now()
+	j := state.Job{Job: sched.Job{Started: now, GrewAt: now, ProgressAt: now}}
+	var s samples
+	u := mac.Usage{Footprint: 100 * sched.MiB}
+	for n := 1; n <= 20; n++ {
+		u.CPU += 20 * time.Millisecond
+		u.Runnable += 150 * time.Millisecond
+		u.Footprint += sched.MiB
+		s.observe(&j, now.Add(time.Duration(n)*time.Second), []mac.Usage{u})
+	}
+	if j.Demand != .15 || j.Cores != .02 || !j.Slowed || j.ProgressAt != s.last || now == j.GrewAt || j.GrewAt == s.last {
+		t.Fatal(j)
+	}
+	u.PageIns++
+	s.observe(&j, now.Add(36*time.Second), []mac.Usage{u})
+	if j.Demand != 0 || j.ProgressAt == s.last {
+		t.Fatal("one page held up the queue", j)
+	}
+	u.PageIns += 2048
+	s.observe(&j, now.Add(37*time.Second), []mac.Usage{u})
+	if j.ProgressAt != s.last {
+		t.Fatal("missed page-ins", j)
+	}
+}
+
+func TestSwapHysteresis(t *testing.T) {
+	var m machine
+	at := time.Now()
+	for _, step := range []struct {
+		seconds, mb int
+		short       bool
+	}{{0, 0, false}, {5, 100, false}, {10, 260, true}, {22, 260, true}, {26, 270, false}, {70, 900, false}} {
+		m.update(at.Add(time.Duration(step.seconds)*time.Second), mac.Reading{Pressure: mac.PressureWarning, SwapOut: sched.Bytes(step.mb) * sched.MiB})
+		if m.MemoryShort != step.short {
+			t.Fatal(step, m)
+		}
+	}
+}
+
+func TestPressureAndHeat(t *testing.T) {
+	var m machine
+	now := time.Now()
+	for _, step := range []struct {
+		pressure   uint32
+		thermal    uint64
+		swap       sched.Bytes
+		short, hot bool
+	}{
+		{mac.PressureNormal, mac.ThermalNominal, 0, false, false},
+		{mac.PressureNormal, mac.ThermalHeavy, sched.GiB, false, false},
+		{mac.PressureWarning, mac.ThermalTrapping, sched.GiB, false, true},
+		{mac.PressureWarning, mac.ThermalSleeping, 2 * sched.GiB, true, true},
+		{mac.PressureNormal, mac.ThermalModerate, 3 * sched.GiB, false, false},
+		{mac.PressureCritical, mac.ThermalHeavy, 3 * sched.GiB, true, false},
+	} {
+		m.update(now, mac.Reading{Pressure: step.pressure, SwapOut: step.swap, ThermalKnown: true, Thermal: step.thermal})
+		if m.MemoryShort != step.short || m.Hot != step.hot {
+			t.Fatal(step, m)
+		}
+		now = now.Add(time.Second)
+	}
+}
+
+func TestPeakBetweenSamplesAndDiskProgress(t *testing.T) {
+	var s samples
+	start := time.Now()
+	j := state.Job{Job: sched.Job{Started: start}}
+	u := mac.Usage{Footprint: 2 * sched.MiB, Highest: 200 * sched.MiB, Disk: 20 * sched.MiB}
+	s.observe(&j, start.Add(window), []mac.Usage{u})
+	if j.ProgressAt != s.last || j.Footprint != 2*sched.MiB || j.Highest != 200*sched.MiB {
+		t.Fatal(j)
+	}
+	s.observe(&j, start.Add(2*window), []mac.Usage{u})
+	if s.last.Sub(j.ProgressAt) < window {
+		t.Fatal("disk activity counted twice")
+	}
+}
