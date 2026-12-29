@@ -173,6 +173,7 @@ These bypass himem: absolute paths, `xcrun xcodebuild`, `env -i`, `node_modules/
 ```
 main.go             picks shim, daemon, or subcommand from argv
 internal/sched      Decide, estimates, and their types. Pure. Standard library only.
+internal/state      the shape of state.json, shared by the daemon and its readers
 internal/mac        everything read from macOS
 internal/caller     announce, listen, exec, and the table of managed commands
 internal/daemon     event loop, state, history, and message text

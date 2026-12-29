@@ -9,8 +9,8 @@ import (
 	"github.com/Junnyyy/himem/internal/mac"
 )
 
-func TestReadCapacityMatchesSysctl(t *testing.T) {
-	got, err := mac.ReadCapacity()
+func TestCapacityMatchesSysctl(t *testing.T) {
+	cpus, ram, err := mac.Capacity()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -19,7 +19,7 @@ func TestReadCapacityMatchesSysctl(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := strings.Join(strings.Fields(string(out)), " ")
-	if have := fmt.Sprintf("%d %d", got.CPUs, got.Memory); have != want {
+	if have := fmt.Sprintf("%d %d", cpus, ram); have != want {
 		t.Errorf("capacity = %s, want %s", have, want)
 	}
 }

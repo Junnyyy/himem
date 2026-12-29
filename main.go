@@ -6,13 +6,14 @@ import (
 	"os"
 
 	"github.com/Junnyyy/himem/internal/mac"
+	"github.com/Junnyyy/himem/internal/sched"
 )
 
 func main() {
-	capacity, err := mac.ReadCapacity()
+	cpus, ram, err := mac.Capacity()
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "himem:", err)
 		os.Exit(1)
 	}
-	fmt.Printf("%d CPUs, %d GiB memory\n", capacity.CPUs, capacity.Memory/mac.GiB)
+	fmt.Printf("%d CPUs, %d GiB memory\n", cpus, ram/sched.GiB)
 }
