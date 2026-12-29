@@ -37,7 +37,7 @@ Everything is under `~/.himem`. The installer creates it with mode 0700. `~/.him
 | `daemon.lock` | Held by the daemon. A caller tests it to learn whether a daemon is up. |
 | `state.json` | Jobs and machine figures, replaced atomically. Read by `status`, `top`, and a restarted daemon. |
 | `history.json` | The last five clean runs of each command, and its highest peak in 30 days. |
-| `runs.jsonl` | The last 2,000 commands: expected and measured memory, cores, and time, why each one waited, and whether it was stopped in the queue. For calibration. |
+| `runs.jsonl` | The last 2,000 commands: expected and measured memory, cores, and time, why each one waited, and whether it was stopped in the queue. For calibration and `himem report`. |
 | `path` | The `PATH` of `himem install`, for a shim that is started without a useful one. |
 | `path.zsh` | The guard that puts `bin/` first in an agent's `PATH`. |
 | `installed.json` | The text of each file that install edited, from before and after the edit. |
@@ -255,6 +255,16 @@ Two other channels cover the silent case. `himem status` works in every sandbox,
 
 A running command cannot receive a new message, because no himem code remains in it. An agent learns that a job is slow from `himem status`.
 
+### What a person can send
+
+`himem report` prints one text for the authors of himem: a summary, the result of `himem doctor`, the state, and `runs.jsonl`. The daemon collects all of it anyway, so a person who noticed nothing at the time can still send evidence days later.
+
+- himem never sends anything. It has no network code.
+- The report leaves out the folder of each command, and writes `~` for the home folder. It holds the first words of each command, as `himem status` does, and those can name a project or a script.
+- It goes to stdout. himem would need a permission of macOS to write to the desktop, and an agent in a sandbox can choose a folder that it may write to.
+- A himem that is broken or missing still gives a report, because that is when one is asked for.
+- Two entries show an agent that misread the queue: a command that was stopped while it waited, and a second copy in the same session of a command that was still waiting.
+
 ## Getting into the path
 
 himem uses `PATH` shims and never rewrites a command. Rewriting let a denied command run in Claude Code, and broke allow rules in Codex.
@@ -308,7 +318,7 @@ internal/mac        everything read from macOS
 internal/caller     announce, listen, exec, and the table of managed commands
 internal/daemon     event loop, state, history, and message text
 internal/setup      install, uninstall, doctor, hooks
-internal/top        dashboard, drawn from state.json
+internal/top        dashboard, status, and report, drawn from the files of the daemon
 ```
 
 himem has one dependency, `golang.org/x/sys`, and builds without cgo.

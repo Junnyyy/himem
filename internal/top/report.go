@@ -1,0 +1,217 @@
+package top
+
+import (
+	"bytes"
+	"cmp"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"maps"
+	"os"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strings"
+	"text/tabwriter"
+	"time"
+
+	"golang.org/x/sys/unix"
+
+	"github.com/Junnyyy/himem/internal/mac"
+	"github.com/Junnyyy/himem/internal/sched"
+	"github.com/Junnyyy/himem/internal/state"
+	"github.com/Junnyyy/himem/internal/words"
+)
+
+const maxCommands = 25
+
+// Report writes what a person can send to the authors of himem: how this Mac is set up, what
+// himem did with the last commands, and the runs themselves. It leaves out folders, and says
+// what else it holds. dir is ~/.himem, and checks is what doctor printed.
+func Report(out io.Writer, dir, home, version, checks string) error {
+	var b bytes.Buffer
+	now := time.Now()
+	fmt.Fprintf(&b, "himem report, %s\n", now.Format("2 January 2006, 15:04"))
+	fmt.Fprintf(&b, "himem %s on %s\n\n", version, thisMac())
+	b.WriteString("It holds the first words of each command, which can name projects and scripts.\n" +
+		"It holds no flags, no output, and no folder that a command ran in.\n")
+
+	runs, lines, bad, err := history(dir)
+	b.WriteString("\nSUMMARY\n")
+	switch {
+	case err != nil:
+		b.WriteString(err.Error() + "\n")
+	case len(runs) == 0:
+		b.WriteString("himem has not seen a command end yet.\n")
+	default:
+		summary(&b, runs)
+		b.WriteString("\nCOMMANDS, longest total time first\n")
+		commands(&b, runs)
+	}
+	if bad > 0 {
+		fmt.Fprintf(&b, "Lines of runs.jsonl that are damaged: %d\n", bad)
+	}
+
+	b.WriteString("\nINSTALLATION\n" + strings.TrimRight(checks, "\n") + "\n")
+
+	b.WriteString("\nSTATE\n")
+	if s, err := observe(dir); err != nil {
+		b.WriteString(err.Error() + "\n")
+	} else {
+		for i := range s.Jobs {
+			s.Jobs[i].Folder = ""
+		}
+		for i := range s.Recent {
+			s.Recent[i].Folder = ""
+		}
+		data, err := json.Marshal(s)
+		if err != nil {
+			return err
+		}
+		b.Write(append(data, '\n'))
+	}
+
+	b.WriteString("\nRUNS, oldest first. Durations are in nanoseconds and memory is in bytes.\n")
+	for _, line := range lines {
+		b.Write(append(line, '\n'))
+	}
+
+	text := b.Bytes()
+	if home != "" { // an argument can be a path
+		text = regexp.MustCompile(regexp.QuoteMeta(home)+`\b`).ReplaceAll(text, []byte("~"))
+	}
+	_, err = out.Write(text)
+	return err
+}
+
+func thisMac() string {
+	model, _ := unix.Sysctl("hw.model")
+	system, _ := unix.Sysctl("kern.osproductversion")
+	cpus, ram, _ := mac.Capacity()
+	return fmt.Sprintf("%s, %d cores, %s GB, macOS %s", model, cpus, gb(ram), system)
+}
+
+// history returns the runs that can be read, each with its line.
+func history(dir string) (runs []state.Run, lines [][]byte, bad int, err error) {
+	data, err := os.ReadFile(filepath.Join(dir, "runs.jsonl"))
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil, 0, nil
+	}
+	if err != nil {
+		return nil, nil, 0, errors.New("~/.himem/runs.jsonl exists but cannot be read.")
+	}
+	for line := range bytes.Lines(data) {
+		var r state.Run
+		if json.Unmarshal(line, &r) != nil || r.Command == "" {
+			bad++
+			continue
+		}
+		runs, lines = append(runs, r), append(lines, bytes.TrimSpace(line))
+	}
+	return runs, lines, bad, nil
+}
+
+func queued(r state.Run) bool { return r.Wait >= time.Second }
+
+func summary(b io.Writer, runs []state.Run) {
+	count := func(is func(state.Run) bool) (n int) {
+		for _, r := range runs {
+			if is(r) {
+				n++
+			}
+		}
+		return n
+	}
+	first, last := runs[0].Submitted, runs[len(runs)-1].Submitted
+	fmt.Fprintf(b, "%d commands, %s to %s\n", len(runs), first.Format("2 Jan 15:04"), last.Format("2 Jan 15:04"))
+
+	var waits []time.Duration
+	reasons := map[sched.Reason]int{}
+	for _, r := range runs {
+		if queued(r) {
+			waits = append(waits, r.Wait)
+			reasons[r.Reason]++
+		}
+	}
+	fmt.Fprintf(b, "%d waited for 1 s or more", len(waits))
+	if len(waits) > 0 {
+		fmt.Fprintf(b, ": median %s, longest %s", span(median(waits)), span(slices.Max(waits)))
+	}
+	fmt.Fprintln(b)
+	for _, why := range slices.SortedFunc(maps.Keys(reasons), func(x, y sched.Reason) int {
+		return cmp.Or(reasons[y]-reasons[x], cmp.Compare(x, y))
+	}) {
+		text := words.Why(why)
+		if text == "" {
+			text = "The reason is not known."
+		}
+		fmt.Fprintf(b, "  %d: %s\n", reasons[why], text)
+	}
+
+	fmt.Fprintln(b, "How many of the commands:")
+	for _, line := range []struct {
+		what string
+		is   func(state.Run) bool
+	}{
+		{"stopped by the agent or by a person while they waited", func(r state.Run) bool { return r.Stopped }},
+		{"second copies of a command that was still waiting", func(r state.Run) bool { return r.Copy }},
+		{"ran unscheduled", func(r state.Run) bool { return r.Unscheduled }},
+		{"ended with an error or a signal", func(r state.Run) bool { return !r.Stopped && r.Exit > 0 }},
+		{"met a memory warning of macOS", func(r state.Run) bool { return r.Pressure >= mac.PressureWarning }},
+		{"met critical memory pressure", func(r state.Run) bool { return r.Pressure >= mac.PressureCritical }},
+		{"met a hot Mac (thermal level heavy or higher)", func(r state.Run) bool { return r.Thermal >= mac.ThermalHeavy }},
+		{"used more memory than himem expected", over},
+	} {
+		fmt.Fprintf(b, "  %d: %s\n", count(line.is), line.what)
+	}
+}
+
+// over leaves out runs that himem did not see whole or did not admit.
+func over(r state.Run) bool {
+	return !r.Stopped && !r.Unscheduled && !r.Incomplete && r.Peak > r.Estimate.Memory
+}
+
+func commands(out io.Writer, runs []state.Run) {
+	byName := map[string][]state.Run{}
+	total := map[string]time.Duration{}
+	for _, r := range runs {
+		byName[r.Command] = append(byName[r.Command], r)
+		total[r.Command] += r.Wait + r.Duration
+	}
+	names := slices.SortedFunc(maps.Keys(byName), func(x, y string) int {
+		return cmp.Or(cmp.Compare(total[y], total[x]), cmp.Compare(x, y))
+	})
+	w := tabwriter.NewWriter(out, 0, 0, 2, ' ', 0)
+	fmt.Fprintln(w, "TIMES\tWAIT, MEDIAN\tLONGEST\tRUN, MEDIAN\tHIGHEST GB\tMOST OVER ESTIMATE, GB\tCOMMAND")
+	for _, name := range names[:min(len(names), maxCommands)] {
+		var waits, durations []time.Duration
+		var peak, most sched.Bytes
+		for _, r := range byName[name] {
+			waits = append(waits, r.Wait)
+			if !r.Stopped {
+				durations = append(durations, r.Duration)
+			}
+			peak = max(peak, r.Peak)
+			if over(r) {
+				most = max(most, r.Peak-r.Estimate.Memory)
+			}
+		}
+		fmt.Fprintf(w, "%d\t%s\t%s\t%s\t%s\t%s\t%s\n", len(waits), span(median(waits)), span(slices.Max(waits)),
+			span(median(durations)), gb(peak), gb(most), words.Name(name))
+	}
+	w.Flush()
+	if hidden := len(names) - maxCommands; hidden > 0 {
+		fmt.Fprintf(out, "%d more commands are in the runs below.\n", hidden)
+	}
+}
+
+// median takes the upper of the two in the middle. It is zero for an empty list.
+func median(d []time.Duration) time.Duration {
+	if len(d) == 0 {
+		return 0
+	}
+	slices.Sort(d)
+	return d[len(d)/2]
+}

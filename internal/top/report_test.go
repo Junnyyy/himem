@@ -1,0 +1,112 @@
+package top
+
+import (
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/Junnyyy/himem/internal/mac"
+	"github.com/Junnyyy/himem/internal/sched"
+	"github.com/Junnyyy/himem/internal/state"
+)
+
+func runsFile(t *testing.T, dir string, runs ...state.Run) {
+	t.Helper()
+	var text strings.Builder
+	for i, r := range runs {
+		r.Submitted = noon.Add(time.Duration(i) * time.Hour)
+		r.Pressure = max(r.Pressure, mac.PressureNormal)
+		if err := json.NewEncoder(&text).Encode(r); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(dir, "runs.jsonl"), []byte(text.String()), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func report(t *testing.T, dir, home string) string {
+	t.Helper()
+	var b strings.Builder
+	if err := Report(&b, dir, home, "v1", "ok    all is well\n"); err != nil {
+		t.Fatal(err)
+	}
+	return b.String()
+}
+
+// part is the text below one heading.
+func part(text, heading string) string {
+	_, text, _ = strings.Cut(text, "\n"+heading)
+	text, _, _ = strings.Cut(text, "\n\n")
+	return text + "\n"
+}
+
+func TestReport(t *testing.T) {
+	test := state.Run{Command: "cargo test", Exit: 0, Estimate: sched.Estimate{Memory: 2 * sched.GiB}}
+	ran := func(change func(*state.Run)) state.Run {
+		r := test
+		r.Run = sched.Run{Peak: sched.GiB, Duration: time.Minute}
+		change(&r)
+		return r
+	}
+	now := example(t, "names")
+	for i := range now.Jobs {
+		now.Jobs[i].Session = "7/1" // the examples put the folder there, and the daemon does not
+	}
+	dir := himemDir(t, encode(t, now))
+	runsFile(t, dir,
+		ran(func(r *state.Run) {}),
+		ran(func(r *state.Run) { r.Wait, r.Reason = 90*time.Second, sched.NeedsMemory }),
+		ran(func(r *state.Run) { r.Wait, r.Reason = 30*time.Second, sched.NeedsMemory; r.Peak = 5 * sched.GiB }),
+		ran(func(r *state.Run) { r.Incomplete, r.Peak, r.Exit = true, 9*sched.GiB, 1 }),
+		state.Run{Command: "cargo test", Stopped: true, Copy: true, Wait: 10 * time.Second, Reason: sched.NotItsTurn, Exit: 143},
+		ran(func(r *state.Run) {
+			r.Command, r.Pressure, r.Thermal = "make /Users/sam/code/app", mac.PressureCritical, mac.ThermalHeavy
+			r.Unscheduled, r.Peak = true, 9*sched.GiB
+		}),
+	)
+	f, err := os.OpenFile(filepath.Join(dir, "runs.jsonl"), os.O_APPEND|os.O_WRONLY, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.WriteString(`{"Command":"cut o`)
+	f.Close()
+
+	text := report(t, dir, "/Users/sam")
+	golden(t, "report-summary.txt", "SUMMARY"+part(text, "SUMMARY")+"\nCOMMANDS"+part(text, "COMMANDS"))
+	if strings.Contains(text, "/Users/sam") {
+		t.Error("it names the person's folder")
+	}
+	for _, j := range now.Jobs {
+		if strings.Contains(text, j.Folder) || strings.Contains(text, filepath.Base(j.Folder)) {
+			t.Error("it names the folder", j.Folder)
+		}
+	}
+	if !strings.Contains(text, "ok    all is well") || strings.Count(text, `"Command":"cargo test","Family"`) != 5 {
+		t.Error("something is missing in", text)
+	}
+	if s := part(text, "STATE"); !json.Valid([]byte(s)) {
+		t.Error("not JSON: ", s)
+	}
+}
+
+// A report has to come out of a himem that does not work, because that is when it is asked for.
+func TestReportOfABrokenHimem(t *testing.T) {
+	absent := filepath.Join(t.TempDir(), "gone")
+	damaged := himemDir(t, []byte("{bad"))
+	closed := himemDir(t, nil)
+	runsFile(t, closed, state.Run{Command: "make"})
+	if err := os.Chmod(filepath.Join(closed, "runs.jsonl"), 0); err != nil {
+		t.Fatal(err)
+	}
+	for dir, want := range map[string]string{
+		absent: "himem has not seen a command end yet.", damaged: "state.json is damaged", closed: "runs.jsonl exists but cannot be read",
+	} {
+		if text := report(t, dir, "/Users/sam"); !strings.Contains(text, want) || !strings.Contains(text, "all is well") {
+			t.Errorf("no %q in %s", want, text)
+		}
+	}
+}

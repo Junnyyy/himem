@@ -1,5 +1,6 @@
 // Package top shows what himem is doing: as text for agents, as JSON for programs, and as a
-// dashboard for the person. It only reads state.json, so it works where nothing else is allowed.
+// dashboard for the person. It only reads the files of the daemon, so it works where nothing else
+// is allowed.
 package top
 
 import (
