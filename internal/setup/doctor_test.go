@@ -160,6 +160,13 @@ func TestDoctorNamesTheProblemAndTheCure(t *testing.T) {
 			want: []string{"settings.json", "not the one himem wrote"}, hand: set(".claude/settings.json", richSettings)},
 		"zshenv ends in &&": {harm: set(".zshenv", "true &&\n"), want: []string{"~/.zshenv", "part of the command above it", "Complete that command"},
 			hand: set(".zshenv", "true && true\n")},
+		"no RCS": {harm: set(".zprofile", "path=(/usr/bin $path)\nunsetopt RCS\n"), want: []string{"(zsh -lc)", "does not read ~/.zlogin", "`unsetopt RCS`"},
+			hand: set(".zprofile", "path=(/usr/bin $path)\n")},
+		"unreadable override": {harm: func(m *mac) { m.write(m.CodexDir+"/AGENTS.override.md", "# Mine\n", 0) },
+			want: []string{"AGENTS.override.md in place of", "himem cannot"}, hand: func(m *mac) {
+				_ = os.Remove(m.CodexDir + "/AGENTS.override.md")
+				m.write(m.CodexDir+"/AGENTS.override.md", codexText+"\n", 0o644)
+			}},
 		"codex text": {harm: set(".codex/AGENTS.md", "# Mine\n"), want: []string{"~/.codex/AGENTS.md lacks", "`himem install`"}},
 		"codex override": {harm: set(".codex/AGENTS.override.md", "# Mine\n"), want: []string{"AGENTS.override.md in place of", "Copy"},
 			hand: after(".codex/AGENTS.override.md", codexText+"\n")},

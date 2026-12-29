@@ -180,6 +180,7 @@ func (d *checkup) override() {
 	what := "Codex reads " + d.short(path) + " in place of AGENTS.md, and "
 	switch {
 	case err != nil:
+		d.fail(what+"himem cannot: "+err.Error(), "Make it a file that you can read")
 	case strings.TrimSpace(now.text) != "" && !codexMark.current(now.text):
 		d.fail(what+"it lacks the whole himem block",
 			"Copy the block from "+d.short(d.codexFile().path)+" into it, in place of any part of one")
