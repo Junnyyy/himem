@@ -109,11 +109,21 @@ func holds(path, target string, want content) bool {
 	return err == nil && now == want
 }
 
-// editable returns a leave for a file that himem could not change without harm.
+// editable returns a leave for a file that himem could not change without harm, or not at all.
 func editable(path string) error {
+	path, err := filepath.EvalSymlinks(path)
+	if err != nil {
+		return err
+	}
 	var st unix.Stat_t
 	if err := unix.Stat(path, &st); err != nil {
 		return err
+	}
+	if int(st.Uid) != os.Getuid() {
+		return leave{"it belongs to another user", "Put a file of your own in its place"}
+	}
+	if st.Flags&unix.UF_IMMUTABLE != 0 {
+		return leave{"it is locked", "Run `chflags nouchg " + quote(path) + "`"}
 	}
 	if st.Nlink > 1 {
 		return leave{"it has several hard links, and an edit would part them", "Replace it with a copy or a symbolic link"}
@@ -121,8 +131,47 @@ func editable(path string) error {
 	if unix.Access(path, unix.W_OK) != nil {
 		return leave{"it is read-only", "Run `chmod u+w " + quote(path) + "`"}
 	}
-	if unix.Access(filepath.Dir(path), unix.W_OK) == nil && unix.Access(path, deleteOK) != nil {
+	if err := writable(filepath.Dir(path)); err != nil {
+		return err
+	}
+	if unix.Access(path, deleteOK) != nil {
 		return leave{"its access list forbids to replace it", "Run `chmod -N " + quote(path) + "`, which removes the list"}
 	}
 	return nil
+}
+
+// writable returns a leave for a folder in which himem cannot make a file.
+func writable(dir string) error {
+	if isDir(dir) && unix.Access(dir, unix.W_OK) != nil {
+		return leave{"its folder is read-only", "Run `chmod u+w " + quote(dir) + "`"}
+	}
+	return nil
+}
+
+// tidy deletes what a killed run left beside these files: the new text, on its way to the name.
+func (c Config) tidy(files []target) {
+	for _, file := range files {
+		paths := []string{file.path}
+		if real, err := filepath.EvalSymlinks(file.path); err == nil && real != file.path {
+			paths = append(paths, real)
+		}
+		for _, path := range paths {
+			dir, name := filepath.Split(path)
+			entries, err := os.ReadDir(dir)
+			if err != nil {
+				continue // the edit itself says what is wrong
+			}
+			for _, e := range entries {
+				if !e.Type().IsRegular() || !temporary.MatchString(e.Name()) || temporary.ReplaceAllString(e.Name(), "") != name {
+					continue
+				}
+				left := c.short(dir + e.Name())
+				if err := os.Remove(dir + e.Name()); err != nil {
+					c.say("A stopped run left %s, and himem cannot delete it: %v", left, err)
+					continue
+				}
+				c.say("Deleted %s, which a stopped run had left", left)
+			}
+		}
+	}
 }

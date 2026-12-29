@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 )
@@ -175,7 +174,7 @@ func (d *checkup) agents(tools []string) {
 
 // override checks the file that Codex reads in place of AGENTS.md if there is any text in it.
 func (d *checkup) override() {
-	path := filepath.Join(d.CodexDir, "AGENTS.override.md")
+	path := d.codexOverride()
 	now, err := read(path)
 	what := "Codex reads " + d.short(path) + " in place of AGENTS.md, and "
 	switch {

@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 )
 
@@ -14,6 +15,9 @@ func (c Config) claudeFile() target {
 	return target{filepath.Join(c.ClaudeDir, "settings.json"), "claude"}
 }
 func (c Config) codexFile() target { return target{filepath.Join(c.CodexDir, "AGENTS.md"), "codex"} }
+
+// codexOverride is what Codex reads in place of AGENTS.md. himem never edits it.
+func (c Config) codexOverride() string { return filepath.Join(c.CodexDir, "AGENTS.override.md") }
 
 // agentFiles returns the files of the installed agents, and what it skips. The Codex text comes
 // after the zsh files that make it true.
@@ -29,6 +33,27 @@ func (c Config) agentFiles() (files []target, skipped []string) {
 		}
 	}
 	return files, skipped
+}
+
+// everywhere returns each file that can hold an entry, also where the variables pointed before.
+func (c Config) everywhere(rec *record) (files []target) {
+	usual := c
+	usual.ClaudeDir, usual.CodexDir, usual.ZshDir = filepath.Join(c.Home, ".claude"), filepath.Join(c.Home, ".codex"), c.Home
+	for _, c := range []Config{c, usual} {
+		files = append(files, c.zshFiles()...)
+		files = append(files, target{c.plistPath(), "launchd"}, c.codexFile(), target{c.codexOverride(), "codex"}, c.claudeFile())
+	}
+	if rec != nil {
+		for _, e := range rec.Files {
+			files = append(files, target{e.Path, e.Kind})
+		}
+	}
+	seen := map[target]bool{}
+	return slices.DeleteFunc(files, func(file target) bool {
+		again := seen[file]
+		seen[file] = true
+		return again
+	})
 }
 
 // edit is what install has to do to one file.
@@ -54,10 +79,12 @@ func (c Config) plan(rec *record, file target) (*edit, error) {
 	if mark.has(without.text) {
 		return nil, leave{"it holds a himem entry that is not the one himem wrote", "Delete " + mark.what}
 	}
+	check := func() error { return writable(filepath.Dir(file.path)) }
 	if now.exists {
-		if err := editable(file.path); err != nil {
-			return nil, err
-		}
+		check = func() error { return editable(file.path) }
+	}
+	if err := check(); err != nil {
+		return nil, err
 	}
 	before := without.text
 	if !without.exists {

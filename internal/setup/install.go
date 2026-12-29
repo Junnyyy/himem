@@ -80,6 +80,7 @@ func (in *installer) files() error {
 	if in.rec, err = in.loadRecord(); err != nil {
 		return err
 	}
+	in.tidy(in.everywhere(in.rec))
 	if exists(in.at(recordName)) {
 		if err := in.make(own{recordName, 0o600}, ""); err != nil {
 			return err

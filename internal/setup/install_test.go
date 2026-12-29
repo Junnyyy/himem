@@ -463,6 +463,98 @@ func TestWithoutARecordAPersonsFilesStay(t *testing.T) {
 	}
 }
 
+func TestUninstallNamesEveryEntryItLeaves(t *testing.T) {
+	t.Parallel()
+	for name, test := range map[string]struct {
+		change func(*mac)
+		names  []string
+	}{
+		"in the file that Codex reads first": {func(m *mac) {
+			m.write(m.CodexDir+"/AGENTS.override.md", "# Mine\n"+codexText+"\n", 0o644)
+		}, []string{".codex/AGENTS.override.md"}},
+		"in the usual folders, after the record is lost and the variables are set": {func(m *mac) {
+			_ = os.Remove(m.at(recordName))
+			m.write(m.Home+"/other/x", "", 0o644)
+			m.CodexDir, m.ClaudeDir, m.ZshDir = m.Home+"/other", m.Home+"/other", m.Home+"/other"
+		}, []string{".codex/AGENTS.md", ".claude/settings.json", ".zshenv", ".zlogin"}},
+		"in a plist that `defaults` made binary": {func(m *mac) {
+			out, err := exec.Command("/usr/bin/defaults", "write", strings.TrimSuffix(m.plistPath(), ".plist"), "ThrottleInterval", "-int", "5").CombinedOutput()
+			if err != nil || !strings.HasPrefix(m.read("Library/LaunchAgents/dev.himem.plist"), "bplist") {
+				m.t.Fatalf("defaults: %v %s", err, out)
+			}
+		}, []string{"Library/LaunchAgents/dev.himem.plist"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			m := newMac(t, bothAgents)
+			m.install()
+			test.change(m)
+			out := m.uninstall()
+			for _, name := range test.names {
+				if !strings.Contains(out, "himem is still in ~/"+name+". ") {
+					t.Errorf("uninstall did not name %s:\n%s", name, out)
+				}
+			}
+			if m.loaded {
+				t.Error("the job is still loaded")
+			}
+		})
+	}
+}
+
+// A run that is killed while it writes leaves the new text beside the file, under another name.
+func TestLeftoversOfAKilledRunGo(t *testing.T) {
+	t.Parallel()
+	const link = "dotfiles/zshenv"
+	for _, run := range []string{"install", "uninstall"} {
+		t.Run(run, func(t *testing.T) {
+			t.Parallel()
+			m := newMac(t, map[string]string{
+				link: "export A=1\n", ".claude/settings.json": "{}", ".codex/AGENTS.md": "# Mine\n", "Library/LaunchAgents/mine": "",
+				".zshenv.himem-mine": "mine", ".zshenv.himem-12.bak": "mine", ".bashrc.himem-12": "mine", // a person's
+			})
+			if err := os.Symlink(m.Home+"/"+link, m.Home+"/.zshenv"); err != nil {
+				t.Fatal(err)
+			}
+			before := m.tree()
+			if run == "uninstall" {
+				m.install()
+			}
+			left := []string{link, ".zshenv", ".zlogin", ".claude/settings.json", ".codex/AGENTS.md", "Library/LaunchAgents/dev.himem.plist"}
+			for _, name := range left {
+				m.write(m.Home+"/"+name+".himem-12", "half", 0o600)
+			}
+			do := map[string]func() string{"install": m.install, "uninstall": m.uninstall}[run]
+			out := do()
+			for _, name := range left {
+				if !strings.Contains(out, "Deleted ~/"+name+".himem-12, which a stopped run had left") {
+					t.Errorf("%s did not name %s:\n%s", run, name, out)
+				}
+			}
+			if run == "install" {
+				if out := m.install(); !strings.Contains(out, "Nothing changed") {
+					t.Errorf("the second install said\n%s", out)
+				}
+				m.uninstall()
+			}
+			m.same(run, before)
+		})
+	}
+}
+
+func TestALeftoverThatCannotBeDeletedStopsNothing(t *testing.T) {
+	t.Parallel()
+	m := newMac(t, map[string]string{".codex/AGENTS.md": "# Mine\n", ".codex/AGENTS.md.himem-12": "half"})
+	if err := os.Chmod(m.CodexDir, 0o555); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(m.CodexDir, 0o755) })
+	out := m.install()
+	if !strings.Contains(out, "A stopped run left ~/.codex/AGENTS.md.himem-12, and himem cannot delete it") || !m.loaded {
+		t.Errorf("job loaded %t, install said\n%s", m.loaded, out)
+	}
+}
+
 func TestANewerRecordStopsEverything(t *testing.T) {
 	t.Parallel()
 	m := newMac(t, bothAgents)

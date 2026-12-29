@@ -39,6 +39,8 @@ func (c Config) Uninstall() error {
 		}
 		rec = &record{}
 	}
+	files := c.everywhere(rec)
+	c.tidy(files)
 
 	var errs []error
 	for _, e := range rec.Files {
@@ -70,12 +72,6 @@ func (c Config) Uninstall() error {
 		return err
 	}
 
-	files := append(c.zshFiles(), target{c.plistPath(), "launchd"}, c.codexFile(), c.claudeFile())
-	for _, e := range rec.Files {
-		if file := (target{e.Path, e.Kind}); !slices.Contains(files, file) {
-			files = append(files, file)
-		}
-	}
 	for _, file := range files {
 		here = c.nameLeft(file) || here
 	}

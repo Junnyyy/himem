@@ -45,11 +45,15 @@ func (c Config) plist() string {
 // plistMark is for a file that is himem's from the first byte to the last. One that differs from
 // the record is not taken apart.
 func (c Config) plistMark() mark {
-	program := "<string>" + escape(c.at("bin", "himem")) + "</string>"
+	path := c.at("bin", "himem")
+	program := "<string>" + escape(path) + "</string>"
 	return mark{
 		what:    "that file",
 		current: func(text string) bool { return text == c.plist() },
-		has:     func(text string) bool { return strings.Contains(text, program) },
+		has: func(text string) bool {
+			// `defaults write` turns the file into a binary one.
+			return strings.Contains(text, program) || strings.HasPrefix(text, "bplist") && strings.Contains(text, path)
+		},
 		add: func(text string) (string, error) {
 			if text != "" {
 				return "", leave{"himem did not write it", "Move it away"}

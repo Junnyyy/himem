@@ -13,4 +13,7 @@
 - `jsontext.WithIndent` panics on anything but spaces and tabs. Take `\r` out of an indentation first.
 - A forked child holds a copy of a `flock` until it execs. Unlock explicitly before you close the file.
 - Doctor's cures are tested by following them. Give a new failure a case in `TestDoctorNamesTheProblemAndTheCure`.
+- Add a file that can hold an entry to `everywhere`. Both the search for entries at the end of uninstall and the search for leftovers go by it.
+- `defaults write` turns a plist into a binary one, so an entry in it cannot be found as XML.
+- A child that a killed installer was about to start keeps the lock until it execs, for up to 0.4 s in a loaded test. The next run is refused once. That is not a stale lock.
 - `File.Sync` is most of the test time, because macOS flushes the disk one caller at a time. Parallel tests help less than you would expect.
