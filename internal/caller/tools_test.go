@@ -106,6 +106,8 @@ func TestFamilies(t *testing.T) {
 		"xcodebuild -project x -list":                     "",
 		"npx tsc --version":                               "",
 		"cargo build --release --help":                    "",
+		"npm run build --help":                            "",
+		"pnpm run build --help":                           "pnpm build",
 		"cargo install --version 1.2 tool":                "cargo install",
 		"make -q all":                                     "",
 		"make --recon":                                    "",

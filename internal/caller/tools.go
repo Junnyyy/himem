@@ -233,7 +233,10 @@ func packages(t tool, args []string) (string, bool) {
 		v, rest = t.verb(rest)
 	}
 	switch v {
-	case "run", "run-script", "exec", "dlx", "x":
+	case "run", "run-script":
+		v, rest = t.verb(rest)
+		return v, v != "" && (!t.npm || !asks(rest)) // the others hand --help to the script and run it
+	case "exec", "dlx", "x":
 		v, rest = t.verb(rest)
 		return v, v != "" && !asks(rest)
 	case "workspaces": // of Yarn
