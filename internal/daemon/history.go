@@ -86,18 +86,7 @@ func (h history) identify(project int64, dir string, argv []string) keys {
 
 func (h history) estimate(k keys, m sched.Machine, now time.Time) (sched.Estimate, sched.Bytes) {
 	cmd, family := h.Records[k.Command], h.Records[k.Family]
-	e := sched.Expect(m, cmd, family, now)
-	// The policy package includes off-tree work in the lane's peak. The
-	// initial scheduler only exposes the recorded tree peak.
-	if r, ok := any(cmd).(interface {
-		Highest(sched.Machine, time.Time) sched.Bytes
-	}); ok {
-		return e, r.Highest(m, now)
-	}
-	if len(cmd.Runs) == 0 || now.Sub(cmd.HighAt) > 30*24*time.Hour {
-		return e, 0
-	}
-	return e, cmd.High
+	return sched.Expect(m, cmd, family, now), cmd.Highest(m, now)
 }
 
 func (h history) learn(k keys, run sched.Run, m sched.Machine, now time.Time) {

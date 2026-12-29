@@ -79,16 +79,16 @@ func (s *samples) observe(j *state.Job, now time.Time, tree []mac.Usage) {
 		// A page-in can also appear in the disk counters.
 		pages := sched.Bytes(u.PageIns-min(u.PageIns, old.PageIns)) * sched.Bytes(os.Getpagesize())
 		i.input += max(pages, u.Disk-old.Disk)
-		j.Peak = max(j.Peak, u.Highest)
+		j.Highest = max(j.Highest, u.Highest)
 		j.Footprint += u.Footprint
 		next[u.ID] = u
 	}
 	s.previous = next
 	s.last = now
-	j.Peak = max(j.Peak, j.Footprint)
-	if j.Peak > s.growthBase && j.Peak-s.growthBase >= s.growthBase/20 {
+	j.Highest = max(j.Highest, j.Footprint)
+	if j.Highest > s.growthBase && j.Highest-s.growthBase >= s.growthBase/20 {
 		j.GrewAt = now
-		s.growthBase = j.Peak
+		s.growthBase = j.Highest
 	}
 	if !now.After(i.from) {
 		return
@@ -127,7 +127,7 @@ func (s *samples) outside(fall, growth sched.Bytes) {
 
 func (s *samples) result(j state.Job, now time.Time, clean bool, m sched.Machine) sched.Run {
 	duration := max(time.Nanosecond, now.Sub(j.Started))
-	peak := j.Peak
+	peak := j.Highest
 	if peak == 0 {
 		peak = m.RAM / 64
 	}

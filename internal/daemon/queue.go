@@ -68,7 +68,7 @@ func (s *server) finish(j *job, now time.Time) {
 	past := state.Past{
 		PID: j.PID, Command: j.Command, Folder: j.Folder, Agent: j.Agent,
 		Submitted: j.Submitted, Started: j.Started, Ended: now,
-		Peak: j.Peak, Exit: j.exit, Unscheduled: j.unscheduled,
+		Peak: j.Highest, Exit: j.exit, Unscheduled: j.unscheduled,
 	}
 	s.recent = append([]state.Past{past}, s.recent[:min(len(s.recent), 19)]...)
 }
@@ -178,7 +178,7 @@ func (s *server) sample(now time.Time) error {
 			j.samples.outside(j.samples.free-s.machine.Free, growth)
 			j.samples.free = s.machine.Free
 		}
-		if j.Waiting() || now.Sub(j.ProgressAt) < window {
+		if j.Waiting() || j.Delegates || now.Sub(j.ProgressAt) < window {
 			quiet = false
 		}
 	}
@@ -225,7 +225,10 @@ func (s *server) snapshot(now time.Time, list []*job) sched.Snapshot {
 }
 
 func (s *server) schedule(now time.Time, list []*job) {
-	plan := sched.Decide(s.snapshot(now, list))
+	snap := s.snapshot(now, list)
+	s.turns.Observe(snap)
+	snap.Turns = s.turns
+	plan := sched.Decide(snap)
 	count := 0
 	for _, d := range plan {
 		if !d.Start {
@@ -248,6 +251,7 @@ func (s *server) schedule(now time.Time, list []*job) {
 				s.closeReply(j.PID)
 				continue
 			}
+			s.turns.Start(s.machine.Machine, j.Job.Job, d)
 			j.Started, j.GrewAt, j.ProgressAt = now, now, now
 			j.samples.free = s.machine.Free
 			s.startup(j, now)
@@ -271,7 +275,7 @@ func (s *server) schedule(now time.Time, list []*job) {
 
 func (s *server) publish(now time.Time, list []*job) {
 	out := state.State{
-		Version: state.Version, Updated: now, Machine: s.machine.Machine,
+		Version: state.Version, Updated: now, Machine: s.machine.Machine, Turns: s.turns,
 		Pressure: s.machine.last.Pressure, Thermal: s.machine.last.Thermal,
 		ForAgents: sched.Room(s.snapshot(now, list)), Recent: s.recent,
 	}
@@ -286,6 +290,9 @@ func (s *server) restore() {
 	if !readJSON(s.root+"/state.json", &saved) || saved.Version != state.Version {
 		return
 	}
+	if saved.Turns.Jobs != nil && saved.Turns.Finish != nil {
+		s.turns = saved.Turns
+	}
 	s.recent = saved.Recent[:min(20, len(saved.Recent))]
 	for _, old := range saved.Jobs {
 		u, err := mac.ReadUsage(old.PID)
@@ -296,7 +303,7 @@ func (s *server) restore() {
 		j.samples.missed = true
 		j.calibration.Estimate = j.Estimate
 		j.calibration.Family, _, _ = strings.Cut(j.Command, " ")
-		j.samples.growthBase = old.Peak
+		j.samples.growthBase = old.Highest
 		if !j.Waiting() && old.Estimate.Memory == 0 && !old.Decision.Start {
 			j.unscheduled = true
 		}

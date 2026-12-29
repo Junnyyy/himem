@@ -258,6 +258,10 @@ func restart(l *lab) {
 	l.output(w, "log")
 	l.launch(w)
 	old := l.queued(w.Process.Pid)
+	tag := l.state().Turns.Jobs[w.Process.Pid]
+	if !tag.Tagged || tag.Session == "" || tag.Tag == 0 {
+		l.t.Fatal("waiting job has no tag", tag)
+	}
 	// Keep the caller from ringing until its replacement daemon is ready.
 	must(l.t, w.Process.Signal(unix.SIGSTOP))
 	must(l.t, l.daemon.Process.Kill())
@@ -265,6 +269,9 @@ func restart(l *lab) {
 	l.start()
 	if j := l.queued(w.Process.Pid); !j.Submitted.Equal(old.Submitted) {
 		l.t.Fatal("lost original arrival")
+	}
+	if got := l.state().Turns.Jobs[w.Process.Pid]; got.Tag != tag.Tag || got.Session != tag.Session || !got.Tagged {
+		l.t.Fatal("tag changed", tag, got)
 	}
 	must(l.t, w.Process.Signal(unix.SIGCONT))
 	l.waitFor("log", "safe to run again")

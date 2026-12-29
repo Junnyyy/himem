@@ -130,7 +130,7 @@ func TestPeakBetweenSamplesAndDiskProgress(t *testing.T) {
 	j := state.Job{Job: sched.Job{Started: start}}
 	u := mac.Usage{Footprint: 2 * sched.MiB, Highest: 200 * sched.MiB, Disk: 20 * sched.MiB}
 	s.observe(&j, start.Add(window), []mac.Usage{u})
-	if j.ProgressAt != s.last || j.Footprint != 2*sched.MiB || j.Peak != 200*sched.MiB {
+	if j.ProgressAt != s.last || j.Footprint != 2*sched.MiB || j.Highest != 200*sched.MiB {
 		t.Fatal(j)
 	}
 	s.observe(&j, start.Add(2*window), []mac.Usage{u})

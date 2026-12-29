@@ -13,6 +13,7 @@ type State struct {
 	Version   int
 	Updated   time.Time
 	Machine   sched.Machine
+	Turns     sched.Turns
 	Pressure  uint32      // mac.PressureNormal and up
 	Thermal   uint64      // mac.ThermalNominal and up
 	ForAgents sched.Bytes // room left after the floor and what running jobs have yet to use
@@ -41,7 +42,6 @@ type Job struct {
 	Command      string // already safe to print
 	Folder       string
 	Agent        string
-	Peak         sched.Bytes
 	Cores        float64 // used recently
 	Slowed       bool    // ready to run, but other work holds the processor
 	Decision     sched.Decision

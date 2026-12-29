@@ -128,3 +128,34 @@ func TestStaleState(t *testing.T) {
 		}
 	}
 }
+
+func TestQueueOrdersBySessionAndChargesGrants(t *testing.T) {
+	now := time.Now()
+	s := server{jobs: make(map[int]*job), replies: make(map[int]int)}
+	s.machine.Machine = sched.Machine{RAM: 16 * sched.GiB, CPUs: 10, Free: 4 * sched.GiB}
+	var list []*job
+	for i, session := range []string{"a", "a", "b"} {
+		pipe := make([]int, 2)
+		must(t, unix.Pipe(pipe))
+		defer unix.Close(pipe[0])
+		defer unix.Close(pipe[1])
+		j := new(job)
+		j.PID = i + 10
+		j.Session = session
+		j.Submitted = now.Add(time.Duration(i) * time.Millisecond)
+		j.notice = now.Add(time.Second)
+		j.Estimate = sched.Estimate{Memory: 3 * sched.GiB, Cores: 2, Duration: time.Minute}
+		s.jobs[j.PID] = j
+		s.replies[j.PID] = pipe[1]
+		list = append(list, j)
+	}
+	s.schedule(now, list[:1])
+	s.schedule(now.Add(time.Second), list)
+	if list[1].Decision.Position != 2 || list[2].Decision.Position != 1 {
+		t.Fatal(list[1].Decision, list[2].Decision)
+	}
+	s.schedule(now.Add(2*time.Second), list[1:])
+	if list[2].Waiting() || !list[1].Waiting() || s.turns.Finish["b"] == 0 {
+		t.Fatal("grant was not charged to b", s.turns)
+	}
+}

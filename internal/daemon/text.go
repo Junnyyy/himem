@@ -24,6 +24,7 @@ var messages = struct {
 		sched.NeedsCores:  "Other agents' commands are using all processor cores.",
 		sched.TooHot:      "The Mac is too hot to run more than one command.",
 		sched.MemoryShort: "macOS reports that memory is short.",
+		sched.NotItsTurn:  "Another agent has had less of this Mac, so its command goes first.",
 		sched.Behind:      "Another command is next in line for the free memory.",
 	},
 	queued:       "himem: NOT STARTED YET: %s is queued, position %d of %d for now. %s",

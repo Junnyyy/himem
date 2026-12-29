@@ -41,6 +41,7 @@ type server struct {
 	log         chan calibration
 	recent      []state.Past
 	machine     machine
+	turns       sched.Turns
 	trees       mac.Trees
 	next        time.Time
 }
@@ -333,6 +334,7 @@ func (s *server) arrive(pid int, project int64, now time.Time, members map[mac.I
 	k := s.history.identify(project, p.Dir, p.Argv)
 	j := &job{keys: k, sent: now}
 	j.PID, j.ProcessStart = pid, p.Start
+	j.Session = session(p)
 	j.Submitted = now
 	if old, ok := s.history.Places[k.Folder]; ok && now.Sub(old.Left) < 10*time.Minute {
 		j.Submitted = old.Submitted
@@ -349,6 +351,7 @@ func (s *server) arrive(pid int, project int64, now time.Time, members map[mac.I
 	// A family may itself be a script name after a flag. Apply the same
 	// display boundary to the calibration file as to queue notices.
 	words := strings.Fields(j.Command)
+	j.Delegates = caller.External(words[0])
 	j.calibration.Family = caller.Family(words)
 	if j.calibration.Family == "" {
 		j.calibration.Family = words[0]
@@ -374,6 +377,7 @@ func (s *server) arrive(pid int, project int64, now time.Time, members map[mac.I
 
 func (j *job) bypass(now time.Time) {
 	j.unscheduled = true
+	j.Delegates = false
 	j.Started = now
 	j.Estimate = sched.Estimate{}
 	j.High = 0
