@@ -138,3 +138,17 @@ func TestPeakBetweenSamplesAndDiskProgress(t *testing.T) {
 		t.Fatal("disk activity counted twice")
 	}
 }
+
+func TestARepeatRunStartsFromWhatTheFirstOneShowed(t *testing.T) {
+	h, m, now := loadHistory(""), sched.Machine{CPUs: 10, RAM: 16 * sched.GiB}, time.Now()
+	argv := []string{"cargo", "test"}
+	h.learn(h.identify(1, "a", argv), sched.Run{Peak: 300 * sched.MiB, Cores: 1, Duration: time.Minute, Clean: true}, m, now)
+	again := h.identify(1, "a", argv)
+	if e, _ := h.estimate(again, m, now); e.Memory != 300*sched.MiB || e.Cores != 1 {
+		t.Errorf("second run in the same folder: %+v", e)
+	}
+	h.learn(again, sched.Run{Peak: 40 * sched.MiB, Cores: 1, Duration: time.Second, Clean: true}, m, now)
+	if e, _ := h.estimate(again, m, now); e.Memory != 40*sched.MiB {
+		t.Errorf("third run: %+v", e)
+	}
+}

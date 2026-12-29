@@ -92,8 +92,19 @@ func (h history) identify(project int64, dir string, argv []string) keys {
 	return keys{class + command, class + "family/" + digest(prefix+caller.Family(argv)), folder}
 }
 
+// estimate takes the first run in a new folder for a command that has not run again since. A
+// first build does more work than the next ones, so its record is not too low.
 func (h history) estimate(k keys, m sched.Machine, now time.Time) (sched.Estimate, sched.Bytes) {
-	cmd, family := h.Records[k.Command], h.Records[k.Family]
+	record := func(key string) sched.Record {
+		r := h.Records[key]
+		if later, ok := strings.CutPrefix(key, "again/"); ok && len(r.Runs) == 0 {
+			if first := h.Records["first/"+later]; len(first.Runs) > 0 {
+				return first
+			}
+		}
+		return r
+	}
+	cmd, family := record(k.Command), record(k.Family)
 	return sched.Expect(m, cmd, family, now), cmd.Highest(m, now)
 }
 
