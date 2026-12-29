@@ -13,6 +13,8 @@ type State struct {
 	Version   int
 	Updated   time.Time
 	Machine   sched.Machine
+	Pressure  uint32      // mac.PressureNormal and up
+	Thermal   uint64      // mac.ThermalNominal and up
 	ForAgents sched.Bytes // room left after the floor and what running jobs have yet to use
 	Jobs      []Job
 	Recent    []Past // the last 20 to finish or to give up waiting, newest first
