@@ -1,6 +1,7 @@
 package setup
 
 import (
+	"errors"
 	"os/exec"
 	"path/filepath"
 	"strings"
@@ -11,14 +12,12 @@ const zshLine = `if [[ -r ~/.himem/path.zsh ]]; then source ~/.himem/path.zsh; f
 // CLAUDECODE is not in the list. Claude Code gets its PATH from the session hook, and its MCP
 // servers and hooks would otherwise queue too.
 const pathZsh = `# Written by himem. A command that a coding agent runs finds himem's shims first.
-# An interactive shell never does, even one that an agent's variables leaked into. It only gets a
-# himem command, for "himem top" and "himem doctor".
+# An interactive shell never does, even one that an agent's variables leaked into.
 () {
   emulate -L zsh
   local shims=$HOME/.himem/bin
   if [[ -o interactive ]]; then
     path=("${(@)path:#$shims}")
-    function himem { "$HOME/.himem/bin/himem" "$@" }
   elif [[ -n $CODEX_THREAD_ID$OPENCODE$CURSOR_AGENT ]]; then
     path=("$shims" "${(@)path:#$shims}")
     export PATH
@@ -35,6 +34,9 @@ func standsAlone(above string) error {
 	cmd := exec.Command("/bin/zsh", "-f", "-c", `functions[f]=$(</dev/stdin) && print -r -- "$functions[f]"`)
 	cmd.Stdin = strings.NewReader(above + line)
 	out, err := cmd.Output()
+	if _, exited := errors.AsType[*exec.ExitError](err); err != nil && !exited {
+		return err
+	}
 	if err != nil || !strings.HasSuffix("\n"+string(out), "\n\t"+line+"\n") {
 		return leave{"zsh would read the himem line as part of the command above it", "Complete that command"}
 	}

@@ -17,7 +17,13 @@ git clone https://github.com/Junnyyy/himem && cd himem
 go build -trimpath -o himem . && ./himem install
 ```
 
-Start a new agent session, and open a new terminal for the `himem` command. If your shell is not zsh, use `~/.himem/bin/himem`. himem has no settings.
+Start a new agent session. himem has no settings.
+
+Agents have `himem` in their path, and your own terminal is left as it is. To use the commands below, type `~/.himem/bin/himem`, or make an alias:
+
+```sh
+echo 'alias himem=~/.himem/bin/himem' >> ~/.zshrc
+```
 
 - `himem doctor` checks the installation and says how to repair it.
 - `himem uninstall` puts every file back as it was. If you have edited a file since, only what himem added goes.

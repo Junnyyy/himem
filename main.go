@@ -3,12 +3,15 @@ package main
 
 import (
 	"cmp"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
 	"os/signal"
 	"path/filepath"
+	"regexp"
 	"slices"
+	"strings"
 	"syscall"
 	"time"
 
@@ -40,6 +43,29 @@ func main() {
 	}
 }
 
+// named puts the path of this himem into the commands that it tells a person to run, unless the
+// shell finds it by name. A person's terminal does not have himem in its path.
+type named struct{ exe, home string }
+
+func (n named) in(text string) string {
+	if found, err := exec.LookPath("himem"); err == nil {
+		if real, err := filepath.EvalSymlinks(found); err == nil && real == n.exe {
+			return text
+		}
+	}
+	path := n.exe
+	if rest, ok := strings.CutPrefix(path, n.home+"/"); ok {
+		path = "~/" + rest
+	}
+	path = regexp.MustCompile(`[^\w@%+=:,./~-]`).ReplaceAllString(path, `\$0`)
+	return strings.ReplaceAll(text, "`himem ", "`"+path+" ")
+}
+
+func (n named) Write(b []byte) (int, error) {
+	_, err := os.Stdout.WriteString(n.in(string(b)))
+	return len(b), err
+}
+
 func run() error {
 	exe, err := os.Executable()
 	name := caller.Name(exe) // of the link, which argv[0] need not tell
@@ -59,8 +85,9 @@ func run() error {
 	if filepath.Base(root) == ".himem" {
 		home = filepath.Dir(root)
 	}
+	me := named{exe, home}
 	c := setup.Config{
-		Home: home, Binary: exe, Label: label, Tools: caller.Tools(), Path: os.Getenv("PATH"), Out: os.Stdout,
+		Home: home, Binary: exe, Label: label, Tools: caller.Tools(), Path: os.Getenv("PATH"), Out: me,
 		ClaudeDir: cmp.Or(os.Getenv("CLAUDE_CONFIG_DIR"), filepath.Join(home, ".claude")),
 		CodexDir:  cmp.Or(os.Getenv("CODEX_HOME"), filepath.Join(home, ".codex")),
 		ZshDir:    cmp.Or(os.Getenv("ZDOTDIR"), home),
@@ -87,11 +114,11 @@ func run() error {
 	case "daemon":
 		return daemon.Run(root, 5*time.Minute)
 	case "install":
-		return c.Install()
+		err = c.Install()
 	case "uninstall":
-		return c.Uninstall()
+		err = c.Uninstall()
 	case "doctor":
-		return c.Doctor()
+		err = c.Doctor()
 	case "status":
 		return top.Status(os.Stdout, root, asJSON)
 	case "top":
@@ -99,4 +126,8 @@ func run() error {
 	default:
 		return fmt.Errorf("unknown command %q. Run himem help", args[0])
 	}
+	if err != nil {
+		return errors.New(me.in(err.Error()))
+	}
+	return nil
 }
