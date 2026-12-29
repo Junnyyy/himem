@@ -4,11 +4,14 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"io"
 	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
+
+	"golang.org/x/sys/unix"
 
 	"github.com/Junnyyy/himem/internal/caller"
 	"github.com/Junnyyy/himem/internal/sched"
@@ -33,11 +36,16 @@ func loadHistory(path string) history {
 }
 
 func readJSON(path string, v any) bool {
-	info, err := os.Lstat(path)
+	f, err := os.OpenFile(path, os.O_RDONLY|unix.O_NOFOLLOW|unix.O_NONBLOCK, 0)
+	if err != nil {
+		return false
+	}
+	defer f.Close()
+	info, err := f.Stat()
 	if err != nil || !info.Mode().IsRegular() || info.Size() > 32<<20 {
 		return false
 	}
-	data, err := os.ReadFile(path)
+	data, err := io.ReadAll(io.LimitReader(f, 32<<20))
 	return err == nil && json.Unmarshal(data, v) == nil
 }
 
@@ -50,7 +58,7 @@ func replace(path string, v any) error {
 }
 
 func writeAtomic(path string, data []byte) error {
-	f, err := os.CreateTemp(filepath.Dir(path), filepath.Base(path)+".*")
+	f, err := os.CreateTemp(filepath.Dir(path), filepath.Base(path)+".himem-*")
 	if err != nil {
 		return err
 	}

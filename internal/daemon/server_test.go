@@ -159,3 +159,20 @@ func TestQueueOrdersBySessionAndChargesGrants(t *testing.T) {
 		t.Fatal("grant was not charged to b", s.turns)
 	}
 }
+
+func TestDamagedHistory(t *testing.T) {
+	root := t.TempDir()
+	path := root + "/history.json"
+	must(t, unix.Mkfifo(path, 0600))
+	if h := loadHistory(path); h.Records == nil || h.Seen == nil {
+		t.Fatal("invalid fallback")
+	}
+	must(t, replace(path, history{Version: 7, Records: map[string]sched.Record{"new": {}}, Seen: map[string]time.Time{}}))
+	if h := loadHistory(path); len(h.Records) > 0 {
+		t.Fatal("read newer history")
+	}
+	must(t, os.WriteFile(path, []byte(`{"Version":1,"Records":{"partial":{}}`), 0600))
+	if h := loadHistory(path); len(h.Records) > 0 {
+		t.Fatal("read partial history")
+	}
+}

@@ -32,6 +32,8 @@ func (s *server) record(j *job, now time.Time) {
 	}
 	row := j.calibration
 	row.Command = j.Command
+	row.Pressure = max(row.Pressure, s.machine.last.Pressure)
+	row.Thermal = max(row.Thermal, s.machine.last.Thermal)
 	row.Run = j.samples.result(j.Job, now, j.exit == 0, s.machine.Machine)
 	row.Wait = j.Started.Sub(j.Submitted)
 	row.Exit = j.exit

@@ -85,7 +85,13 @@ func Run(root string, idle time.Duration) error {
 		return err
 	}
 	defer stop()
-	files, _ := os.ReadDir(root + "/run")
+	if info, err := os.Lstat(root + "/run"); err != nil || !info.IsDir() {
+		return errors.New("missing run folder")
+	}
+	files, err := os.ReadDir(root + "/run")
+	if err != nil {
+		return err
+	}
 	for _, f := range files {
 		if pid, err := strconv.Atoi(f.Name()); err == nil && f.Type()&os.ModeNamedPipe != 0 {
 			unix.Unlink(s.path(pid))
@@ -226,11 +232,11 @@ func watchBell(kq int, path string) (func(), error) {
 func (s *server) path(pid int) string { return s.root + "/run/" + strconv.Itoa(pid) }
 
 func (s *server) greet(pid int) bool {
-	tmp := s.root + "/run/.new"
-	unix.Unlink(tmp)
+	tmp := s.path(pid) + ".himem-" + strconv.Itoa(os.Getpid())
 	if unix.Mkfifo(tmp, 0600) != nil {
 		return false
 	}
+	defer unix.Unlink(tmp)
 	fd, err := unix.Open(tmp, unix.O_NONBLOCK|unix.O_RDWR|unix.O_CLOEXEC|unix.O_NOFOLLOW, 0)
 	if err != nil {
 		return false
@@ -336,10 +342,10 @@ func (s *server) arrive(pid int, project int64, now time.Time, members map[mac.I
 	j.PID, j.ProcessStart = pid, p.Start
 	j.Session = session(p)
 	j.Submitted = now
-	if old, ok := s.history.Places[k.Folder]; ok && now.Sub(old.Left) < 10*time.Minute {
-		j.Submitted = old.Submitted
-	}
-	if _, ok := s.history.Places[k.Folder]; ok {
+	if place, ok := s.history.Places[k.Folder]; ok {
+		if now.Sub(place.Left) < 10*time.Minute {
+			j.Submitted = place.Submitted
+		}
 		delete(s.history.Places, k.Folder)
 		s.saveHistory = true
 	}
