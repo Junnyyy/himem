@@ -1,0 +1,20 @@
+package mac
+
+import (
+	"syscall"
+	_ "unsafe"
+)
+
+// Use the same libSystem entry point as x/sys/unix. Arguments may point
+// into Go memory for the duration of the call.
+//
+//go:linkname call syscall.syscall6
+//go:uintptrescapes
+func call(fn, a1, a2, a3, a4, a5, a6 uintptr) (uintptr, uintptr, syscall.Errno)
+
+//go:cgo_import_dynamic libc_mach_host_self mach_host_self "/usr/lib/libSystem.B.dylib"
+//go:cgo_import_dynamic libc_host_statistics host_statistics "/usr/lib/libSystem.B.dylib"
+//go:cgo_import_dynamic libc_notify_register_check notify_register_check "/usr/lib/libSystem.B.dylib"
+//go:cgo_import_dynamic libc_notify_get_state notify_get_state "/usr/lib/libSystem.B.dylib"
+
+var machHostSelf, hostStatistics, notifyRegisterCheck, notifyGetState uintptr

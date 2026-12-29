@@ -5,6 +5,7 @@ import (
 	"os/exec"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Junnyyy/himem/internal/mac"
 )
@@ -22,4 +23,56 @@ func TestCapacityMatchesSysctl(t *testing.T) {
 	if have := fmt.Sprintf("%d %d", cpus, ram); have != want {
 		t.Errorf("capacity = %s, want %s", have, want)
 	}
+}
+
+func TestMachine(t *testing.T) {
+	read := func() mac.Reading {
+		r, err := mac.ReadMachine()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return r
+	}
+	before := read()
+	out, err := exec.Command("/usr/sbin/sysctl", "-n", "hw.pagesize", "vm.compressor.swapper.swapouts_total", "kern.memorystatus_vm_pressure_level").Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var page, swaps int64
+	var pressure uint32
+	if _, err := fmt.Fscan(strings.NewReader(string(out)), &page, &swaps, &pressure); err != nil {
+		t.Fatal(err)
+	}
+	out, err = exec.Command("/usr/bin/notifyutil", "-g", "com.apple.system.thermalpressurelevel").Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var key string
+	var thermal uint64
+	if _, err := fmt.Sscan(string(out), &key, &thermal); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(150 * time.Millisecond)
+	after := read()
+	_, ram, err := mac.Capacity()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if after.Free < 0 || after.Free > ram || int64(after.Free)%page != 0 {
+		t.Errorf("invalid free memory %d", after.Free)
+	}
+	if int64(before.SwapOut) > swaps*page || int64(after.SwapOut) < swaps*page {
+		t.Errorf("sysctl swapout bytes %d outside [%d, %d]", swaps*page, before.SwapOut, after.SwapOut)
+	}
+	if before.Pressure != pressure && after.Pressure != pressure {
+		t.Errorf("pressure %d, sysctl %d", after.Pressure, pressure)
+	}
+	if !before.ThermalKnown || !after.ThermalKnown || (before.Thermal != thermal && after.Thermal != thermal) {
+		t.Errorf("thermal %d (known %t), notifyutil %d", after.Thermal, after.ThermalKnown, thermal)
+	}
+	busy := after.BusySince(before)
+	if !(busy > 0 && busy <= 1) {
+		t.Errorf("CPU busy share %g", busy)
+	}
+	t.Logf("free %d, swapped out %d, pressure %d, thermal %d, busy %.3f", after.Free, after.SwapOut, after.Pressure, after.Thermal, busy)
 }
