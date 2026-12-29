@@ -39,8 +39,6 @@ func (c Config) Uninstall() error {
 		}
 		rec = &record{}
 	}
-	files := c.everywhere(rec)
-	c.tidy(files)
 
 	var errs []error
 	for _, e := range rec.Files {
@@ -62,7 +60,7 @@ func (c Config) Uninstall() error {
 	}
 	if plist := rec.file(c.plistPath()); plist != nil {
 		if err := c.clean(*plist); err != nil {
-			return err
+			return fmt.Errorf("%w. Correct this and run uninstall again", err)
 		}
 	}
 	if err := c.daemonGone(); err != nil {
@@ -72,6 +70,7 @@ func (c Config) Uninstall() error {
 		return err
 	}
 
+	files := c.everywhere(rec)
 	for _, file := range files {
 		here = c.nameLeft(file) || here
 	}
@@ -79,6 +78,7 @@ func (c Config) Uninstall() error {
 		c.say("himem is not installed.")
 		return nil
 	}
+	c.nameStrays(files)
 	c.say("himem is removed. Commands that were waiting run now, unscheduled.")
 	return nil
 }

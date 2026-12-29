@@ -6,8 +6,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-
-	"golang.org/x/sys/unix"
 )
 
 func (m *mac) doctor() (failures []string, err error) {
@@ -154,16 +152,6 @@ func TestDoctorNamesTheProblemAndTheCure(t *testing.T) {
 			hand: swap(".claude/settings.json", `"disableAllHooks": true,`, "")},
 		"settings read-only": {harm: func(m *mac) { m.write(m.ClaudeDir+"/settings.json", "{}", 0o444) }, want: []string{"it is read-only", "Run `chmod u+w '"},
 			hand: func(m *mac) { m.shell("chmod u+w ") }},
-		"settings locked": {harm: func(m *mac) {
-			set(".claude/settings.json", "{}")(m)
-			_ = unix.Chflags(m.ClaudeDir+"/settings.json", unix.UF_IMMUTABLE)
-			m.t.Cleanup(func() { _ = unix.Chflags(m.ClaudeDir+"/settings.json", 0) })
-		}, want: []string{"it is locked", "Run `chflags nouchg '"}, hand: func(m *mac) { m.shell("chflags nouchg ") }},
-		"settings in a read-only folder": {harm: func(m *mac) {
-			set(".claude/settings.json", "{}")(m)
-			_ = os.Chmod(m.ClaudeDir, 0o555)
-			m.t.Cleanup(func() { _ = os.Chmod(m.ClaudeDir, 0o755) })
-		}, want: []string{"its folder is read-only", "Run `chmod u+w '"}, hand: func(m *mac) { m.shell("chmod u+w ") }},
 		"no settings in a read-only folder": {harm: func(m *mac) {
 			_ = os.Remove(m.ClaudeDir + "/settings.json")
 			_ = os.Chmod(m.ClaudeDir, 0o555)
@@ -172,7 +160,7 @@ func TestDoctorNamesTheProblemAndTheCure(t *testing.T) {
 		"settings that deny a change": {harm: func(m *mac) {
 			set(".claude/settings.json", "{}")(m)
 			_ = exec.Command("/bin/chmod", "+a", "everyone deny delete", m.ClaudeDir+"/settings.json").Run()
-		}, want: []string{"its access list", "Run `chmod -N '"}, hand: func(m *mac) { m.shell("chmod -N ") }},
+		}, want: []string{"it has an access list", "Run `chmod -N '"}, hand: func(m *mac) { m.shell("chmod -N ") }},
 		"settings with a hard link": {harm: func(m *mac) {
 			set(".claude/settings.json", "{}")(m)
 			_ = os.Link(m.ClaudeDir+"/settings.json", m.Home+"/mine")

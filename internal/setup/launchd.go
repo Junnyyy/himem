@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"time"
@@ -47,12 +48,18 @@ func (c Config) plist() string {
 func (c Config) plistMark() mark {
 	path := c.at("bin", "himem")
 	program := "<string>" + escape(path) + "</string>"
+	// `defaults write` turns the file into a binary one.
+	binary := func(text string) bool {
+		cmd := exec.Command("/usr/bin/plutil", "-extract", "ProgramArguments.0", "raw", "-o", "-", "-")
+		cmd.Stdin = strings.NewReader(text)
+		out, err := cmd.Output()
+		return err == nil && strings.TrimSuffix(string(out), "\n") == path
+	}
 	return mark{
 		what:    "that file",
 		current: func(text string) bool { return text == c.plist() },
 		has: func(text string) bool {
-			// `defaults write` turns the file into a binary one.
-			return strings.Contains(text, program) || strings.HasPrefix(text, "bplist") && strings.Contains(text, path)
+			return strings.Contains(text, program) || strings.HasPrefix(text, "bplist") && binary(text)
 		},
 		add: func(text string) (string, error) {
 			if text != "" {

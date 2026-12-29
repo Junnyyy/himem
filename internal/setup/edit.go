@@ -2,6 +2,7 @@ package setup
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -46,6 +47,10 @@ func (c Config) everywhere(rec *record) (files []target) {
 	if rec != nil {
 		for _, e := range rec.Files {
 			files = append(files, target{e.Path, e.Kind})
+			if e.Kind == "codex" {
+				c.CodexDir = filepath.Dir(e.Path)
+				files = append(files, target{c.codexOverride(), "codex"})
+			}
 		}
 	}
 	seen := map[target]bool{}
@@ -79,7 +84,7 @@ func (c Config) plan(rec *record, file target) (*edit, error) {
 	if mark.has(without.text) {
 		return nil, leave{"it holds a himem entry that is not the one himem wrote", "Delete " + mark.what}
 	}
-	check := func() error { return writable(filepath.Dir(file.path)) }
+	check := func() error { return roomIn(filepath.Dir(file.path)) }
 	if now.exists {
 		check = func() error { return editable(file.path) }
 	}
@@ -124,19 +129,24 @@ func (c Config) takeOut(e entry, now content) (content, error) {
 	return content{true, rest}, nil
 }
 
-// clean takes one recorded entry out of its file.
+// clean takes one recorded entry out of its file. It fails if only an obstacle is in the way: the
+// record has to stay until the entry is out. It leaves an entry that the person has changed.
 func (c Config) clean(e entry) error {
 	now, err := read(e.Path)
 	if err != nil {
 		return err
 	}
 	rest, err := c.takeOut(e, now)
+	why := leave{}
+	if errors.As(err, &why) {
+		c.say("Left %s alone: %s.", c.short(e.Path), why)
+		return nil
+	}
 	if err == nil {
 		err = swap(e.Path, now, rest, 0)
 	}
-	if why := (leave{}); errors.As(err, &why) {
-		c.say("Left %s alone: %s.", c.short(e.Path), why)
-		return nil
+	if errors.As(err, &why) {
+		return fmt.Errorf("%s: %w. %s", c.short(e.Path), why, why.cure)
 	}
 	switch {
 	case err != nil || rest == now:

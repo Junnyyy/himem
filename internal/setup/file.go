@@ -12,8 +12,12 @@ import (
 )
 
 const (
-	cloneACL = 4       // CLONE_ACL in sys/clonefile.h
-	deleteOK = 1 << 12 // _DELETE_OK in sys/unistd.h
+	cloneACL = 4 // CLONE_ACL in sys/clonefile.h
+
+	// From sys/unistd.h. For a folder, add a file to it and remove one from it.
+	addOK    = 1 << 10 // _WRITE_OK
+	deleteOK = 1 << 12 // _DELETE_OK
+	removeOK = 1 << 14 // _RMFILE_OK
 )
 
 // content is what a path holds. The zero value is no file.
@@ -119,37 +123,51 @@ func editable(path string) error {
 	if err := unix.Stat(path, &st); err != nil {
 		return err
 	}
-	if int(st.Uid) != os.Getuid() {
+	dir := filepath.Dir(path)
+	switch {
+	case int(st.Uid) != os.Getuid(): // an edit would make it the person's
 		return leave{"it belongs to another user", "Put a file of your own in its place"}
-	}
-	if st.Flags&unix.UF_IMMUTABLE != 0 {
-		return leave{"it is locked", "Run `chflags nouchg " + quote(path) + "`"}
-	}
-	if st.Nlink > 1 {
+	case st.Nlink > 1:
 		return leave{"it has several hard links, and an edit would part them", "Replace it with a copy or a symbolic link"}
+	case unix.Access(path, unix.W_OK) != nil:
+		return obstacle("it", path)
+	case unix.Access(path, deleteOK) == nil:
+		return roomIn(dir)
+	case unix.Access(dir, removeOK) != nil:
+		return obstacle("its folder", dir)
 	}
-	if unix.Access(path, unix.W_OK) != nil {
-		return leave{"it is read-only", "Run `chmod u+w " + quote(path) + "`"}
+	return obstacle("it", path)
+}
+
+// roomIn returns a leave for a folder in which himem cannot make a file. W_OK would also ask for
+// the right to make folders, which himem does not need.
+func roomIn(dir string) error {
+	if isDir(dir) && unix.Access(dir, addOK) != nil {
+		return obstacle("its folder", dir)
 	}
-	if err := writable(filepath.Dir(path)); err != nil {
+	return nil
+}
+
+// obstacle finds out why macOS does not let himem change what is at path.
+func obstacle(what, path string) error {
+	var st unix.Stat_t
+	if err := unix.Stat(path, &st); err != nil {
 		return err
 	}
-	if unix.Access(path, deleteOK) != nil {
-		return leave{"its access list forbids to replace it", "Run `chmod -N " + quote(path) + "`, which removes the list"}
+	switch {
+	case int(st.Uid) != os.Getuid():
+		return leave{what + " belongs to another user", "Get the right to write there, or use a folder of your own"}
+	case st.Flags&(unix.UF_IMMUTABLE|unix.UF_APPEND) != 0:
+		return leave{what + " is locked", "Run `chflags nouchg,nouappnd " + quote(path) + "`"}
+	case st.Mode&unix.S_IWUSR == 0:
+		return leave{what + " is read-only", "Run `chmod u+w " + quote(path) + "`"}
 	}
-	return nil
+	return leave{what + " has an access list that forbids the change", "Run `chmod -N " + quote(path) + "`, which removes the list"}
 }
 
-// writable returns a leave for a folder in which himem cannot make a file.
-func writable(dir string) error {
-	if isDir(dir) && unix.Access(dir, unix.W_OK) != nil {
-		return leave{"its folder is read-only", "Run `chmod u+w " + quote(dir) + "`"}
-	}
-	return nil
-}
-
-// tidy deletes what a killed run left beside these files: the new text, on its way to the name.
-func (c Config) tidy(files []target) {
+// nameStrays names what a killed run may have left beside these files: the new text, on its way to
+// the name. A name does not prove who made a file, so himem does not delete it.
+func (c Config) nameStrays(files []target) {
 	for _, file := range files {
 		paths := []string{file.path}
 		if real, err := filepath.EvalSymlinks(file.path); err == nil && real != file.path {
@@ -157,20 +175,11 @@ func (c Config) tidy(files []target) {
 		}
 		for _, path := range paths {
 			dir, name := filepath.Split(path)
-			entries, err := os.ReadDir(dir)
-			if err != nil {
-				continue // the edit itself says what is wrong
-			}
+			entries, _ := os.ReadDir(dir)
 			for _, e := range entries {
-				if !e.Type().IsRegular() || !temporary.MatchString(e.Name()) || temporary.ReplaceAllString(e.Name(), "") != name {
-					continue
+				if e.Type().IsRegular() && temporary.MatchString(e.Name()) && temporary.ReplaceAllString(e.Name(), "") == name {
+					c.say("%s looks like a copy of %s that a stopped run of himem left. If you do not need it, delete it.", c.short(dir+e.Name()), name)
 				}
-				left := c.short(dir + e.Name())
-				if err := os.Remove(dir + e.Name()); err != nil {
-					c.say("A stopped run left %s, and himem cannot delete it: %v", left, err)
-					continue
-				}
-				c.say("Deleted %s, which a stopped run had left", left)
 			}
 		}
 	}

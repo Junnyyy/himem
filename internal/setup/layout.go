@@ -28,7 +28,7 @@ var (
 )
 
 var (
-	temporary = regexp.MustCompile(`\.himem-[0-9]+$`) // a file on its way to its name
+	temporary = regexp.MustCompile(`\.himem-[0-9]{1,10}$`) // a file on its way to its name
 	reply     = regexp.MustCompile(`^run/[0-9]+$`)
 )
 

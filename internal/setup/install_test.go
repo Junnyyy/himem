@@ -472,6 +472,13 @@ func TestUninstallNamesEveryEntryItLeaves(t *testing.T) {
 		"in the file that Codex reads first": {func(m *mac) {
 			m.write(m.CodexDir+"/AGENTS.override.md", "# Mine\n"+codexText+"\n", 0o644)
 		}, []string{".codex/AGENTS.override.md"}},
+		"in that file, where CODEX_HOME pointed before": {func(m *mac) {
+			m.uninstall()
+			m.CodexDir = m.Home + "/other"
+			m.write(m.CodexDir+"/AGENTS.override.md", codexText+"\n", 0o644)
+			m.install()
+			m.CodexDir = m.Home + "/.codex"
+		}, []string{"other/AGENTS.override.md"}},
 		"in the usual folders, after the record is lost and the variables are set": {func(m *mac) {
 			_ = os.Remove(m.at(recordName))
 			m.write(m.Home+"/other/x", "", 0o644)
@@ -502,57 +509,39 @@ func TestUninstallNamesEveryEntryItLeaves(t *testing.T) {
 	}
 }
 
-// A run that is killed while it writes leaves the new text beside the file, under another name.
-func TestLeftoversOfAKilledRunGo(t *testing.T) {
+// A run that is killed while it writes leaves the new text beside the file, under another name. A
+// person's backup can have such a name too, so himem only names it.
+func TestStrayCopiesAreNamedAndStay(t *testing.T) {
 	t.Parallel()
 	const link = "dotfiles/zshenv"
-	for _, run := range []string{"install", "uninstall"} {
-		t.Run(run, func(t *testing.T) {
-			t.Parallel()
-			m := newMac(t, map[string]string{
-				link: "export A=1\n", ".claude/settings.json": "{}", ".codex/AGENTS.md": "# Mine\n", "Library/LaunchAgents/mine": "",
-				".zshenv.himem-mine": "mine", ".zshenv.himem-12.bak": "mine", ".bashrc.himem-12": "mine", // a person's
-			})
-			if err := os.Symlink(m.Home+"/"+link, m.Home+"/.zshenv"); err != nil {
-				t.Fatal(err)
-			}
-			before := m.tree()
-			if run == "uninstall" {
-				m.install()
-			}
-			left := []string{link, ".zshenv", ".zlogin", ".claude/settings.json", ".codex/AGENTS.md", "Library/LaunchAgents/dev.himem.plist"}
-			for _, name := range left {
-				m.write(m.Home+"/"+name+".himem-12", "half", 0o600)
-			}
-			do := map[string]func() string{"install": m.install, "uninstall": m.uninstall}[run]
-			out := do()
-			for _, name := range left {
-				if !strings.Contains(out, "Deleted ~/"+name+".himem-12, which a stopped run had left") {
-					t.Errorf("%s did not name %s:\n%s", run, name, out)
-				}
-			}
-			if run == "install" {
-				if out := m.install(); !strings.Contains(out, "Nothing changed") {
-					t.Errorf("the second install said\n%s", out)
-				}
-				m.uninstall()
-			}
-			m.same(run, before)
-		})
-	}
-}
-
-func TestALeftoverThatCannotBeDeletedStopsNothing(t *testing.T) {
-	t.Parallel()
-	m := newMac(t, map[string]string{".codex/AGENTS.md": "# Mine\n", ".codex/AGENTS.md.himem-12": "half"})
-	if err := os.Chmod(m.CodexDir, 0o555); err != nil {
+	m := newMac(t, map[string]string{
+		link: "export A=1\n", ".codex/AGENTS.md": "# Mine\n",
+		link + ".himem-12": "half", ".zshenv.himem-20261229": "mine", ".codex/AGENTS.md.himem-4294967295": "half",
+		".zshenv.himem-mine": "mine", ".zshenv.himem-12.bak": "mine", ".zshenv.himem-20261229093015": "mine", ".bashrc.himem-12": "mine",
+	})
+	if err := os.Symlink(m.Home+"/"+link, m.Home+"/.zshenv"); err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = os.Chmod(m.CodexDir, 0o755) })
-	out := m.install()
-	if !strings.Contains(out, "A stopped run left ~/.codex/AGENTS.md.himem-12, and himem cannot delete it") || !m.loaded {
-		t.Errorf("job loaded %t, install said\n%s", m.loaded, out)
+	before := m.tree()
+	if out := m.uninstall(); out != "himem is not installed.\n" {
+		t.Errorf("uninstall without himem said\n%s", out)
 	}
+	for name, run := range map[string]func() string{"install": m.install, "uninstall": m.uninstall} {
+		if name == "uninstall" {
+			m.install()
+		}
+		out := run()
+		for _, name := range []string{link + ".himem-12", ".zshenv.himem-20261229", ".codex/AGENTS.md.himem-4294967295"} {
+			if !strings.Contains(out, "~/"+name+" looks like a copy of ") {
+				t.Errorf("%s was not named:\n%s", name, out)
+			}
+		}
+		if n := strings.Count(out, "looks like a copy"); n != 3 {
+			t.Errorf("%d copies were named:\n%s", n, out)
+		}
+	}
+	m.uninstall()
+	m.same("both", before)
 }
 
 func TestANewerRecordStopsEverything(t *testing.T) {
@@ -1176,6 +1165,36 @@ func TestLinkedFoldersAreNotFollowed(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestABinaryPlist(t *testing.T) {
+	t.Parallel()
+	binary := func(m *mac) {
+		if out, err := exec.Command("/usr/bin/plutil", "-convert", "binary1", m.plistPath()).CombinedOutput(); err != nil {
+			t.Fatalf("%v %s", err, out)
+		}
+	}
+	t.Run("in a home that is not ASCII", func(t *testing.T) {
+		t.Parallel()
+		m := newMac(t, map[string]string{"jörg/.codex/x": ""})
+		m.Home += "/jörg"
+		m.ClaudeDir, m.CodexDir, m.ZshDir = m.Home+"/.claude", m.Home+"/.codex", m.Home
+		m.install()
+		binary(m)
+		if out := m.uninstall(); m.loaded || !strings.Contains(out, "himem is still in ~/Library/LaunchAgents/dev.himem.plist") {
+			t.Errorf("job loaded %t, uninstall said\n%s", m.loaded, out)
+		}
+	})
+	t.Run("of someone else", func(t *testing.T) {
+		t.Parallel()
+		m := newMac(t, nil)
+		m.write(m.plistPath(), strings.Replace(m.plist(), "/bin/himem<", "/bin/himem-mine<", 1), 0o644)
+		binary(m)
+		m.loaded = true
+		if out := m.uninstall(); !m.loaded {
+			t.Errorf("uninstall removed the job and said\n%s", out)
+		}
+	})
 }
 
 func TestAnotherHomesRecordIsNotRead(t *testing.T) {
