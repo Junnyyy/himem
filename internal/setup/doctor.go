@@ -62,10 +62,6 @@ func (d *checkup) report(ok bool, good, bad, action string) {
 
 // files reports whether there is an installation to check further.
 func (d *checkup) files() bool {
-	if exists(d.at()) && !isFolder(d.at()) {
-		d.fail(d.short(d.at())+" is not what himem made", moveAway)
-		return false
-	}
 	before := d.failed
 	for _, own := range layout {
 		path := d.at(own.name)
@@ -85,6 +81,9 @@ func (d *checkup) files() bool {
 			d.fail(name+" is missing", "Run `himem uninstall`, then `himem install`")
 		case info.Mode().Type() != own.mode.Type():
 			d.fail(name+" is not what himem made", moveAway)
+			if own.mode.IsDir() {
+				return false // what lies below it is not himem's to read
+			}
 		case info.Mode().Perm() != own.mode.Perm():
 			d.fail(name+" has the wrong mode", reinstall)
 		case own.name == "bin/himem" && info.Size() == 0:

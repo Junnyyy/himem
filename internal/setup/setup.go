@@ -39,7 +39,18 @@ func (c Config) check() error {
 	return nil
 }
 
-// begin checks the configuration and keeps other installs and uninstalls out until release. A
+// realFolders fails when a folder of himem is something else, such as a link to a folder of the
+// person. Everything below it would then be theirs, the record included.
+func (c Config) realFolders() error {
+	for _, dir := range []string{".", "bin", "run"} {
+		if info, err := os.Lstat(c.at(dir)); err == nil && !info.IsDir() {
+			return notOurs(c.at(dir))
+		}
+	}
+	return nil
+}
+
+// begin checks the configuration and the folders, and keeps other installs and uninstalls out until release. A
 // lock on the home folder itself needs no file, and ends with the process.
 func (c Config) begin() (release func(), err error) {
 	if err := c.check(); err != nil {
@@ -56,11 +67,16 @@ func (c Config) begin() (release func(), err error) {
 		}
 		return nil, fmt.Errorf("%s cannot be locked: %w", c.Home, err)
 	}
-	return func() {
+	release = func() {
 		// Closing is not enough while a child that has yet to exec holds a copy.
 		_ = unix.Flock(int(home.Fd()), unix.LOCK_UN)
 		home.Close()
-	}, nil
+	}
+	if err := c.realFolders(); err != nil {
+		release()
+		return nil, err
+	}
+	return release, nil
 }
 
 // at names a path inside himem's own folder.

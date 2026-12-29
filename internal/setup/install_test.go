@@ -2,6 +2,7 @@ package setup
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"io/fs"
 	"maps"
@@ -513,7 +514,6 @@ func TestAFailedStepUndoesTheRun(t *testing.T) {
 		return func(m *mac) { m.write(filepath.Join(m.Home, name, "x"), "", 0o644) }
 	}
 	for name, breakIt := range map[string]func(*mac){
-		"~/.himem is a file":    func(m *mac) { m.write(m.at(), "", 0o644) },
 		"bell is a file":        func(m *mac) { m.write(m.at("bell"), "", 0o644) },
 		"no binary":             func(m *mac) { m.Binary += "-missing" },
 		"a shim is a real file": func(m *mac) { m.write(m.at("bin", "xcodebuild"), "", 0o755) },
@@ -713,11 +713,30 @@ func TestLinkedFoldersAreNotFollowed(t *testing.T) {
 				t.Errorf("install gave %v", err)
 			}
 			m.same("install", before)
-			if out := m.uninstall(); !strings.Contains(out, "Left ~/.himem: it ") {
-				t.Errorf("uninstall said\n%s", out)
+			if err := m.Uninstall(); err == nil || !strings.Contains(err.Error(), "Move it away") {
+				t.Errorf("uninstall gave %v", err)
 			}
 			m.same("uninstall", before)
+			if failures, _ := m.doctor(); len(failures) == 0 || !strings.Contains(failures[len(failures)-1], "~/"+link+" is not what himem made. Move it away") {
+				t.Errorf("doctor said %q", failures)
+			}
 		})
+	}
+}
+
+func TestAnotherHomesRecordIsNotRead(t *testing.T) {
+	other, m := newMac(t, map[string]string{".claude/x": ""}), newMac(t, nil)
+	other.install()
+	before := other.tree()
+	if err := os.Symlink(other.at(), m.at()); err != nil {
+		t.Fatal(err)
+	}
+	if err := errors.Join(m.Install(), m.Uninstall(), m.Doctor()); strings.Count(fmt.Sprint(err), "\n") != 2 {
+		t.Errorf("not every run failed: %v", err)
+	}
+	other.same("a link to it", before)
+	if !other.loaded {
+		t.Error("the other job was stopped")
 	}
 }
 

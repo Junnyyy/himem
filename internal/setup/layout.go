@@ -21,9 +21,9 @@ type own struct {
 	mode fs.FileMode
 }
 
-// layout is what install makes in ~/.himem, in order. Shims go in bin, and the daemon adds more.
+// layout is what install makes in ~/.himem, in order, folders first. Shims go in bin, and the daemon adds more.
 var layout = []own{
-	{".", folder}, {"queue", 0o600}, {"daemon.lock", 0o600}, {"bell", pipe}, {"run", folder}, {"bin", folder},
+	{".", folder}, {"run", folder}, {"bin", folder}, {"queue", 0o600}, {"daemon.lock", 0o600}, {"bell", pipe},
 	{"bin/himem", 0o755}, {"path.zsh", 0o600}, {recordName, 0o600},
 }
 
@@ -70,11 +70,6 @@ func (c Config) staleShims(wanted []string) (stale []string, err error) {
 	return stale, err
 }
 
-func isFolder(path string) bool {
-	info, err := os.Lstat(path)
-	return err == nil && info.IsDir()
-}
-
 func notOurs(path string) error {
 	return fmt.Errorf("%s is not what himem made. Move it away and run this again", path)
 }
@@ -84,10 +79,6 @@ func notOurs(path string) error {
 func (c Config) removeOwn() error {
 	root := c.at()
 	if !exists(root) {
-		return nil
-	}
-	if !isFolder(root) {
-		c.say("Left %s: it is not a folder that himem made.", c.short(root))
 		return nil
 	}
 	left, err := c.sweep(".")
