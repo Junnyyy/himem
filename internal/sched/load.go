@@ -63,7 +63,7 @@ func measure(s Snapshot) load {
 	l := load{
 		now:     s.Now,
 		machine: s.Machine,
-		room:    s.Machine.Free - max(GiB, s.Machine.RAM/16),
+		room:    s.Machine.Free - s.Machine.floor(),
 		cores:   1.5 * float64(s.Machine.CPUs),
 	}
 	if s.Machine.Hot {

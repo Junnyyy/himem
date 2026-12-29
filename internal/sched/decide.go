@@ -11,42 +11,34 @@ const (
 
 // Decide returns a verdict for each waiting job, in queue order.
 func Decide(s Snapshot) []Decision {
-	waiting := 0
-	for _, j := range s.Jobs {
-		if j.Waiting() {
-			waiting++
-		}
-	}
-	if waiting == 0 {
+	waiting := s.Turns.queue(s.Machine, s.Jobs)
+	if len(waiting) == 0 {
 		return nil
 	}
-
 	l := measure(s)
-	verdicts := make([]Decision, 0, waiting)
-	queue := make([]Job, 0, waiting)
+	verdicts := make([]Decision, 0, len(waiting))
+	blocked := make([]Job, 0, len(waiting))
 	var headWait time.Duration
-	for _, j := range s.Jobs {
-		if !j.Waiting() {
-			continue
-		}
+	for _, j := range waiting {
 		d := Decision{PID: j.PID}
-		if len(queue) == 0 {
+		if len(blocked) == 0 {
 			d.Start, d.Reason = l.admitHead(j)
+			d.Head = d.Start
 		} else {
-			d.Start, d.Reason = l.admitBehind(queue[0], headWait, j)
+			d.Start, d.Reason = l.admitBehind(blocked[0], headWait, j)
 		}
 		if d.Start {
 			l.start(j)
 		} else {
-			queue = append(queue, j)
-			d.Position = len(queue)
+			blocked = append(blocked, j)
+			d.Position = len(blocked)
 			if d.Position == 1 {
-				headWait = l.forecast(queue)[0]
+				headWait = l.forecast(blocked)[0]
 			}
 		}
 		verdicts = append(verdicts, d)
 	}
-	waits := l.forecast(queue)
+	waits := l.forecast(blocked)
 	for i, d := range verdicts {
 		if !d.Start {
 			verdicts[i].Wait = waits[d.Position-1]
@@ -88,6 +80,8 @@ func (l *load) admitBehind(head Job, headWait time.Duration, j Job) (start bool,
 		return false, lack
 	case mayPass(l.now.Sub(head.Submitted), headWait, j.Estimate.Duration):
 		return true, Early
+	case head.Session != j.Session && head.Submitted.After(j.Submitted):
+		return false, NotItsTurn
 	}
 	return false, Behind
 }
