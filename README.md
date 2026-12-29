@@ -26,6 +26,7 @@ echo 'alias himem=~/.himem/bin/himem' >> ~/.zshrc
 ```
 
 - `himem doctor` checks the installation and says how to repair it.
+- `himem report` prints what to send when something seems wrong. It sends nothing. [Testing the beta](BETA.md) says how to use it.
 - `himem uninstall` puts every file back as it was. If you have edited a file since, only what himem added goes.
 
 ## What an agent sees
