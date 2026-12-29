@@ -67,7 +67,7 @@ func (d *checkup) files() bool {
 			d.fail("himem is not installed", reinstall)
 			return false
 		case err != nil:
-			d.fail(name+" is missing", "Run `himem uninstall`, then `himem install`")
+			d.fail(name+" is missing", reinstall)
 		case info.Mode().Type() != own.mode.Type():
 			d.fail(name+" is not what himem made", moveAway)
 			if own.mode.IsDir() {

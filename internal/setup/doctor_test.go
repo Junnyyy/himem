@@ -126,7 +126,7 @@ func TestDoctorNamesTheProblemAndTheCure(t *testing.T) {
 		"not installed":     {harm: remove("bin/himem"), want: []string{"himem is not installed", "Run `himem install`."}},
 		"empty binary":      {harm: replaceOwn("bin/himem", "", 0o755), want: []string{"~/.himem/bin/himem is empty"}},
 		"binary mode":       {harm: mode("bin/himem", 0o644), want: []string{"~/.himem/bin/himem", "wrong mode"}},
-		"no bell":           {harm: remove("bell"), want: []string{"~/.himem/bell", "missing", "`himem uninstall`"}},
+		"no bell":           {harm: remove("bell"), want: []string{"~/.himem/bell", "missing", "Run `himem install`"}},
 		"bell is a file":    {harm: replaceOwn("bell", "", 0o600), want: []string{"~/.himem/bell", "Move it away"}},
 		"no record":         {harm: remove(recordName), want: []string{"installed.json is missing or damaged"}},
 		"damaged record":    {harm: replaceOwn(recordName, "{", 0o600), want: []string{"installed.json is missing or damaged"}},

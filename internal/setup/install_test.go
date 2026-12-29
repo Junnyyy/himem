@@ -167,6 +167,26 @@ var bothAgents = map[string]string{
 	".zshenv":               ". ~/.cargo/env",
 }
 
+// A daemon and its callers meet at these files, so a daemon that holds an old one must end.
+func TestANewBellRestartsTheDaemon(t *testing.T) {
+	t.Parallel()
+	for _, name := range []string{"bell", "queue", "daemon.lock"} {
+		m := newMac(t, nil)
+		m.install()
+		stopped := false
+		m.onBootout = func() { stopped = true }
+		if m.install(); stopped {
+			t.Error("an install that changes nothing stopped the daemon")
+		}
+		if err := os.Remove(m.at(name)); err != nil {
+			t.Fatal(err)
+		}
+		if m.install(); !stopped || !m.loaded {
+			t.Errorf("a new %s: daemon stopped %v, job loaded %v", name, stopped, m.loaded)
+		}
+	}
+}
+
 func TestInstallOnAnEmptyHome(t *testing.T) {
 	t.Parallel()
 	m := newMac(t, nil)
@@ -177,7 +197,7 @@ func TestInstallOnAnEmptyHome(t *testing.T) {
 	}
 	slices.Sort(got)
 	want := []string{
-		"-rw------- /.himem/daemon.lock", "-rw------- /.himem/installed.json", "-rw------- /.himem/path.zsh", "-rw------- /.himem/queue",
+		"-rw------- /.himem/daemon.lock", "-rw------- /.himem/installed.json", "-rw------- /.himem/path", "-rw------- /.himem/path.zsh", "-rw------- /.himem/queue",
 		"-rw-r--r-- /Library/LaunchAgents/dev.himem.plist", "-rwxr-xr-x /.himem/bin/himem",
 		"Lrwxr-xr-x /.himem/bin/cargo", "Lrwxr-xr-x /.himem/bin/go", "Lrwxr-xr-x /.himem/bin/xcodebuild",
 		"drwx------ /.himem", "drwx------ /.himem/bin", "drwx------ /.himem/run",

@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"golang.org/x/sys/unix"
@@ -15,6 +16,7 @@ type installer struct {
 	Config
 	rec     *record
 	changed bool
+	split   bool // a running daemon holds an older queue, bell or lock
 }
 
 type step struct {
@@ -83,7 +85,7 @@ func (in *installer) files() error {
 	if in.rec == nil {
 		in.rec = &record{Version: recordVersion}
 	}
-	text := map[string]string{"bin/himem": string(binary), "path.zsh": pathZsh}
+	text := map[string]string{"bin/himem": string(binary), "path.zsh": pathZsh, "path": in.Path}
 	for _, own := range ownFiles {
 		if err := in.make(own, text[own.name]); err != nil {
 			return err
@@ -120,6 +122,7 @@ func (in *installer) make(own own, text string) error {
 	if done != "" {
 		in.did(done, in.short(path))
 	}
+	in.split = in.split || done == "Created %s" && slices.Contains([]string{"queue", "daemon.lock", "bell"}, own.name)
 	if text == "" {
 		return nil
 	}
@@ -188,7 +191,7 @@ func (in *installer) job() error {
 		}
 		change = &edit{now, now, entry{file.path, file.kind, true, []byte(now.text), []byte(now.text)}}
 	}
-	if change == nil && on {
+	if change == nil && on && !in.split {
 		return nil
 	}
 	if on {

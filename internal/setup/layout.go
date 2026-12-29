@@ -23,7 +23,7 @@ type own struct {
 // and then the files, in this order.
 var (
 	ownFolders = []own{{".", folder}, {"run", folder}, {"bin", folder}}
-	ownFiles   = []own{{"queue", 0o600}, {"daemon.lock", 0o600}, {"bell", pipe}, {"bin/himem", 0o755}, {"path.zsh", 0o600}}
+	ownFiles   = []own{{"queue", 0o600}, {"daemon.lock", 0o600}, {"bell", pipe}, {"bin/himem", 0o755}, {"path.zsh", 0o600}, {"path", 0o600}}
 	laterFiles = []own{{recordName, 0o600}, {"state.json", 0o600}, {"history.json", 0o600}, {"runs.jsonl", 0o600}}
 )
 
