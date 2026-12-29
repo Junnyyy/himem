@@ -24,7 +24,7 @@ Install himem, then use your coding agents as you always do. himem keeps its own
    ~/.himem/bin/himem doctor
    ```
 
-3. Quit your agent sessions and start new ones. A session that was open before the installation does not use himem.
+3. Quit your agent sessions and start new ones. An older session may not use himem, or may not know what its messages mean.
 
 ## Use your Mac as usual
 
@@ -41,13 +41,15 @@ You do not have to notice or write down anything. himem keeps notes on the last 
 1. Make the report. This saves it on your desktop and shows it in Finder:
 
    ```sh
-   ~/.himem/bin/himem report > ~/Desktop/himem-report.txt; open -R ~/Desktop/himem-report.txt
+   ~/.himem/bin/himem report > ~/Desktop/himem-report.txt && open -R ~/Desktop/himem-report.txt
    ```
+
+   It can take up to a minute if your shell starts slowly.
 
    Or paste this to an agent:
 
    ```
-   Run `himem report > ~/Desktop/himem-report.txt`, then `open -R ~/Desktop/himem-report.txt`. Do not send the file anywhere. Tell me in two sentences what its summary says.
+   Run `himem report > ~/Desktop/himem-report.txt`, then `open -R ~/Desktop/himem-report.txt`. If you cannot write to the desktop, save it in $TMPDIR and give me the full path. Do not send the file anywhere. Tell me in two sentences what its summary says.
    ```
 
 2. Send the file to the person who invited you, in any way you like: a message, AirDrop, or email.
@@ -61,7 +63,7 @@ Send a report after two or three days, and whenever one of these happens:
 - An agent gave up on a queued command, or called it a failure.
 - A command failed that works without himem. To run one without himem, put `HIMEM=off` in front, as in `HIMEM=off cargo test`.
 
-A report cannot show that your Mac felt slow while no agent command ran, or what an agent said. Your sentence is the only record of that.
+A report cannot show that your Mac felt slow, or what an agent said. It also misses a command that printed "without scheduling, because himem is not answering". Your sentence is the only record of these.
 
 ## What a report holds
 
@@ -69,22 +71,22 @@ himem has no network code. Nothing leaves your Mac unless you send it.
 
 | In the report | Not in the report |
 |---|---|
-| The first words of each command, such as `pnpm test`, up to the first flag. These can name a project or a script. | Flags, and all that follows them |
-| When it ran, why it waited, and the memory and time it took | The output of commands, and your code |
+| The first words of each command, such as `pnpm test`, up to the first flag or web address. These can name a project or a script. | Flags and web addresses, and all that follows them |
+| Which agent ran it and when, why it waited, the memory and time it took, its exit code, and its process number | The output of commands, and your code |
 | The model of your Mac, its memory, and its macOS version | The folder that a command ran in |
-| The result of `himem doctor`, which names your settings files | What is in your settings files |
+| The result of `himem doctor`, which names your settings files | What is in your settings files, except the name of a setting that himem cannot read |
 
-The report is plain text, so you can read it first. Do not send the folder `~/.himem` itself. Its file `installed.json` holds copies of your shell and agent settings, and those can hold secrets.
+The report is plain text. Read the list under COMMANDS before you send it, because a password that was typed as a plain word would be in it. Do not send the folder `~/.himem` itself. Its file `installed.json` holds copies of your shell and agent settings, and those can hold secrets.
 
 ## Update
 
-In the `himem` folder that you cloned:
+Quit your agent sessions and their dev servers, and wait five minutes, so that the old himem stops. Then run this in the `himem` folder that you cloned:
 
 ```sh
 git pull && go build -trimpath -o himem . && ./himem install
 ```
 
-Then start new agent sessions. himem keeps its notes.
+Start new agent sessions. himem keeps its notes.
 
 ## Stop
 
