@@ -67,12 +67,14 @@ type Snapshot struct {
 type Reason string
 
 const (
-	Fits  Reason = "fits"
-	Alone Reason = "alone" // nothing else is progressing, so waiting would not help
-	Small Reason = "small"
-	Early Reason = "early" // passes a blocked head without delaying it
+	Fits    Reason = "fits"
+	Alone   Reason = "alone"   // no running job makes progress, so waiting would not help
+	Settled Reason = "settled" // running jobs show no sign of ending, so waiting would not help
+	Small   Reason = "small"
+	Early   Reason = "early" // passes a blocked head without delaying it
 
-	NeedsMemory Reason = "memory"
+	NeedsMemory Reason = "memory" // held by running jobs
+	NeedsApps   Reason = "apps"   // memory held by the person's apps
 	NeedsCores  Reason = "cores"
 	TooHot      Reason = "hot"
 	MemoryShort Reason = "short"

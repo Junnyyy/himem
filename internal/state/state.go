@@ -15,6 +15,21 @@ type State struct {
 	Machine   sched.Machine
 	ForAgents sched.Bytes // room left after the floor and what running jobs have yet to use
 	Jobs      []Job
+	Recent    []Past // the last 20 to finish or to give up waiting, newest first
+}
+
+// Past is a command that is no longer scheduled. Started is zero if it never ran.
+type Past struct {
+	PID         int
+	Command     string
+	Folder      string
+	Agent       string
+	Submitted   time.Time
+	Started     time.Time
+	Ended       time.Time
+	Peak        sched.Bytes
+	Exit        int // exit code, or 128 plus the signal
+	Unscheduled bool
 }
 
 // Job is a sched.Job with what a person or an agent needs to recognise it.
