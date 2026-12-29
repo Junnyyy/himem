@@ -2,7 +2,7 @@
 
  Memory  16.0 GB                                   room for new commands 4.3 GB
  ▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓··························
- ▓ apps and macOS 10.7   █ agents now  0.0   ▒ agents soon  0.0   · free  5.3
+ ▓ apps and macOS 10.7   █ agents now  0.0   ▒ agents soon  0.0   · left  5.3
 
  Processor  ··········  agents use  0.0 of 10 cores
 

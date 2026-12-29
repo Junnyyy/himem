@@ -21,7 +21,7 @@ func TestScreens(t *testing.T) {
 		{"first-run", 100, 24}, {"turns", 100, 24}, {"crowded", 80, 24}, {"crowded", 120, 50}, {"names", 110, 24},
 	} {
 		s := example(t, c.name)
-		lines := screen(s, nil, noon, c.w, c.h, pen{home: sam.home, sessions: sessions{}.meet(s.Jobs)})
+		lines := screen(view{State: s}, nil, noon, c.w, c.h, pen{home: sam.home, sessions: sessions{}.meet(s.Jobs)})
 		golden(t, fmt.Sprintf("top-%s-%dx%d.txt", c.name, c.w, c.h), uncoded(strings.Join(lines, "\n"))+"\n")
 	}
 }
@@ -60,7 +60,7 @@ func TestSessionsKeepTheirLetters(t *testing.T) {
 	for i := range s.Jobs {
 		s.Jobs[i].Session = "one"
 	}
-	if top := strings.Join(screen(s, nil, noon, 80, 24, pen{sessions: sessions{"one"}}), "\n"); strings.Contains(top, "A Claude") {
+	if top := strings.Join(screen(view{State: s}, nil, noon, 80, 24, pen{sessions: sessions{"one"}}), "\n"); strings.Contains(top, "A Claude") {
 		t.Errorf("a letter for the only session:\n%s", top)
 	}
 }
@@ -77,8 +77,8 @@ func TestEveryWindowSize(t *testing.T) {
 	for name, s := range states {
 		for w := range 150 {
 			for _, h := range []int{0, 1, 2, 5, 9, 17, 18, 19, 25, 39} {
-				colour := screen(s, nil, noon, w, h, pen{colour: true})
-				bare := screen(s, nil, noon, w, h, pen{})
+				colour := screen(view{State: s}, nil, noon, w, h, pen{colour: true})
+				bare := screen(view{State: s}, nil, noon, w, h, pen{})
 				if len(bare) != h {
 					t.Fatalf("%s at %dx%d has %d lines", name, w, h, len(bare))
 				}
@@ -95,5 +95,28 @@ func TestEveryWindowSize(t *testing.T) {
 				}
 			}
 		}
+	}
+}
+
+// Every command is on the screen or in a count, however small the window.
+func TestSmallWindowsCountWhatTheyHide(t *testing.T) {
+	s := example(t, "typical")
+	for h := 11; h < 24; h++ {
+		text := uncoded(strings.Join(screen(view{State: s}, nil, noon, 40, h, pen{}), "\n"))
+		if !strings.Contains(text, "cargo test") && !strings.Contains(text, "Waiting  2 commands") && !strings.Contains(text, "and 1 more") {
+			t.Errorf("40x%d hides a waiting command:\n%s", h, text)
+		}
+	}
+}
+
+// Footprints count compressed memory at full size, so together they can exceed the memory in use.
+func TestLegendShowsWhatWasMeasured(t *testing.T) {
+	s := example(t, "typical")
+	s.Machine.Free, s.ForAgents = 4*sched.GiB, sched.Room(sched.Snapshot{Machine: sched.Machine{CPUs: 10, RAM: 16 * sched.GiB, Free: sched.GiB}})
+	s.Jobs = s.Jobs[:1]
+	s.Jobs[0].Footprint = 14 * sched.GiB
+	text := uncoded(strings.Join(screen(view{State: s}, nil, noon, 100, 24, pen{}), "\n"))
+	if want := "apps and macOS    -   █ agents now 14.0   ▒ agents soon  3.0   · left  1.0"; !strings.Contains(text, want) {
+		t.Errorf("no %q in\n%s", want, text)
 	}
 }

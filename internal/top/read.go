@@ -11,13 +11,12 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"strings"
 	"time"
-	"unicode"
 
 	"github.com/Junnyyy/himem/internal/mac"
 	"github.com/Junnyyy/himem/internal/sched"
 	"github.com/Junnyyy/himem/internal/state"
+	"github.com/Junnyyy/himem/internal/words"
 )
 
 // The daemon writes at least every 30 s while it has a job, and not at all without one. An older
@@ -50,7 +49,8 @@ func load(dir string) ([]byte, error) {
 	return nil, errUnused
 }
 
-// parse is the boundary: what it returns is safe to draw and to divide by.
+// parse is the boundary: what it returns is safe to draw and to divide by. Only the folders are
+// as the daemon wrote them, because place compares them with real ones.
 func parse(data []byte) (state.State, error) {
 	var s state.State
 	var format struct{ Version int }
@@ -64,54 +64,42 @@ func parse(data []byte) (state.State, error) {
 	if err := json.Unmarshal(data, &s); err != nil || s.Version != state.Version || s.Machine.RAM <= 0 || s.Machine.CPUs <= 0 {
 		return state.State{}, damaged
 	}
-	for i := range s.Jobs {
-		clean(&s.Jobs[i].Command, &s.Jobs[i].Folder, &s.Jobs[i].Agent)
+	for i, j := range s.Jobs {
+		s.Jobs[i].Command, s.Jobs[i].Agent = words.Name(j.Command), words.Name(j.Agent)
 	}
-	for i := range s.Recent {
-		clean(&s.Recent[i].Command, &s.Recent[i].Folder, &s.Recent[i].Agent)
+	for i, p := range s.Recent {
+		s.Recent[i].Command, s.Recent[i].Agent = words.Name(p.Command), words.Name(p.Agent)
 	}
 	return s, nil
 }
 
-// clean makes the drawn width of a name certain and keeps a folder called "\x1b[2J" from acting
-// on the terminal. Joiners and variation selectors change an emoji's width from one terminal
-// to the next, so they go.
-func clean(names ...*string) {
-	for _, name := range names {
-		*name = strings.Map(func(r rune) rune {
-			switch {
-			case r == ' ' || unicode.IsGraphic(r) && !unicode.Is(unicode.Variation_Selector, r) && !unicode.IsSpace(r):
-				return r
-			case unicode.In(r, unicode.Cf, unicode.Variation_Selector):
-				return -1
-			}
-			return '?'
-		}, *name)
-	}
+// view is the state as a person or an agent should read it.
+type view struct {
+	state.State
+	ended int // jobs that a stale state holds, and whose own process has ended since
 }
 
-// surviving returns the jobs whose own process still exists.
-func surviving(jobs []state.Job) []state.Job {
-	var left []state.Job
-	for _, j := range jobs {
-		if u, err := mac.ReadUsage(j.PID); err == nil && u.Start == j.ProcessStart {
-			left = append(left, j)
-		}
+// see leaves the jobs of a stale state out when their own process has ended. It counts them,
+// because a job can outlive that process.
+func see(s state.State, now time.Time) view {
+	if !stale(s, now) {
+		return view{State: s}
 	}
-	return left
+	all := len(s.Jobs)
+	s.Jobs = slices.DeleteFunc(slices.Clone(s.Jobs), func(j state.Job) bool {
+		u, err := mac.ReadUsage(j.PID)
+		return err != nil || u.Start != j.ProcessStart
+	})
+	return view{s, all - len(s.Jobs)}
 }
 
-// observe is one look at state.json. In a stale state only surviving jobs remain.
-func observe(dir string, now time.Time) (state.State, error) {
+// observe is one look at state.json.
+func observe(dir string) (state.State, error) {
 	data, err := load(dir)
 	if err != nil {
 		return state.State{}, err
 	}
-	s, err := parse(data)
-	if err == nil && stale(s, now) {
-		s.Jobs = surviving(s.Jobs)
-	}
-	return s, err
+	return parse(data)
 }
 
 // split puts the waiting jobs in queue order. The state holds them in order of arrival, but
@@ -155,7 +143,7 @@ func paceOf(j state.Job, updated time.Time) (p pace, since time.Time) {
 	switch {
 	case j.Slowed:
 		return slow, since
-	case updated.Sub(since) > 15*time.Second:
+	case updated.Sub(since) >= 15*time.Second:
 		return idle, since
 	}
 	return working, since

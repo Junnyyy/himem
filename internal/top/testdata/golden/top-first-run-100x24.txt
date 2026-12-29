@@ -2,7 +2,7 @@
 
  Memory  16.0 GB                                                       room for new commands 0.0 GB
  ▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓█████████████████████████████████······
- ▓ apps and macOS  9.6   █ agents now  5.5   ▒ agents soon  0.0   · free  0.9
+ ▓ apps and macOS  9.6   █ agents now  5.5   ▒ agents soon  0.0   · left  0.9
 
  Processor  ████████████████····  agents use  8.0 of 10 cores
 

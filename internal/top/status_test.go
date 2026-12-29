@@ -1,20 +1,23 @@
 package top
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
+	"unicode"
 
 	"github.com/Junnyyy/himem/internal/sched"
 	"github.com/Junnyyy/himem/internal/state"
 	"github.com/Junnyyy/himem/internal/top/testdata/examples"
+	"github.com/Junnyyy/himem/internal/words"
 )
 
 func TestStatus(t *testing.T) {
 	for name := range examples.All(noon) {
-		text := status(example(t, name), noon, sam)
+		text := status(view{State: example(t, name)}, noon, sam)
 		golden(t, "status-"+name+".txt", text)
 		page(t, name, text)
 	}
@@ -33,13 +36,8 @@ func page(t *testing.T, name, text string) {
 	}
 	// Codex takes a failed command whose output holds one of these for a blocked one.
 	// internal/setup checks its own text for the same list.
-	for _, phrase := range []string{
-		"sandbox", "permission denied", "operation not permitted", "read-only file system",
-		"failed to write file", "seccomp", "landlock",
-	} {
-		if strings.Contains(strings.ToLower(text), phrase) {
-			t.Errorf("%s holds %q", name, phrase)
-		}
+	if phrase := words.Denial.FindString(text); phrase != "" {
+		t.Errorf("%s holds %q", name, phrase)
 	}
 }
 
@@ -104,26 +102,20 @@ func TestMissedExit(t *testing.T) {
 	}
 }
 
-func TestWhyTheStartIsNotKnown(t *testing.T) {
-	waits := state.Job{Decision: sched.Decision{Reason: sched.NeedsMemory}}
-	for want, e := range map[string]sched.Estimate{
-		"not known, because `make` started without scheduling.":                      {},
-		"not known, because `make` has no earlier run that tells how long it takes.": {Memory: 1},
-		"not known, because `make` has run longer than any of its last runs.":        {Duration: 20, Times: [5]time.Duration{time.Second, 9 * time.Second}},
-		"not known.": {Duration: 20, Times: [5]time.Duration{time.Second, 11 * time.Second}},
-	} {
-		runs := state.Job{Job: sched.Job{Started: noon.Add(-10 * time.Second), Estimate: e}, Command: "make"}
-		if got := start(waits, state.State{Updated: noon}, []state.Job{runs}, noon); got != want {
-			t.Errorf("got %q, want %q", got, want)
-		}
-	}
-}
-
 func TestExpectedStart(t *testing.T) {
-	j := state.Job{Decision: sched.Decision{Reason: sched.NeedsMemory, Wait: 98 * time.Second}}
-	for age, want := range map[time.Duration]string{0: "in about 1m40s.", 30 * time.Second: "in about 1m10s.", 98 * time.Second: "any moment now."} {
-		if got := start(j, state.State{Updated: noon}, nil, noon.Add(age)); got != want {
-			t.Errorf("after %v: %q, want %q", age, got, want)
+	predicted, unknown := state.Job{Decision: sched.Decision{Wait: 98 * time.Second}}, state.Job{}
+	for _, c := range []struct {
+		job  state.Job
+		age  time.Duration
+		want string
+	}{
+		{predicted, 0, "in about 1m40s."},
+		{predicted, 30 * time.Second, "in about 1m10s."},
+		{predicted, 98 * time.Second, "not known. The last estimate has passed."},
+		{unknown, 0, "not known yet."},
+	} {
+		if got := start(c.job, noon, noon.Add(c.age)); got != c.want {
+			t.Errorf("after %v: %q, want %q", c.age, got, c.want)
 		}
 	}
 }
@@ -132,17 +124,78 @@ func TestExpectedStart(t *testing.T) {
 func TestUnknownReason(t *testing.T) {
 	s := example(t, "typical")
 	s.Jobs = s.Jobs[len(s.Jobs)-1:]
-	// A first run explains an unknown start, but only for a reason that depends on it.
-	first := s.Jobs[0]
-	first.Started, first.ProgressAt = noon, noon
 	s.Jobs[0].Decision = sched.Decision{Reason: "new", Position: 1}
-	s.Jobs = append(s.Jobs, first)
-	text := status(s, noon, sam)
-	if !strings.Contains(text, "Waiting for 20s, position 1 of 1 for now.\n  Expected start: not known.\n") {
+	text := status(view{State: s}, noon, sam)
+	if !strings.Contains(text, "Waiting for 20s, position 1 of 1 for now.\n  Expected start: not known yet.\n") {
 		t.Errorf("status explains what it does not know:\n%s", text)
 	}
-	top := uncoded(strings.Join(screen(s, nil, noon, 80, 24, pen{}), "\n"))
+	top := uncoded(strings.Join(screen(view{State: s}, nil, noon, 80, 24, pen{}), "\n"))
 	if strings.Contains(top, "First in line") || !strings.Contains(top, "cargo test") {
 		t.Errorf("the dashboard explains what it does not know:\n%s", top)
+	}
+}
+
+// A folder can have any name. The text must stay harmless, and JSON must keep the name.
+func TestFolderNamesThatMislead(t *testing.T) {
+	s := example(t, "typical")
+	for _, folder := range []string{
+		"/tmp/sandbox", "/tmp/a\r" + "ead-only file system", "/tmp/Permission Denied", "/tmp/a\u009b2J", "/tmp/\u202eabc", "/tmp/\U000e0001",
+	} {
+		s.Jobs[0].Folder, s.Recent[0].Folder = folder, folder
+		page(t, folder, status(view{State: s}, noon, sam))
+		page(t, folder, uncoded(strings.Join(screen(view{State: s}, nil, noon, 79, 40, pen{}), "\n")))
+		var b strings.Builder
+		if err := writeJSON(&b, s, noon); err != nil {
+			t.Fatal(err)
+		}
+		for _, r := range b.String() {
+			if r != '\n' && !unicode.IsGraphic(r) {
+				t.Errorf("%q: JSON holds %U", folder, r)
+			}
+		}
+		if phrase := words.Denial.FindString(b.String()); phrase != "" {
+			t.Errorf("%q: JSON holds %q", folder, phrase)
+		}
+		var d document
+		if err := json.Unmarshal([]byte(b.String()), &d); err != nil || d.Running[0].Folder != folder {
+			t.Errorf("%q reads back as %q, %v", folder, d.Running[0].Folder, err)
+		}
+	}
+}
+
+func TestOwnFolderIsFoundWhateverItsName(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "dev-👩\u200d💻")
+	if err := os.Mkdir(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(dir)
+	dir, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := examples.All(time.Now())["crowded"]
+	s.Jobs[20].Command, s.Jobs[20].Folder = "cargo test own", dir
+	var out strings.Builder
+	if err := Status(&out, himemDir(t, encode(t, s)), false); err != nil || !strings.Contains(out.String(), "`cargo test own` in this folder") {
+		t.Errorf("%v\n%s", err, &out)
+	}
+}
+
+func TestStaleJSONKeepsWhatWasLastSeen(t *testing.T) {
+	var out strings.Builder
+	if err := Status(&out, himemDir(t, encode(t, examples.All(time.Now())["stopped"])), true); err != nil {
+		t.Fatal(err)
+	}
+	var d document
+	if err := json.Unmarshal([]byte(out.String()), &d); err != nil || d.Current || len(d.Waiting) != 2 || len(d.Running) != 3 {
+		t.Errorf("%v\n%s", err, &out)
+	}
+}
+
+func TestAlmostEnoughRoomShowsTheDifference(t *testing.T) {
+	s := example(t, "typical")
+	s.ForAgents = s.Jobs[3].Estimate.Memory - 32*sched.MiB
+	if text := status(view{State: s}, noon, sam); !strings.Contains(strings.Join(strings.Fields(text), " "), "need 3481 MB, and there is room for 3449 MB") {
+		t.Error(text)
 	}
 }

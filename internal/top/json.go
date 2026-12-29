@@ -2,12 +2,17 @@ package top
 
 import (
 	"encoding/json"
+	"fmt"
 	"io"
 	"time"
+	"unicode"
+	"unicode/utf16"
+	"unicode/utf8"
 
 	"github.com/Junnyyy/himem/internal/mac"
 	"github.com/Junnyyy/himem/internal/sched"
 	"github.com/Junnyyy/himem/internal/state"
+	"github.com/Junnyyy/himem/internal/words"
 )
 
 // document is the answer to `himem status --json`. It is a promise to other programs, so it is
@@ -18,7 +23,7 @@ import (
 // The lists are never null.
 type document struct {
 	Version   int        `json:"version"`
-	Current   bool       `json:"current"`    // false when the state is over 90 s old; the lists then hold what himem last saw
+	Current   bool       `json:"current"`    // false when the state is over 90 s old; the lists then hold what himem last saw, ended or not
 	UpdatedAt *time.Time `json:"updated_at"` // null when himem has never scheduled a command
 	Machine   *machine   `json:"machine"`    // null unless current
 	Waiting   []waiting  `json:"waiting"`    // in queue order, which can change
@@ -117,7 +122,29 @@ func writeJSON(out io.Writer, s state.State, now time.Time) error {
 		}
 		d.Recent = append(d.Recent, r)
 	}
-	e := json.NewEncoder(out)
-	e.SetIndent("", "  ")
-	return e.Encode(d)
+	data, err := json.MarshalIndent(d, "", "  ")
+	if err != nil {
+		return err
+	}
+	_, err = out.Write(append(harmless(data), '\n'))
+	return err
+}
+
+// harmless escapes what a terminal or Codex could misread. The values stay the same. It is the
+// second letter of a phrase that is escaped, since the first can belong to an escape already.
+func harmless(data []byte) []byte {
+	data = words.Denial.ReplaceAllFunc(data, func(phrase []byte) []byte {
+		return fmt.Appendf(nil, `%c\u%04x%s`, phrase[0], phrase[1], phrase[2:])
+	})
+	var out []byte
+	for _, r := range string(data) {
+		if r < 0x80 || unicode.IsGraphic(r) {
+			out = utf8.AppendRune(out, r)
+			continue
+		}
+		for _, unit := range utf16.Encode([]rune{r}) {
+			out = fmt.Appendf(out, `\u%04x`, unit)
+		}
+	}
+	return out
 }

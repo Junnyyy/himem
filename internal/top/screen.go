@@ -89,7 +89,7 @@ func (k pen) trouble(s string) string {
 const widest = 142 // beyond this, a row is too long for the eye to follow
 
 // screen draws exactly h lines of fewer than w columns.
-func screen(s state.State, fault error, now time.Time, w, h int, k pen) []string {
+func screen(s view, fault error, now time.Time, w, h int, k pen) []string {
 	w = min(w, widest) - 2 // a margin on each side
 	var body []string
 	switch {
@@ -97,10 +97,10 @@ func screen(s state.State, fault error, now time.Time, w, h int, k pen) []string
 		body = append([]string{k.title("○ No figures yet"), ""}, wrap(fault.Error(), min(w, 76))...)
 	case fault != nil:
 		body = append([]string{k.title(k.trouble("▲ No figures")), ""}, wrap(fault.Error(), min(w, 76))...)
-	case stale(s, now):
+	case stale(s.State, now):
 		body = asleep(s, now, w, h-1, k)
 	default:
-		body = live(s, now, w, h-1, k)
+		body = live(s.State, now, w, h-1, k)
 	}
 	if h > 1 {
 		body = append(body, make([]string, h)...)[:h]
@@ -190,17 +190,19 @@ func memoryPicture(s state.State, running []state.Job, w int, k pen) []string {
 		agents += j.Footprint
 	}
 	free := min(max(0, s.Machine.Free), s.Machine.RAM)
-	agents = min(agents, s.Machine.RAM-free) // footprints count compressed memory at full size
 	soon := expected(s)
+	// Footprints count compressed memory at full size, so they can exceed what is in use. The
+	// share of the apps is then not known.
+	apps := s.Machine.RAM - free - agents
 	parts := []struct {
 		glyph, name string
 		style       func(string) string
-		size        sched.Bytes
+		size, part  sched.Bytes // measured, and its part of the bar
 	}{
-		{"▓", "apps and macOS", k.dim, s.Machine.RAM - free - agents},
-		{"█", "agents now", k.agents, agents},
-		{"▒", "agents soon", k.agents, soon},
-		{"·", "free", k.dim, max(0, free-soon)},
+		{"▓", "apps and macOS", k.dim, apps, max(0, apps)},
+		{"█", "agents now", k.agents, agents, min(agents, s.Machine.RAM-free)},
+		{"▒", "agents soon", k.agents, soon, soon},
+		{"·", "left", k.dim, max(0, free-soon), max(0, free-soon)},
 	}
 	if w < 76 {
 		parts[0].name = "apps"
@@ -210,13 +212,17 @@ func memoryPicture(s state.State, running []state.Job, w int, k pen) []string {
 	var sum sched.Bytes
 	drawn := 0
 	for _, p := range parts {
-		sum = min(sum+p.size, s.Machine.RAM)
+		sum = min(sum+p.part, s.Machine.RAM)
 		end := int(math.Round(float64(sum) / float64(s.Machine.RAM) * float64(w)))
 		if n := end - drawn; n > 0 {
 			bar += p.style(strings.Repeat(p.glyph, n))
 			drawn = end
 		}
-		legend = append(legend, p.style(p.glyph)+" "+p.name+" "+right(gb(p.size), 4))
+		size := gb(p.size)
+		if p.size < 0 {
+			size = "-"
+		}
+		legend = append(legend, p.style(p.glyph)+" "+p.name+" "+right(size, 4))
 	}
 	room := k.dim("room for new commands ") + gb(max(0, s.ForAgents)) + k.dim(" GB")
 	lines := []string{ends(k.bold("Memory")+k.dim("  "+gb(s.Machine.RAM)+" GB"), room, w), bar}
@@ -251,20 +257,23 @@ func processor(s state.State, running []state.Job, w int, k pen) string {
 	return ends(k.bold("Processor")+"  "+bar+"  "+text, aside, w)
 }
 
-func asleep(s state.State, now time.Time, w, h int, k pen) []string {
+func asleep(s view, now time.Time, w, h int, k pen) []string {
 	last := coarse(since(now, s.Updated)) + " ago"
 	lines := []string{k.title("○ Idle"), ""}
-	if len(s.Jobs) == 0 {
+	if len(s.Jobs)+s.ended == 0 {
 		lines = append(lines, wrap("himem last looked "+last+". It starts by itself with the next heavy command of an agent. The memory and processor figures return then.", min(w, 76))...)
 	} else {
 		lines[0] = k.title("○ No current figures")
-		lines = append(lines, wrap("himem last looked "+last+". These commands had not finished then, and their processes still exist:", min(w, 76))...)
+		lines = append(lines, wrap("himem last looked "+last+". These commands had not finished then:", min(w, 76))...)
 		for _, j := range s.Jobs {
 			was := "was running"
 			if j.Waiting() {
 				was = "was waiting"
 			}
 			lines = append(lines, "  "+was+"  "+j.Command+"  "+k.dim(short(j.Agent)+"  "+k.folder(j.Folder)))
+		}
+		if s.ended > 0 {
+			lines = append(lines, wrap(endedSince(s.ended), min(w, 76))...)
 		}
 	}
 	lines = append(lines, "")

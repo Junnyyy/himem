@@ -2,7 +2,7 @@
 
  Memory  16.0 GB                                                                                                 room for new commands 2.7 GB
  ▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓███████████████████████████▒▒▒▒▒▒▒▒▒▒▒▒▒▒································
- ▓ apps and macOS  7.7   █ agents now  3.0   ▒ agents soon  1.6   · free  3.7
+ ▓ apps and macOS  7.7   █ agents now  3.0   ▒ agents soon  1.6   · left  3.7
 
  Processor  █████████···········  agents use  4.6 of 10 cores                                                          1 slowed by other work
 

@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/Junnyyy/himem/internal/state"
+	"github.com/Junnyyy/himem/internal/words"
 )
 
 // The three tables share one grid, so an eye that goes down the page finds the same kind of
@@ -85,8 +86,15 @@ func (t table) height() int {
 
 // draw uses at most n lines and says how many rows it had to leave out.
 func (t table) draw(n, w int, k pen) []string {
-	if len(t.rows) == 0 || n < 2 {
+	if len(t.rows) == 0 || n < 1 {
 		return nil
+	}
+	if n < 2 || n == 2 && len(t.rows) > 1 {
+		commands := " command"
+		if len(t.rows) > 1 {
+			commands += "s"
+		}
+		return []string{k.bold(t.head[timeCell]) + "  " + fmt.Sprint(len(t.rows)) + commands}
 	}
 	g := grid(w)
 	head := []string{k.bold(t.head[timeCell])}
@@ -100,10 +108,10 @@ func (t table) draw(n, w int, k pen) []string {
 		n--
 	}
 	rows := t.rows
-	if len(rows) > n && n > 1 {
+	if len(rows) > n {
 		rows = rows[:n-1]
 	}
-	for _, cells := range rows[:min(n, len(rows))] {
+	for _, cells := range rows {
 		lines = append(lines, row(cells, g))
 	}
 	if left := len(t.rows) - len(rows); left > 0 {
@@ -156,19 +164,16 @@ func waitingTable(s state.State, jobs []state.Job, now time.Time, k pen) table {
 	heading, agent := k.agent(s.Jobs)
 	t := table{head: []string{"Waiting", "needs GB", "starts", "waits for", "", heading, "command", "folder"}}
 	for i, j := range jobs {
-		starts, why := "unknown", reasons[j.Decision.Reason]
-		if i == 0 && why.sentence != "" {
-			t.note = "First in line: " + why.sentence
+		starts, why := "unknown", words.Why(j.Decision.Reason)
+		if i == 0 && why != "" {
+			t.note = "First in line: " + why
 		}
 		if j.Decision.Start {
 			starts = "now"
-		} else if j.Decision.Wait > 0 {
-			starts = "soon"
-			if in := startsIn(j, s.Updated, now); in > 0 {
-				starts = "~" + span(in)
-			}
+		} else if in := startsIn(j, s.Updated, now); in > 0 {
+			starts = "~" + span(in)
 		}
-		t.rows = append(t.rows, []string{span(since(now, j.Submitted)), fmt.Sprintf("%-4s", gb(j.Estimate.Memory)), starts, why.short, "", agent(j), j.Command, k.folder(j.Folder)})
+		t.rows = append(t.rows, []string{span(since(now, j.Submitted)), fmt.Sprintf("%-4s", gb(j.Estimate.Memory)), starts, waitsFor[j.Decision.Reason], "", agent(j), j.Command, k.folder(j.Folder)})
 	}
 	return t
 }

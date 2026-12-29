@@ -12,7 +12,6 @@ NOT FINISHED WHEN HIMEM LAST LOOKED
   It was running.
 - `pytest` in ~/code/api, for Claude Code, pid 415
   It was running.
-Commands whose process has ended since then are left out.
 A waiting command calls himem again by itself, so keep it running.
 
 FINISHED, newest first

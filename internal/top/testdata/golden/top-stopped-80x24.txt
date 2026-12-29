@@ -1,7 +1,6 @@
  himem  ○ No current figures
 
- himem last looked 12m ago. These commands had not finished then, and their
- processes still exist:
+ himem last looked 12m ago. These commands had not finished then:
    was running  npm run dev  Claude  ~/code/shop/web
    was running  cargo build  Codex  ~/code/himem
    was running  pytest  Claude  ~/code/api
@@ -13,6 +12,7 @@
  15m ago       0.7        0s  exit 101   Claude    cargo clippy     …/himem
  18m ago        -      2m00s  never ran  Codex     npm run build    …/web
  37m ago       1.1        0s  exit 0     OpenCode  tsc              …/shop/web
+
 
 
 

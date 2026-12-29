@@ -74,7 +74,10 @@ func TestStaleStateKeepsOnlyLiveProcesses(t *testing.T) {
 		if !strings.Contains(text, "looked 12m ago") || !strings.Contains(text, "live") {
 			t.Errorf("%s hides the age or the live job:\n%s", name, text)
 		}
-		for _, wrong := range []string{"reused", "gone", "Making progress", "Mac is fine", "room for"} {
+		if !strings.Contains(text, "The processes of 2 more commands have ended since") {
+			t.Errorf("%s hides the commands whose process ended:\n%s", name, text)
+		}
+		for _, wrong := range []string{"reused", "gone", "Making progress", "Mac is fine", "room for", "Idle"} {
 			if strings.Contains(text, wrong) {
 				t.Errorf("%s presents an old state as current with %q:\n%s", name, wrong, text)
 			}

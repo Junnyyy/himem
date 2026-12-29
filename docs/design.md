@@ -206,10 +206,10 @@ The reason is one of these:
 
 - `Other agents' commands are using the memory it needs.`
 - `Other apps on this Mac are using the memory it needs.`
-- `Other agents' commands are using all processor cores.`
-- `The Mac is too hot to run more than one command.`
+- `The running commands are expected to need the processor cores.`
+- `The Mac is too hot to start another command beside the running ones.`
 - `macOS reports that memory is short.`
-- `Another command is next in line for the free memory.`
+- `Another command is ahead of it in the queue.`
 - `Another agent has had less of this Mac, so its command goes first.`
 
 Later lines:
@@ -227,7 +227,7 @@ Later lines:
 Rules for every message:
 
 - A position can get worse, because sessions take turns. The text says `for now`, and an expected start is an estimate.
-- himem gives a time only when each running job it depends on has a history. Otherwise it says why the time is not known.
+- himem gives a time only when each running job it depends on has a history. Otherwise it says that the time is not known. It never names a cause that `Decide` did not find.
 - No message holds a phrase that Codex reads as a sandbox denial. A test checks this.
 - After any queue message, a line with the word "starting" always comes before the command runs.
 - himem shows the tool and the plain words before the first flag, and nothing after. Other agents can read this text, and flags can hold secrets.
@@ -264,6 +264,7 @@ These bypass himem: absolute paths, `xcrun xcodebuild`, `env -i`, `node_modules/
 ```
 main.go             picks shim, daemon, or subcommand from argv
 internal/sched      Decide, estimates, and their types. Pure. Standard library only.
+internal/words      what himem says in more than one place, and names made harmless
 internal/state      the shape of state.json, shared by the daemon and its readers
 internal/mac        everything read from macOS
 internal/caller     announce, listen, exec, and the table of managed commands

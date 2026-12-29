@@ -8,19 +8,18 @@ import (
 
 	"github.com/Junnyyy/himem/internal/sched"
 	"github.com/Junnyyy/himem/internal/state"
+	"github.com/Junnyyy/himem/internal/words"
 )
 
-// The sentences are those of the queue messages in docs/design.md, so an agent reads one
-// explanation in both places. The short form completes "waits for". A newer daemon can send a
-// reason that is not here. Then the reader learns that there is a wait, and no cause.
-var reasons = map[sched.Reason]struct{ sentence, short string }{
-	sched.NeedsMemory: {"Other agents' commands are using the memory it needs.", "agents"},
-	sched.NeedsApps:   {"Other apps on this Mac are using the memory it needs.", "apps"},
-	sched.NeedsCores:  {"Other agents' commands are using all processor cores.", "cores"},
-	sched.TooHot:      {"The Mac is too hot to run more than one command.", "cooling"},
-	sched.MemoryShort: {"macOS reports that memory is short.", "memory"},
-	sched.Behind:      {"Another command is next in line for the free memory.", "its turn"},
-	sched.NotItsTurn:  {"Another agent has had less of this Mac, so its command goes first.", "its turn"},
+// waitsFor completes "waits for" in the dashboard.
+var waitsFor = map[sched.Reason]string{
+	sched.NeedsMemory: "agents",
+	sched.NeedsApps:   "apps",
+	sched.NeedsCores:  "cores",
+	sched.TooHot:      "cooling",
+	sched.MemoryShort: "memory",
+	sched.Behind:      "its turn",
+	sched.NotItsTurn:  "its turn",
 }
 
 // since counts whole seconds on the clock's own grid, so that every duration on a screen ticks
@@ -58,7 +57,7 @@ func coarse(d time.Duration) string {
 }
 
 // startsIn is the time left until the predicted start, rounded because it is a prediction.
-// It is zero when the start is due.
+// It is zero when that time has passed.
 func startsIn(j state.Job, updated, now time.Time) time.Duration {
 	left := j.Decision.Wait - since(now, updated)
 	step := 5 * time.Second
@@ -76,10 +75,21 @@ func gb(b sched.Bytes) string {
 	return fmt.Sprintf("%.1f", float64(b)/float64(sched.GiB))
 }
 
+// apart writes two amounts so that a reader sees which is larger.
+func apart(a, b sched.Bytes) (string, string) {
+	if x, y := gb(a), gb(b); x != y || a == b {
+		return x + " GB", y + " GB"
+	}
+	return fmt.Sprintf("%d MB", a/sched.MiB), fmt.Sprintf("%d MB", b/sched.MiB)
+}
+
 // place is where the reader is, so that paths can be told from there.
 type place struct{ home, dir string }
 
-func (p place) name(folder string) string {
+// name is safe to show.
+func (p place) name(folder string) string { return words.Name(p.relative(folder)) }
+
+func (p place) relative(folder string) string {
 	if folder == p.dir && folder != "" {
 		return "this folder"
 	}

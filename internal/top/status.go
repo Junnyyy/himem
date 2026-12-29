@@ -4,13 +4,13 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"slices"
 	"strings"
 	"time"
 
 	"github.com/Junnyyy/himem/internal/mac"
 	"github.com/Junnyyy/himem/internal/sched"
 	"github.com/Junnyyy/himem/internal/state"
+	"github.com/Junnyyy/himem/internal/words"
 )
 
 const pageWidth = 79
@@ -33,7 +33,7 @@ func more(b *strings.Builder, hidden int) {
 // An error is a complete message, and means that nothing was written to out.
 func Status(out io.Writer, dir string, asJSON bool) error {
 	now := time.Now()
-	s, err := observe(dir, now)
+	s, err := observe(dir)
 	if err != nil && !ordinary(err) {
 		return err
 	}
@@ -47,23 +47,23 @@ func Status(out io.Writer, dir string, asJSON bool) error {
 		var at place
 		at.home, _ = os.UserHomeDir()
 		at.dir, _ = os.Getwd()
-		text = status(s, now, at)
+		text = status(see(s, now), now, at)
 	}
 	_, err = io.WriteString(out, text)
 	return err
 }
 
-func status(s state.State, now time.Time, at place) string {
+func status(s view, now time.Time, at place) string {
 	var b strings.Builder
 	b.WriteString("himem starts the heavy commands of coding agents when this Mac has room.\n")
 	waiting, running := split(s.Jobs)
 	switch {
-	case len(s.Jobs) == 0 && stale(s, now):
+	case len(s.Jobs)+s.ended == 0 && stale(s.State, now):
 		b.WriteString(fold("", "Now: himem knows of nothing waiting or running. It last looked "+coarse(since(now, s.Updated))+
 			" ago, and starts by itself with the next heavy command."))
-	case stale(s, now):
+	case stale(s.State, now):
 		b.WriteString(fold("", "himem last looked "+coarse(since(now, s.Updated))+" ago, so what follows is old."))
-		unfinished(&b, waiting, running, at)
+		unfinished(&b, waiting, running, s.ended, at)
 	case len(s.Jobs) == 0:
 		b.WriteString("Now: nothing is waiting or running.\n")
 	default:
@@ -72,14 +72,14 @@ func status(s state.State, now time.Time, at place) string {
 			b.WriteString(" himem is holding nothing back.")
 		}
 		b.WriteString("\n")
-		queue(&b, s, waiting, running, now, at)
-		progress(&b, s, running, now, at)
+		queue(&b, s.State, waiting, now, at)
+		progress(&b, s.State, running, now, at)
 	}
 	finished(&b, s.Recent, now, at)
 	return b.String()
 }
 
-func unfinished(b *strings.Builder, waiting, running []state.Job, at place) {
+func unfinished(b *strings.Builder, waiting, running []state.Job, ended int, at place) {
 	b.WriteString("\nNOT FINISHED WHEN HIMEM LAST LOOKED\n")
 	for _, j := range waiting {
 		b.WriteString(title("-", j, at))
@@ -89,13 +89,22 @@ func unfinished(b *strings.Builder, waiting, running []state.Job, at place) {
 		b.WriteString(title("-", j, at))
 		b.WriteString("  It was running.\n")
 	}
-	b.WriteString("Commands whose process has ended since then are left out.\n")
+	if ended > 0 {
+		b.WriteString(fold("", endedSince(ended)))
+	}
 	if len(waiting) > 0 {
 		b.WriteString("A waiting command calls himem again by itself, so keep it running.\n")
 	}
 }
 
-func queue(b *strings.Builder, s state.State, waiting, running []state.Job, now time.Time, at place) {
+func endedSince(n int) string {
+	if n == 1 {
+		return "The process of 1 more command has ended since, but others that it started may still run."
+	}
+	return fmt.Sprintf("The processes of %d more commands have ended since, but others that they started may still run.", n)
+}
+
+func queue(b *strings.Builder, s state.State, waiting []state.Job, now time.Time, at place) {
 	if len(waiting) == 0 {
 		return
 	}
@@ -121,15 +130,15 @@ func queue(b *strings.Builder, s state.State, waiting, running []state.Job, now 
 			text += fmt.Sprintf(", position %d of %d for now", j.Decision.Position, queued)
 		}
 		text += "."
-		reason := reasons[j.Decision.Reason]
-		if reason.sentence != "" {
-			text += " " + reason.sentence
+		if why := words.Why(j.Decision.Reason); why != "" {
+			text += " " + why
 		}
 		if memory(j.Decision.Reason) && j.Estimate.Memory > s.ForAgents {
-			text += fmt.Sprintf(" It is expected to need %s GB, and there is room for %s GB.", gb(j.Estimate.Memory), gb(max(0, s.ForAgents)))
+			need, room := apart(j.Estimate.Memory, max(0, s.ForAgents))
+			text += " It is expected to need " + need + ", and there is room for " + room + "."
 		}
 		b.WriteString(fold("  ", text))
-		b.WriteString(fold("  ", "Expected start: "+start(j, s, running, now)))
+		b.WriteString(fold("  ", "Expected start: "+start(j, s.Updated, now)))
 	}
 	more(b, hidden)
 	b.WriteString(fold("", "A waiting command starts by itself. Keep it running and do not start a second copy."))
@@ -137,39 +146,14 @@ func queue(b *strings.Builder, s state.State, waiting, running []state.Job, now 
 
 func memory(r sched.Reason) bool { return r == sched.NeedsMemory || r == sched.NeedsApps }
 
-func start(j state.Job, s state.State, running []state.Job, now time.Time) string {
-	if j.Decision.Wait > 0 {
-		if in := startsIn(j, s.Updated, now); in > 0 {
-			return "in about " + span(in) + "."
-		}
-		return "any moment now."
+func start(j state.Job, updated, now time.Time) string {
+	if j.Decision.Wait == 0 {
+		return "not known yet."
 	}
-	if _, ok := reasons[j.Decision.Reason]; !ok {
-		return "not known."
+	if in := startsIn(j, updated, now); in > 0 {
+		return "in about " + span(in) + "."
 	}
-	switch j.Decision.Reason {
-	case sched.NeedsApps:
-		return "not known, because it depends on the other apps."
-	case sched.MemoryShort:
-		return "not known, because it depends on when macOS has memory again."
-	case sched.TooHot:
-		return "not known, because it depends on when the Mac cools down."
-	}
-	for _, r := range running {
-		if p, _ := paceOf(r, s.Updated); p == idle {
-			continue
-		}
-		name, longest := "`"+cut(r.Command, 30)+"`", slices.Max(r.Estimate.Times[:])
-		switch {
-		case unscheduled(r):
-			return "not known, because " + name + " started without scheduling."
-		case r.Estimate.Duration == 0:
-			return "not known, because " + name + " has no earlier run that tells how long it takes."
-		case longest > 0 && since(s.Updated, r.Started) > longest:
-			return "not known, because " + name + " has run longer than any of its last runs."
-		}
-	}
-	return "not known."
+	return "not known. The last estimate has passed."
 }
 
 func progress(b *strings.Builder, s state.State, running []state.Job, now time.Time, at place) {
