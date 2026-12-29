@@ -1,0 +1,212 @@
+package top
+
+import (
+	"fmt"
+	"math"
+	"strings"
+	"time"
+
+	"github.com/Junnyyy/himem/internal/sched"
+	"github.com/Junnyyy/himem/internal/state"
+)
+
+// A pen writes for one person's terminal. The ANSI colours follow their own theme and work in
+// Terminal.app. There are two: cyan for what agents hold, red for a Mac in trouble. Every state
+// also has a word or a shape.
+type pen struct {
+	colour bool
+	home   string
+}
+
+func (pen) bold(s string) string { return "\x1b[1m" + s + "\x1b[m" }
+func (pen) dim(s string) string  { return "\x1b[2m" + s + "\x1b[m" }
+
+func (k pen) agents(s string) string {
+	if !k.colour {
+		return s
+	}
+	return "\x1b[36m" + s + "\x1b[m"
+}
+
+func (k pen) trouble(s string) string {
+	if !k.colour {
+		return k.bold(s)
+	}
+	return "\x1b[1;31m" + s + "\x1b[m"
+}
+
+const widest = 142 // beyond this, a row is too long for the eye to follow
+
+// screen draws exactly h lines of fewer than w columns.
+func screen(s state.State, fault error, now time.Time, w, h int, k pen) []string {
+	w = min(w, widest) - 2 // a margin on each side
+	var body []string
+	switch {
+	case fault != nil && ordinary(fault):
+		body = append([]string{k.title("○ No figures yet"), ""}, wrap(fault.Error(), min(w, 76))...)
+	case fault != nil:
+		body = append([]string{k.title(k.trouble("▲ No figures")), ""}, wrap(fault.Error(), min(w, 76))...)
+	case stale(s, now):
+		body = asleep(s, now, w, h-1, k)
+	default:
+		body = live(s, now, w, h-1, k)
+	}
+	if h > 1 {
+		body = append(body, make([]string, h)...)[:h]
+		body[h-1] = k.dim("q  quit")
+	}
+	lines := make([]string, h)
+	for i := range min(h, len(body)) {
+		if text := cut(body[i], w); text != "" {
+			lines[i] = " " + text
+		}
+	}
+	return lines
+}
+
+// short is "Claude" for "Claude Code".
+func short(agent string) string {
+	agent, _, _ = strings.Cut(agent, " ")
+	return agent
+}
+
+func (k pen) folder(path string) string { return place{home: k.home}.name(path) }
+
+func (k pen) title(headline string) string { return k.bold("himem") + "  " + headline }
+
+func live(s state.State, now time.Time, w, h int, k pen) []string {
+	gap := []string{""}
+	if h < 18 {
+		gap = nil
+	}
+	waiting, running := split(s.Jobs)
+	lines := []string{ends(k.title(headline(s, k)), k.dim(fmt.Sprintf("%d running, %d waiting", len(running), len(waiting))), w)}
+	if age := since(now, s.Updated); age > 35*time.Second { // one missed write
+		lines[0] = ends(k.title(headline(s, k)), k.dim("last looked "+span(age)+" ago"), w)
+	}
+	lines = append(lines, gap...)
+	lines = append(lines, memoryPicture(s, running, w, k)...)
+	lines = append(lines, gap...)
+	lines = append(lines, processor(s, running, w, k))
+	if len(s.Jobs) == 0 {
+		lines = append(append(lines, gap...), k.dim("Nothing is running or waiting. Heavy commands of agents appear here."))
+	}
+
+	run, wait := runningTable(s, running, now, k), waitingTable(s, waiting, now, k)
+	room := h - len(lines)
+	for _, t := range []table{run, wait} {
+		if len(t.rows) > 0 {
+			room -= len(gap)
+		}
+	}
+	a, b := share(room, run.height(), wait.height())
+	for _, part := range [][]string{run.draw(a, w, k), wait.draw(b, w, k)} {
+		if part != nil {
+			lines = append(append(lines, gap...), part...)
+		}
+	}
+	return append(append(lines, gap...), finishedTable(s.Recent, now, k).draw(h-len(lines)-len(gap), w, k)...)
+}
+
+func headline(s state.State, k pen) string {
+	switch over := expected(s) - s.Machine.Free; {
+	case s.Machine.MemoryShort && s.Machine.Hot:
+		return k.trouble("▲ Memory is short and the Mac is hot")
+	case s.Machine.MemoryShort:
+		return k.trouble("▲ Memory is short")
+	case s.Machine.Hot:
+		return k.trouble("▲ The Mac is hot")
+	case over > 0:
+		return k.bold("▲ Running commands may need " + gb(over) + " GB more than is free")
+	}
+	return "● The Mac is fine"
+}
+
+// memoryPicture splits all memory in four. The daemon measures free memory and what jobs hold.
+// The rest belongs to the person's apps and macOS.
+func memoryPicture(s state.State, running []state.Job, w int, k pen) []string {
+	var agents sched.Bytes
+	for _, j := range running {
+		agents += j.Footprint
+	}
+	free := min(max(0, s.Machine.Free), s.Machine.RAM)
+	agents = min(agents, s.Machine.RAM-free) // footprints count compressed memory at full size
+	soon := expected(s)
+	parts := []struct {
+		glyph, name string
+		style       func(string) string
+		size        sched.Bytes
+	}{
+		{"▓", "apps and macOS", k.dim, s.Machine.RAM - free - agents},
+		{"█", "agents now", k.agents, agents},
+		{"▒", "agents soon", k.agents, soon},
+		{"·", "free", k.dim, max(0, free-soon)},
+	}
+	if w < 76 {
+		parts[0].name = "apps"
+	}
+	bar := ""
+	var legend []string
+	var sum sched.Bytes
+	drawn := 0
+	for _, p := range parts {
+		sum = min(sum+p.size, s.Machine.RAM)
+		end := int(math.Round(float64(sum) / float64(s.Machine.RAM) * float64(w)))
+		if n := end - drawn; n > 0 {
+			bar += p.style(strings.Repeat(p.glyph, n))
+			drawn = end
+		}
+		legend = append(legend, p.style(p.glyph)+" "+p.name+" "+right(gb(p.size), 4))
+	}
+	room := k.dim("room for new commands ") + gb(max(0, s.ForAgents)) + k.dim(" GB")
+	lines := []string{ends(k.bold("Memory")+k.dim("  "+gb(s.Machine.RAM)+" GB"), room, w), bar}
+	if all := strings.Join(legend, "   "); width(all) <= w {
+		return append(lines, all)
+	}
+	return append(lines, left(legend[0], 14)+legend[1], left(legend[3], 14)+legend[2])
+}
+
+func processor(s state.State, running []state.Job, w int, k pen) string {
+	used, held := 0.0, 0
+	for _, j := range running {
+		used += j.Cores
+		if j.Slowed {
+			held++
+		}
+	}
+	size := s.Machine.CPUs // one column for each core, or two
+	if w >= 90 {
+		size *= 2
+	}
+	size = min(size, w/3)
+	full := int(math.Round(min(1, max(0, used/float64(s.Machine.CPUs))) * float64(size)))
+	bar := k.agents(strings.Repeat("█", full)) + k.dim(strings.Repeat("·", size-full))
+	text, aside := fmt.Sprintf("%4.1f of %d cores", used, s.Machine.CPUs), ""
+	if w >= 60 {
+		text = "agents use " + text
+	}
+	if held > 0 {
+		aside = k.bold(fmt.Sprintf("%d slowed by other work", held))
+	}
+	return ends(k.bold("Processor")+"  "+bar+"  "+text, aside, w)
+}
+
+func asleep(s state.State, now time.Time, w, h int, k pen) []string {
+	last := coarse(since(now, s.Updated)) + " ago"
+	lines := []string{k.title("○ Idle"), ""}
+	if len(s.Jobs) == 0 {
+		lines = append(lines, wrap("himem last looked "+last+". It starts by itself with the next heavy command of an agent. The memory and processor figures return then.", min(w, 76))...)
+	} else {
+		lines[0] = k.title("○ No current figures")
+		lines = append(lines, wrap("himem last looked "+last+". These commands had not finished then, and their processes still exist:", min(w, 76))...)
+		for _, j := range s.Jobs {
+			was := "was running"
+			if j.Waiting() {
+				was = "was waiting"
+			}
+			lines = append(lines, "  "+was+"  "+j.Command+"  "+k.dim(short(j.Agent)+"  "+k.folder(j.Folder)))
+		}
+	}
+	lines = append(lines, "")
+	return append(lines, finishedTable(s.Recent, now, k).draw(h-len(lines), w, k)...)
+}
