@@ -104,6 +104,21 @@ func TestMissedExit(t *testing.T) {
 	}
 }
 
+func TestWhyTheStartIsNotKnown(t *testing.T) {
+	waits := state.Job{Decision: sched.Decision{Reason: sched.NeedsMemory}}
+	for want, e := range map[string]sched.Estimate{
+		"not known, because `make` started without scheduling.":                      {},
+		"not known, because `make` has no earlier run that tells how long it takes.": {Memory: 1},
+		"not known, because `make` has run longer than any of its last runs.":        {Duration: 20, Times: [5]time.Duration{time.Second, 9 * time.Second}},
+		"not known.": {Duration: 20, Times: [5]time.Duration{time.Second, 11 * time.Second}},
+	} {
+		runs := state.Job{Job: sched.Job{Started: noon.Add(-10 * time.Second), Estimate: e}, Command: "make"}
+		if got := start(waits, state.State{Updated: noon}, []state.Job{runs}, noon); got != want {
+			t.Errorf("got %q, want %q", got, want)
+		}
+	}
+}
+
 func TestExpectedStart(t *testing.T) {
 	j := state.Job{Decision: sched.Decision{Reason: sched.NeedsMemory, Wait: 98 * time.Second}}
 	for age, want := range map[time.Duration]string{0: "in about 1m40s.", 30 * time.Second: "in about 1m10s.", 98 * time.Second: "any moment now."} {

@@ -11,7 +11,8 @@ WAITING, in queue order
   for the free memory.
   Expected start: not known.
 - `cargo test` in this folder, for Claude Code, pid 442
-  Waiting for 1m19s, position 3 of 3 for now.
+  Waiting for 1m19s, position 3 of 3 for now. Another agent has had less of
+  this Mac, so its command goes first.
   Expected start: not known.
 A waiting command starts by itself. Keep it running and do not start a second
 copy.

@@ -12,7 +12,7 @@
  Waiting   needs GB   starts  waits for           agent     command                folder
       6s       3.4    ~1m05s  agents              Codex     npm run build          ~/code/shop/web
    1m20s       3.1   unknown  its turn            Claude    cargo clippy           ~/code/himem
-   1m19s       3.2   unknown                      Claude    cargo test             ~/code/himem
+   1m19s       3.2   unknown  its turn            Claude    cargo test             ~/code/himem
  First in line: Other agents' commands are using the memory it needs.
 
    Ended    peak GB   waited  result         ran  agent     command                folder

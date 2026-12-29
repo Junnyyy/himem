@@ -135,6 +135,9 @@ func rank(j state.Job) int {
 	return j.Decision.Position
 }
 
+// unscheduled reports that himem did not admit a running job, and so expects nothing of it.
+func unscheduled(j state.Job) bool { return j.Estimate == sched.Estimate{} }
+
 type pace string
 
 const (

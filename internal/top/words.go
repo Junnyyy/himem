@@ -20,6 +20,7 @@ var reasons = map[sched.Reason]struct{ sentence, short string }{
 	sched.TooHot:      {"The Mac is too hot to run more than one command.", "cooling"},
 	sched.MemoryShort: {"macOS reports that memory is short.", "memory"},
 	sched.Behind:      {"Another command is next in line for the free memory.", "its turn"},
+	sched.NotItsTurn:  {"Another agent has had less of this Mac, so its command goes first.", "its turn"},
 }
 
 // since counts whole seconds on the clock's own grid, so that every duration on a screen ticks

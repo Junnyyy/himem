@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"slices"
 	"strings"
 	"time"
 
@@ -155,8 +156,17 @@ func start(j state.Job, s state.State, running []state.Job, now time.Time) strin
 		return "not known, because it depends on when the Mac cools down."
 	}
 	for _, r := range running {
-		if p, _ := paceOf(r, s.Updated); p != idle && r.Estimate.Duration == 0 {
-			return "not known, because `" + cut(r.Command, 30) + "` has no earlier run that tells how long it takes."
+		if p, _ := paceOf(r, s.Updated); p == idle {
+			continue
+		}
+		name, longest := "`"+cut(r.Command, 30)+"`", slices.Max(r.Estimate.Times[:])
+		switch {
+		case unscheduled(r):
+			return "not known, because " + name + " started without scheduling."
+		case r.Estimate.Duration == 0:
+			return "not known, because " + name + " has no earlier run that tells how long it takes."
+		case longest > 0 && since(s.Updated, r.Started) > longest:
+			return "not known, because " + name + " has run longer than any of its last runs."
 		}
 	}
 	return "not known."
@@ -177,6 +187,9 @@ func progress(b *strings.Builder, s state.State, running []state.Job, now time.T
 		text := "Running for " + span(since(now, j.Started))
 		if j.Estimate.Duration > 0 {
 			text += ", usually about " + span(j.Estimate.Duration)
+		}
+		if unscheduled(j) {
+			text += ", started without scheduling"
 		}
 		p, last := paceOf(j, s.Updated)
 		switch p {
