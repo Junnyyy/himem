@@ -104,7 +104,8 @@ func (c Config) clean(file edited) error {
 		return nil
 	}
 	rest, err := mark.cut(now.text, file.Versions)
-	if why := leave(""); errors.As(err, &why) {
+	why := leave("")
+	if errors.As(err, &why) {
 		c.say("Left %s alone: %s. Take himem out of it by hand if you do not want it.", c.short(file.Path), why)
 		return nil
 	}
@@ -112,7 +113,12 @@ func (c Config) clean(file edited) error {
 		return err
 	}
 	if rest != now.text {
-		if err := c.putBack(file, mark, now, rest); err != nil {
+		err := c.putBack(file, mark, now, rest)
+		if errors.As(err, &why) {
+			c.say("Left %s alone: %s. Take himem out of it by hand if you do not want it.", c.short(file.Path), why)
+			return nil
+		}
+		if err != nil {
 			return err
 		}
 	}

@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"math/rand/v2"
 	"os"
 	"path/filepath"
 
@@ -35,14 +36,11 @@ func read(path string) (content, error) {
 	return content{exists: err == nil, text: string(data)}, err
 }
 
-// swap takes a file from one content to another. Install, its rollback and uninstall change
-// files only here, and only while a file holds what himem last saw in it. It writes through a
-// link, by rename, so a running copy is never cut short. The mode is for a new file.
+// swap takes a file from one content to another, and only while it holds what himem last saw in
+// it. It writes through a link, by rename, so a running copy is never cut short. The mode is for a
+// new file.
 func swap(path string, from, to content, mode fs.FileMode) error {
 	if from == to {
-		return nil
-	}
-	if now, err := read(path); err == nil && now == to {
 		return nil
 	}
 	target := path
@@ -51,45 +49,71 @@ func swap(path string, from, to content, mode fs.FileMode) error {
 		if target, err = filepath.EvalSymlinks(path); err != nil {
 			return err
 		}
-		if err := unix.Access(target, unix.W_OK); err != nil {
-			return fmt.Errorf("%s is read-only", path)
+		if err := editable(target); err != nil {
+			return fmt.Errorf("%s: %w", path, err)
 		}
 	}
-	temp := fmt.Sprintf("%s.himem-%d", target, os.Getpid())
-	os.Remove(temp)
-	defer os.Remove(temp)
+	temp := fmt.Sprintf("%s.himem-%d", target, rand.Uint32())
 	if to.exists {
+		create := os.O_EXCL | os.O_CREATE
 		if from.exists {
 			info, err := os.Stat(target)
 			if err != nil {
 				return err
 			}
-			mode = info.Mode().Perm()
-			// A clone keeps the access list and the extended attributes.
-			_ = unix.Clonefile(target, temp, 0)
+			mode = info.Mode()
+			// A clone keeps the access list and the extended attributes. It never replaces a file.
+			if unix.Clonefile(target, temp, 0) == nil {
+				create = os.O_TRUNC
+			}
 		}
-		if err := write(temp, to.text, mode); err != nil {
+		f, err := os.OpenFile(temp, os.O_WRONLY|create, 0o600)
+		if err != nil {
+			return err
+		}
+		defer os.Remove(temp)
+		_, err = f.WriteString(to.text)
+		if err := errors.Join(err, f.Chmod(mode), f.Sync(), f.Close()); err != nil {
 			return err
 		}
 	}
-	if now, err := read(path); err != nil || now != from {
+	if !holds(path, target, from) {
 		return fmt.Errorf("%s changed while himem was working, so himem left it as it is", path)
 	}
 	switch {
 	case !from.exists:
-		return os.Link(temp, path) // fails if a file has appeared
+		if err := unix.RenamexNp(temp, path, unix.RENAME_EXCL); err != nil { // or a file has appeared
+			return fmt.Errorf("%s: %w", path, err)
+		}
+		return nil
 	case to.exists:
 		return os.Rename(temp, target)
 	}
 	return os.Remove(path)
 }
 
-// write sets the mode whatever the umask is.
-func write(path, text string, mode fs.FileMode) error {
-	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600)
-	if err != nil {
+// holds reports whether path still leads to target, with that content.
+func holds(path, target string, want content) bool {
+	if want.exists {
+		if now, err := filepath.EvalSymlinks(path); err != nil || now != target {
+			return false
+		}
+	}
+	now, err := read(target)
+	return err == nil && now == want
+}
+
+// editable returns a leave for a file that himem could not change without harm.
+func editable(path string) error {
+	var st unix.Stat_t
+	if err := unix.Stat(path, &st); err != nil {
 		return err
 	}
-	_, err = f.WriteString(text)
-	return errors.Join(err, f.Chmod(mode), f.Sync(), f.Close())
+	if st.Nlink > 1 {
+		return leave("it has several hard links, and an edit would part them")
+	}
+	if unix.Access(path, unix.W_OK) != nil {
+		return leave("it is read-only")
+	}
+	return nil
 }

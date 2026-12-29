@@ -62,6 +62,11 @@ func (c Config) plan(rec record, path, kind string) (*edit, error) {
 	if after == text {
 		return nil, nil
 	}
+	if from.exists {
+		if err := editable(path); err != nil {
+			return nil, err
+		}
+	}
 	file.learn(added)
 	return &edit{file, from, content{exists: true, text: after}}, nil
 }

@@ -512,9 +512,6 @@ func TestAFailedStepUndoesTheRun(t *testing.T) {
 	folder := func(name string) func(*mac) {
 		return func(m *mac) { m.write(filepath.Join(m.Home, name, "x"), "", 0o644) }
 	}
-	readOnly := func(name string) func(*mac) {
-		return func(m *mac) { m.write(filepath.Join(m.Home, name), "{}", 0o444) }
-	}
 	for name, breakIt := range map[string]func(*mac){
 		"~/.himem is a file":    func(m *mac) { m.write(m.at(), "", 0o644) },
 		"bell is a file":        func(m *mac) { m.write(m.at("bell"), "", 0o644) },
@@ -522,7 +519,6 @@ func TestAFailedStepUndoesTheRun(t *testing.T) {
 		"a shim is a real file": func(m *mac) { m.write(m.at("bin", "xcodebuild"), "", 0o755) },
 		"LaunchAgents":          func(m *mac) { m.write(m.Home+"/Library/LaunchAgents", "", 0o644) },
 		"bootstrap":             func(m *mac) { m.refuse = "bootstrap" },
-		"settings read-only":    readOnly(".claude/settings.json"),
 		"AGENTS.md":             folder(".codex/AGENTS.md"),
 		".zshenv":               folder(".zshenv"),
 		".zlogin, the last":     folder(".zlogin"),
