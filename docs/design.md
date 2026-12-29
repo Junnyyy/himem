@@ -291,7 +291,7 @@ himem has one dependency, `golang.org/x/sys`, and builds without cgo.
 
 - **A fixed limit of two finishes more commands in 8 of the 12 mixes.** It gambles that two large commands seldom meet, and often wins. himem reserves the peak of each command, because it cannot take memory back. The gamble loses when the person's apps are large: the Mac is then over its memory for half of the time.
 - **Waits have a longer tail than with two at a time**, for example 288 s against 132 s at the 95th percentile with 8 GB of apps. A large command waits for room, and small ones pass it.
-- **With 11 GB of apps, himem is over memory for about 11 % of the time**, and in all but 2 s/h of that a single command is running. That command alone is too much, and rule 2 starts it because waiting would not help.
+- **With 11 GB of apps, himem is over memory for about 11 % of the time**, and for more than 90 % of that time a single command is running. That command alone is too much, and rule 2 starts it because waiting would not help.
 - **When everything rebuilds after a rebase, himem is over memory for 1.4 % of the time.** Several commands then need their full peak at once, after small builds had lowered their estimates to half of it.
 - **Turns between sessions** cut the 95th percentile wait of a lone session beside a burst from between 260 and 476 s to between 106 and 156 s. The bursting session pays: its own rises from between 375 and 670 s to between 520 and 1058 s.
 
