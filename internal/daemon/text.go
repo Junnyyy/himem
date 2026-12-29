@@ -30,7 +30,7 @@ var messages = struct {
 	queued:       "himem: NOT STARTED YET: %s is queued, position %d of %d for now. %s",
 	still:        "himem: still queued after %s: %s, position %d of %d for now. %s",
 	expected:     "Expected start: in about %s.",
-	unknown:      "Expected start: unknown because the remaining work is hard to predict.",
+	unknown:      "Expected start: unknown because himem cannot tell when the commands ahead will finish.",
 	instructions: "himem: %s It starts by itself, so keep it running and do not start a second copy. Details: himem status",
 	retry:        "himem: If it is stopped before a line that says \"starting\", it did nothing and is safe to run again.",
 	start:        "himem: starting %s now.",

@@ -31,8 +31,8 @@ case "$1" in
   nested) for i in 1 2 3 4; do cargo test & done; wait ;;
   orphan) cargo test child <&3 & while ! test -f child; do sleep .01; done ;;
   test) if test "$2" = child; then echo $$ > child; read line; echo done > finished; fi ;;
-  send) printf 'the output\n'; read line ;;
-  receive) cat ;;
+  send) exec dd if=/dev/zero bs=65536 count=16 2>/dev/null ;;
+  receive) exec wc -c ;;
   check) read line; echo "$$:$line:$MARK:$PWD" >&3 ;;
 esac
 exit 0
@@ -71,7 +71,7 @@ func TestCommands(t *testing.T) {
 			h := loadHistory("")
 			hash := fnv.New64a()
 			hash.Write([]byte(root))
-			for _, arg := range []string{"block", "hold", "orphan", "nested"} {
+			for _, arg := range []string{"block", "hold", "orphan", "nested", "send", "receive"} {
 				k := h.identify(int64(hash.Sum64()&caller.ProjectMask), root, []string{"make", arg})
 				h.learn(k, sched.Run{Peak: 1 << 44, Clean: true, Duration: time.Minute}, sched.Machine{}, time.Now())
 				delete(h.Seen, k.Folder)
@@ -317,25 +317,23 @@ func orphan(l *lab) {
 }
 
 func pipeline(l *lab) {
-	c := l.cmd("make", "send")
-	d := l.cmd("make", "receive")
+	// The first writer fills a real pipe and cannot exit until the queued
+	// reader runs. No fixture releases it: the progress window must do so.
+	c, d := l.cmd("make", "send"), l.cmd("make", "receive")
 	r, w, err := os.Pipe()
 	must(l.t, err)
 	defer r.Close()
 	defer w.Close()
 	c.Stdout, d.Stdin = w, r
-	in, err := c.StdinPipe()
-	must(l.t, err)
 	l.launch(c)
 	l.waitFor("ran", "send")
 	w.Close()
 	l.output(d, "pipe")
 	l.launch(d)
-	eventually(l.t, "both commands in the pipeline", func() bool { return len(l.state().Jobs) == 2 })
-	in.Close()
-	must(l.t, c.Wait())
+	l.queued(d.Process.Pid)
 	must(l.t, d.Wait())
-	if out := l.read("pipe"); !strings.HasSuffix(out, "the output\n") || strings.Contains(out, "without scheduling") {
+	must(l.t, c.Wait())
+	if out := l.read("pipe"); !strings.HasSuffix(strings.TrimSpace(out), "1048576") || !strings.Contains(out, "himem: starting") || strings.Contains(out, "without scheduling") {
 		l.t.Fatal(out)
 	}
 }
