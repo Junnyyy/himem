@@ -93,6 +93,17 @@ func TestStatusWithoutAState(t *testing.T) {
 	}
 }
 
+func TestMissedExit(t *testing.T) {
+	p := state.Past{Started: noon, Ended: noon, Exit: -1}
+	if result, _, _ := outcome(p); result != "unknown" {
+		t.Errorf("a missed exit reads %q", result)
+	}
+	var b strings.Builder
+	if err := writeJSON(&b, state.State{Recent: []state.Past{p}}, noon); err != nil || !strings.Contains(b.String(), `"exit": null`) {
+		t.Errorf("%v in %s", err, &b)
+	}
+}
+
 func TestExpectedStart(t *testing.T) {
 	j := state.Job{Decision: sched.Decision{Reason: sched.NeedsMemory, Wait: 98 * time.Second}}
 	for age, want := range map[time.Duration]string{0: "in about 1m40s.", 30 * time.Second: "in about 1m10s.", 98 * time.Second: "any moment now."} {

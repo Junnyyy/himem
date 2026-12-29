@@ -229,7 +229,10 @@ const neverRan = "never ran"
 
 // outcome leaves the times blank that the state does not hold.
 func outcome(p state.Past) (result, waited, ran string) {
-	result = fmt.Sprintf("exit %d", p.Exit)
+	result = "unknown"
+	if p.Exit >= 0 { // the daemon could not read the status of the others
+		result = fmt.Sprintf("exit %d", p.Exit)
+	}
 	switch {
 	case !p.Started.IsZero():
 		return result, span(since(p.Started, p.Submitted)), span(since(p.Ended, p.Started))

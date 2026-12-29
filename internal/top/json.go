@@ -68,7 +68,7 @@ type recent struct {
 	SubmittedAt time.Time   `json:"submitted_at"`
 	StartedAt   *time.Time  `json:"started_at"` // null when it never ran
 	EndedAt     time.Time   `json:"ended_at"`
-	Exit        *int        `json:"exit"` // exit code, or 128 plus the signal; null when it never ran
+	Exit        *int        `json:"exit"` // exit code, or 128 plus the signal; null when it never ran or himem missed it
 	Peak        sched.Bytes `json:"peak_memory_bytes"`
 	Unscheduled bool        `json:"unscheduled"`
 }
@@ -102,7 +102,7 @@ func writeJSON(out io.Writer, s state.State, now time.Time) error {
 	}
 	for _, p := range s.Recent {
 		r := recent{command{p.PID, p.Command, p.Folder, p.Agent}, p.Submitted, known(p.Started), p.Ended, &p.Exit, p.Peak, p.Unscheduled}
-		if p.Started.IsZero() && !p.Unscheduled {
+		if p.Exit < 0 || p.Started.IsZero() && !p.Unscheduled {
 			r.Exit = nil
 		}
 		d.Recent = append(d.Recent, r)

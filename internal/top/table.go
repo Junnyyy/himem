@@ -172,7 +172,7 @@ func finishedTable(past []state.Past, now time.Time, k pen) table {
 	t := table{head: []string{"Ended", "peak GB", "waited", "result", "ran", "agent", "command", "folder"}}
 	for _, p := range past {
 		result, waited, ran := outcome(p)
-		if p.Exit != 0 && result != neverRan {
+		if p.Exit > 0 && result != neverRan {
 			result = k.bold(result)
 		}
 		peak := " -"
