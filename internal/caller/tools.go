@@ -67,11 +67,10 @@ func Family(argv []string) string {
 	args := argv[1:]
 	if len(args) > 0 {
 		switch args[0] {
-		case "-h", "--help", "--version", "-V", "help",
-			"version":
+		case "-h", "--help", "--version", "-version", "-V", "help", "version":
 			return ""
 		case "-v":
-			if len(args) == 1 {
+			if len(args) == 1 && name != "pytest" && name != "tox" && name != "ninja" {
 				return ""
 			}
 		}
@@ -106,7 +105,10 @@ func verb(args []string) (string, []string) {
 			return a, args
 		}
 		switch a {
-		case "-C", "--cwd", "--dir", "--prefix", "-F", "--filter", "--filter-prod", "--workspace", "--userconfig", "--registry", "--cache", "--location", "--package", "-p", "--color", "--config", "-c", "--context", "-H", "--host", "--package-path", "--project", "--directory", "--sdk", "--output_base", "--bazelrc", "--host_jvm_args", "--loglevel", "--reporter":
+		case "-C", "--cwd", "--dir", "--prefix", "-F", "--filter", "--filter-prod", "--workspace",
+			"--userconfig", "--registry", "--cache", "--location", "--package", "-p", "--color",
+			"--config", "-c", "--context", "-H", "--host", "--package-path", "--project", "--directory",
+			"--sdk", "--output_base", "--bazelrc", "--host_jvm_args", "--loglevel", "--reporter":
 			if len(args) > 0 {
 				args = args[1:]
 			}
@@ -150,17 +152,18 @@ func packages(tool string) rule {
 			v, rest = verb(rest)
 		}
 		switch v {
-		case "run", "run-script", "exec", "dlx",
-			"x":
+		case "run", "run-script", "exec", "dlx", "x":
 			v, _ = verb(rest)
 			return v, v != ""
-		case "list", "ls", "why", "outdated", "info", "view", "show", "help", "config", "root", "bin", "prefix", "whoami", "ping", "get", "set", "login", "logout", "audit", "fund", "link", "unlink", "completion", "version", "versions", "cache", "store", "init", "publish", "unpublish", "dist-tag", "owner", "search", "docs", "repo", "explain", "env", "prune", "patch",
-			"workspaces":
+		case "list", "ls", "why", "outdated", "info", "view", "show", "help", "config", "root", "bin", "prefix",
+			"whoami", "ping", "get", "set", "login", "logout", "audit", "fund", "link", "unlink",
+			"completion", "version", "versions", "cache", "store", "init", "publish", "unpublish", "dist-tag",
+			"owner", "search", "docs", "repo", "explain", "env", "prune", "patch", "workspaces":
 			return "", false
 		case "":
 			return "install", tool == "yarn"
-		case "install", "i", "ci", "add", "update", "upgrade", "remove", "uninstall", "rebuild", "test", "t", "start", "stop", "restart", "build", "dev", "lint", "pack", "prepare",
-			"create":
+		case "install", "i", "ci", "add", "update", "upgrade", "remove", "uninstall", "rebuild", "test", "t",
+			"start", "stop", "restart", "build", "dev", "lint", "pack", "prepare", "create":
 			return v, true
 		}
 		return v, tool != "npm" // pnpm, yarn and bun accept script names without "run".
@@ -168,7 +171,18 @@ func packages(tool string) rule {
 }
 
 func node(args []string) (string, bool) {
-	for _, arg := range args {
+	for len(args) > 0 {
+		arg := args[0]
+		args = args[1:]
+		switch arg {
+		case "-e", "--eval", "-p", "--print":
+			return "", false
+		case "-r", "--require", "--import", "--loader", "--experimental-loader":
+			if len(args) > 0 {
+				args = args[1:]
+			}
+			continue
+		}
 		if arg == "--test" {
 			return "test", true
 		}

@@ -6,7 +6,9 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"os/signal"
 	"path/filepath"
+	"syscall"
 	"time"
 
 	"github.com/Junnyyy/himem/internal/caller"
@@ -52,6 +54,7 @@ func run() error {
 		},
 	}
 	if args[0] == "hook" {
+		signal.Ignore(syscall.SIGPIPE)
 		if len(args) == 3 && args[1] == "claude" {
 			c.ClaudeHook(args[2], os.Stdin, os.Stdout, os.Getenv("CLAUDE_ENV_FILE"))
 		}
@@ -59,6 +62,9 @@ func run() error {
 	}
 	if err != nil {
 		return err
+	}
+	if len(args) != 1 {
+		return fmt.Errorf("expected one command. Run himem help")
 	}
 	switch args[0] {
 	case "daemon":

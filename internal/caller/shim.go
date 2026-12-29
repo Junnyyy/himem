@@ -62,16 +62,19 @@ func wait(root, label string, n Notices) bool {
 	defer signal.Stop(pipe)
 	stop := make(chan os.Signal, 1)
 	signal.Notify(stop, unix.SIGINT, unix.SIGTERM, unix.SIGHUP, unix.SIGQUIT)
-	defer signal.Stop(stop)
 	done := make(chan struct{})
-	defer close(done)
 	go func() {
-		select {
-		case sig := <-stop:
+		if sig, ok := <-stop; ok {
 			printLine(n.Stopped)
 			os.Exit(128 + int(sig.(unix.Signal)))
-		case <-done:
 		}
+		close(done)
+	}()
+	// Drain a signal already accepted for this wait before crossing exec.
+	defer func() {
+		signal.Stop(stop)
+		close(stop)
+		<-done
 	}()
 	queued, starting := false, false
 	if admit(root, label, func(line string) {
