@@ -19,7 +19,8 @@ type Machine struct {
 	Hot         bool
 }
 
-// Estimate is what a command is expected to need. Duration is zero until a run has been seen.
+// Estimate is what a command is expected to need. Duration is zero until a clean run has been seen.
+// A job that himem did not admit has a zero Estimate, so it reserves nothing.
 type Estimate struct {
 	Memory   Bytes
 	Cores    float64
@@ -37,9 +38,9 @@ type Run struct {
 
 // Record is what himem remembers about one command, or about one family of commands.
 type Record struct {
-	Runs   []Run // the last five clean runs, oldest first
-	High   Bytes // highest peak in 30 days
-	HighAt time.Time
+	Runs   []Run     // the last five clean runs, oldest first
+	High   Bytes     // highest peak in 30 days, failed runs included
+	HighAt time.Time // when a run last came close to it
 }
 
 // Job is a command that is waiting, when Started is zero, or running.
@@ -48,11 +49,11 @@ type Job struct {
 	Submitted  time.Time
 	Started    time.Time
 	Estimate   Estimate
-	High       Bytes     // highest peak on record in 30 days, zero without a clean run
+	High       Bytes     // Record.Highest of the command
 	Footprint  Bytes     // memory its process tree holds now
 	GrewAt     time.Time // when its peak last grew by 5 %
 	Demand     float64   // cores its tree used or waited for, averaged over the last 15 s
-	ProgressAt time.Time // when its tree last used or waited for a processor, or paged in
+	ProgressAt time.Time // when its tree last kept a tenth of a core busy or waiting, or paged in 1 MB/s
 }
 
 func (j Job) Waiting() bool { return j.Started.IsZero() }
@@ -69,7 +70,7 @@ type Reason string
 const (
 	Fits    Reason = "fits"
 	Alone   Reason = "alone"   // no running job makes progress, so waiting would not help
-	Settled Reason = "settled" // running jobs show no sign of ending, so waiting would not help
+	Settled Reason = "settled" // running jobs make progress, but waiting for them would not help
 	Small   Reason = "small"
 	Early   Reason = "early" // passes a blocked head without delaying it
 

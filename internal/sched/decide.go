@@ -1,7 +1,5 @@
 package sched
 
-import "time"
-
 // Decide returns a verdict for each waiting job, in queue order.
 func Decide(s Snapshot) []Decision {
 	room, running := Room(s), 0
@@ -48,27 +46,4 @@ func Room(s Snapshot) Bytes {
 		}
 	}
 	return room
-}
-
-// Expect predicts a command from its own record, then from its family's, then from the machine.
-func Expect(m Machine, command, family Record, now time.Time) Estimate {
-	for _, r := range []Record{command, family} {
-		if len(r.Runs) == 0 {
-			continue
-		}
-		last := r.Runs[len(r.Runs)-1]
-		return Estimate{Memory: r.High * 11 / 10, Cores: last.Cores, Duration: last.Duration}
-	}
-	return Estimate{Memory: min(4*GiB, m.RAM*3/16), Cores: float64(m.CPUs) * 3 / 4}
-}
-
-// Add returns the record with one more finished run in it.
-func (r Record) Add(run Run, m Machine, now time.Time) Record {
-	if run.Peak > r.High {
-		r.High, r.HighAt = run.Peak, now
-	}
-	if run.Clean {
-		r.Runs = append(r.Runs[max(0, len(r.Runs)-4):len(r.Runs):len(r.Runs)], run)
-	}
-	return r
 }
