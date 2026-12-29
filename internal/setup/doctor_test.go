@@ -191,3 +191,10 @@ func TestDoctorNamesTheProblemAndTheCure(t *testing.T) {
 		})
 	}
 }
+
+func TestInstallSaysThatZshDoesNotReachTheLine(t *testing.T) {
+	m := newMac(t, map[string]string{".codex/x": "", ".zshenv": "[[ -o interactive ]] || return\n"})
+	if out := m.install(); !strings.Contains(out, "Not working yet: a Codex command (zsh -c)") {
+		t.Errorf("install said\n%s", out)
+	}
+}

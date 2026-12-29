@@ -303,9 +303,18 @@ func (in *installer) zsh() error {
 		in.say("Skipped the zsh files: neither Codex nor OpenCode is installed.")
 		return nil
 	}
+	steps := len(in.undo)
 	for _, path := range in.zshFiles() {
 		if err := in.edit(path, "zsh"); err != nil {
 			return err
+		}
+	}
+	if len(in.undo) == steps {
+		return nil
+	}
+	for _, p := range in.zshProbes() {
+		if problem, cure := in.ask(p, in.managed()); problem != "" {
+			in.say("Not working yet: %s. %s.", problem, cure)
 		}
 	}
 	return nil
