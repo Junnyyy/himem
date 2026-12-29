@@ -56,6 +56,8 @@ func Run(root string, idle time.Duration) error {
 	if err := unix.Flock(lock, unix.LOCK_EX|unix.LOCK_NB); err != nil {
 		return err
 	}
+	// A concurrent fork can hold a copy of the fd until exec.
+	defer unix.Flock(lock, unix.LOCK_UN)
 	q, err := unix.Open(root+"/queue", unix.O_RDWR|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
 	if err != nil {
 		return err
