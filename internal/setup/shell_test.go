@@ -48,6 +48,11 @@ func TestShimsAreFoundByAgentsOnly(t *testing.T) {
 		}
 	}
 
+	// The person's terminal has himem itself, and an ordinary shell has not.
+	if got := m.zsh("-ic", "himem --not-a-flag 2>&1; whence -w himem"); !strings.HasSuffix(got, "himem: function") {
+		t.Errorf("a terminal has no himem command:\n%s", got)
+	}
+
 	// A terminal opened from an agent inherits its PATH.
 	leaked := "PATH=" + m.at("bin") + ":" + m.Path
 	if got := m.zsh("-ic", show, leaked, "CODEX_THREAD_ID=1"); got != before["-ic"] {
