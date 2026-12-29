@@ -47,15 +47,18 @@ type command struct {
 
 type waiting struct {
 	command
+	Session        string       `json:"session"` // equal for commands of one agent and its subagents
 	SubmittedAt    time.Time    `json:"submitted_at"`
 	Starting       bool         `json:"starting"` // told to start, and about to
-	Reason         sched.Reason `json:"reason"`   // memory, apps, cores, hot, short, behind; others when starting; expect new ones
+	Reason         sched.Reason `json:"reason"`   // memory, apps, cores, hot, short, behind, turn; others when starting; expect new ones
 	ExpectedStart  *time.Time   `json:"expected_start_at"`
 	ExpectedMemory sched.Bytes  `json:"expected_memory_bytes"`
 }
 
 type running struct {
 	command
+	Session        string      `json:"session"`
+	Unscheduled    bool        `json:"unscheduled"` // himem did not admit it, and expects nothing of it
 	SubmittedAt    time.Time   `json:"submitted_at"`
 	StartedAt      time.Time   `json:"started_at"`
 	Progress       pace        `json:"progress"` // working, slow (other work holds the processor), idle
@@ -97,7 +100,7 @@ func writeJSON(out io.Writer, s state.State, now time.Time) error {
 	}
 	queue, started := split(s.Jobs)
 	for _, j := range queue {
-		w := waiting{command: command{j.PID, j.Command, j.Folder, j.Agent}, SubmittedAt: j.Submitted, Starting: j.Decision.Start, Reason: j.Decision.Reason, ExpectedMemory: j.Estimate.Memory}
+		w := waiting{command: command{j.PID, j.Command, j.Folder, j.Agent}, Session: j.Session, SubmittedAt: j.Submitted, Starting: j.Decision.Start, Reason: j.Decision.Reason, ExpectedMemory: j.Estimate.Memory}
 		if j.Decision.Wait > 0 {
 			w.ExpectedStart = known(s.Updated.Add(j.Decision.Wait))
 		}
@@ -105,7 +108,7 @@ func writeJSON(out io.Writer, s state.State, now time.Time) error {
 	}
 	for _, j := range started {
 		p, last := paceOf(j, s.Updated)
-		d.Running = append(d.Running, running{command{j.PID, j.Command, j.Folder, j.Agent}, j.Submitted, j.Started, p, last, j.Cores, j.Footprint, j.Estimate.Memory, known(j.Estimate.Duration.Seconds())})
+		d.Running = append(d.Running, running{command{j.PID, j.Command, j.Folder, j.Agent}, j.Session, unscheduled(j), j.Submitted, j.Started, p, last, j.Cores, j.Footprint, j.Estimate.Memory, known(j.Estimate.Duration.Seconds())})
 	}
 	for _, p := range s.Recent {
 		r := recent{command{p.PID, p.Command, p.Folder, p.Agent}, p.Submitted, known(p.Started), p.Ended, &p.Exit, p.Peak, p.Unscheduled}

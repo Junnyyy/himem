@@ -74,13 +74,12 @@ func fresh(now time.Time) map[string]state.State {
 	}
 
 	// Four commands of one session, and one that came last from a session that has had less.
-	// The Mac is hot and tight on memory, and neither stops a start. Its reason "turn" stands for
-	// any that this version does not know.
+	// The Mac is hot and tight on memory, and neither stops a start.
 	turns := typical
 	turns.Pressure, turns.Thermal = mac.PressureWarning, mac.ThermalHeavy
 	turns.Jobs = []state.Job{build,
 		waiting(441, "cargo clippy", "/Users/sam/code/himem", "Claude Code", ago(80*time.Second), 3.1, 2, sched.Behind, 2, 0),
-		waiting(442, "cargo test", "/Users/sam/code/himem", "Claude Code", ago(79*time.Second), 3.2, 7.5, "turn", 3, 0),
+		waiting(442, "cargo test", "/Users/sam/code/himem", "Claude Code", ago(79*time.Second), 3.2, 7.5, sched.NotItsTurn, 3, 0),
 		waiting(443, "npm run build", "/Users/sam/code/shop/web", "Codex", ago(6*time.Second), 3.4, 4, sched.NeedsMemory, 1, 65*time.Second),
 	}
 	turns.Recent = slices.Insert(slices.Clone(recent), 1, state.Past{PID: 436, Command: "cargo build", Folder: "/Users/sam/code/himem", Agent: "Claude Code", Submitted: ago(5 * time.Minute), Started: ago(5 * time.Minute), Ended: ago(90 * time.Second), Peak: gigabytes(2.2), Exit: -1})
@@ -103,15 +102,15 @@ func fresh(now time.Time) map[string]state.State {
 
 func running(now time.Time, pid int, command, folder, agent string, started time.Time, holds, needs float64, usual time.Duration, cores float64) state.Job {
 	return state.Job{
-		Job: sched.Job{PID: pid, Submitted: started, Started: started, Footprint: gigabytes(holds), Demand: cores, ProgressAt: now,
+		Job: sched.Job{PID: pid, Session: agent + folder, Submitted: started, Started: started, Footprint: gigabytes(holds), Highest: gigabytes(holds), Demand: cores, ProgressAt: now,
 			Estimate: sched.Estimate{Memory: gigabytes(needs), Cores: cores, Duration: usual}},
-		Command: command, Folder: folder, Agent: agent, Peak: gigabytes(holds), Cores: cores,
+		Command: command, Folder: folder, Agent: agent, Cores: cores,
 	}
 }
 
 func waiting(pid int, command, folder, agent string, submitted time.Time, needs, cores float64, why sched.Reason, position int, wait time.Duration) state.Job {
 	return state.Job{
-		Job:     sched.Job{PID: pid, Submitted: submitted, Estimate: sched.Estimate{Memory: gigabytes(needs), Cores: cores}},
+		Job:     sched.Job{PID: pid, Session: agent + folder, Submitted: submitted, Estimate: sched.Estimate{Memory: gigabytes(needs), Cores: cores}},
 		Command: command, Folder: folder, Agent: agent,
 		Decision: sched.Decision{PID: pid, Reason: why, Position: position, Wait: wait},
 	}

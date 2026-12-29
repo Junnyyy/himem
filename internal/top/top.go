@@ -118,6 +118,7 @@ func (d *dashboard) frame(now time.Time, w, h int) string {
 	if d.err == nil && stale(s, now) {
 		s.Jobs = surviving(s.Jobs)
 	}
+	d.pen.sessions = d.pen.sessions.meet(s.Jobs)
 	lines := screen(s, d.err, now, w, h, d.pen)
 	redraw := w != d.w || h != d.h
 	var b strings.Builder

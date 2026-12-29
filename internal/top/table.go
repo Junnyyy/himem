@@ -36,6 +36,9 @@ func grid(w int) [8]int {
 			g[drop.cell] = 0
 		}
 	}
+	if w >= 96 {
+		g[agentCell] = 10
+	}
 	rest := w
 	for _, n := range g {
 		if n > 0 {
@@ -126,7 +129,8 @@ func share(n, wantA, wantB int) (a, b int) {
 }
 
 func runningTable(s state.State, jobs []state.Job, now time.Time, k pen) table {
-	t := table{head: []string{"Running", "memory GB", "cores", "state", "usual", "agent", "command", "folder"}}
+	heading, agent := k.agent(s.Jobs)
+	t := table{head: []string{"Running", "memory GB", "cores", "state", "usual", heading, "command", "folder"}}
 	for _, j := range jobs {
 		p, last := paceOf(j, s.Updated)
 		word := string(p)
@@ -143,13 +147,14 @@ func runningTable(s state.State, jobs []state.Job, now time.Time, k pen) table {
 		if j.Estimate.Duration > 0 {
 			usual = span(j.Estimate.Duration)
 		}
-		t.rows = append(t.rows, []string{span(since(now, j.Started)), memory, fmt.Sprintf("%.1f", j.Cores), word, usual, short(j.Agent), j.Command, k.folder(j.Folder)})
+		t.rows = append(t.rows, []string{span(since(now, j.Started)), memory, fmt.Sprintf("%.1f", j.Cores), word, usual, agent(j), j.Command, k.folder(j.Folder)})
 	}
 	return t
 }
 
 func waitingTable(s state.State, jobs []state.Job, now time.Time, k pen) table {
-	t := table{head: []string{"Waiting", "needs GB", "starts", "waits for", "", "agent", "command", "folder"}}
+	heading, agent := k.agent(s.Jobs)
+	t := table{head: []string{"Waiting", "needs GB", "starts", "waits for", "", heading, "command", "folder"}}
 	for i, j := range jobs {
 		starts, why := "unknown", reasons[j.Decision.Reason]
 		if i == 0 && why.sentence != "" {
@@ -163,7 +168,7 @@ func waitingTable(s state.State, jobs []state.Job, now time.Time, k pen) table {
 				starts = "~" + span(in)
 			}
 		}
-		t.rows = append(t.rows, []string{span(since(now, j.Submitted)), fmt.Sprintf("%-4s", gb(j.Estimate.Memory)), starts, why.short, "", short(j.Agent), j.Command, k.folder(j.Folder)})
+		t.rows = append(t.rows, []string{span(since(now, j.Submitted)), fmt.Sprintf("%-4s", gb(j.Estimate.Memory)), starts, why.short, "", agent(j), j.Command, k.folder(j.Folder)})
 	}
 	return t
 }

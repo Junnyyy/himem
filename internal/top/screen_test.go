@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Junnyyy/himem/internal/sched"
 	"github.com/Junnyyy/himem/internal/state"
 	"github.com/Junnyyy/himem/internal/top/testdata/examples"
 )
@@ -19,7 +20,8 @@ func TestScreens(t *testing.T) {
 		{"empty", 80, 24}, {"quiet", 80, 24}, {"asleep", 80, 24}, {"stopped", 80, 24},
 		{"first-run", 100, 24}, {"turns", 100, 24}, {"crowded", 80, 24}, {"crowded", 120, 50}, {"names", 110, 24},
 	} {
-		lines := screen(example(t, c.name), nil, noon, c.w, c.h, pen{home: sam.home})
+		s := example(t, c.name)
+		lines := screen(s, nil, noon, c.w, c.h, pen{home: sam.home, sessions: sessions{}.meet(s.Jobs)})
 		golden(t, fmt.Sprintf("top-%s-%dx%d.txt", c.name, c.w, c.h), uncoded(strings.Join(lines, "\n"))+"\n")
 	}
 }
@@ -27,6 +29,41 @@ func TestScreens(t *testing.T) {
 var code = regexp.MustCompile("\x1b\\[[0-9;]*m")
 
 func uncoded(s string) string { return code.ReplaceAllString(s, "") }
+
+func TestSessionsKeepTheirLetters(t *testing.T) {
+	jobs := func(names ...string) (all []state.Job) {
+		for _, name := range names {
+			all = append(all, state.Job{Job: sched.Job{Session: name}})
+		}
+		return all
+	}
+	k := sessions{}.meet(jobs("one", "", "two", "one"))
+	k = k.meet(jobs("two"))
+	k = k.meet(jobs("three", "one"))
+	if want := (sessions{"one", "two", "three"}); k != want {
+		t.Errorf("%q, want %q", k, want)
+	}
+	for i := range 23 {
+		k = k.meet(jobs(fmt.Sprint(i)))
+	}
+	if k = k.meet(jobs("one", "late")); k[0] != "one" || k[1] != "late" {
+		t.Errorf("with every letter used, a new session got none or an active one's: %q", k)
+	}
+
+	crowd := make([]string, 30)
+	for i := range crowd {
+		crowd[i] = fmt.Sprint("crowd ", i)
+	}
+	sessions{}.meet(jobs(crowd...)) // more than there are letters
+
+	s := example(t, "typical")
+	for i := range s.Jobs {
+		s.Jobs[i].Session = "one"
+	}
+	if top := strings.Join(screen(s, nil, noon, 80, 24, pen{sessions: sessions{"one"}}), "\n"); strings.Contains(top, "A Claude") {
+		t.Errorf("a letter for the only session:\n%s", top)
+	}
+}
 
 func TestEveryWindowSize(t *testing.T) {
 	states := map[string]state.State{"absurd": example(t, "typical")}
