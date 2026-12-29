@@ -17,8 +17,10 @@ type ID struct {
 type Usage struct {
 	ID
 	Footprint     sched.Bytes
+	Highest       sched.Bytes // of this process so far, between samples too
 	CPU, Runnable time.Duration
 	PageIns       uint64
+	Disk          sched.Bytes // read and written
 }
 
 // sys/resource.h, rusage_info_v4. Omit reaped-child totals: they can
@@ -30,7 +32,11 @@ type rusageV4 struct {
 	pageIns          uint64
 	_                [2]uint64
 	footprint, start uint64
-	_                [25]uint64
+	_                [7]uint64
+	read, written    uint64
+	_                [10]uint64
+	highest          uint64
+	_                [5]uint64
 	runnable         uint64
 }
 
@@ -47,9 +53,11 @@ func ReadUsage(pid int) (Usage, error) {
 	return Usage{
 		ID:        ID{pid, r.start},
 		Footprint: sched.Bytes(r.footprint),
+		Highest:   sched.Bytes(r.highest),
 		CPU:       scale.duration(r.user + r.system),
 		Runnable:  scale.duration(r.runnable),
 		PageIns:   r.pageIns,
+		Disk:      sched.Bytes(r.read + r.written),
 	}, nil
 }
 

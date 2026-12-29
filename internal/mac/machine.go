@@ -2,6 +2,7 @@
 package mac
 
 import (
+	"encoding/binary"
 	"fmt"
 	"os"
 	"sync"
@@ -25,6 +26,22 @@ func Capacity() (cpus int, ram sched.Bytes, err error) {
 	return int(n), sched.Bytes(memory), nil
 }
 
+// Values of Reading.Pressure.
+const (
+	PressureNormal   = 1
+	PressureWarning  = 2
+	PressureCritical = 4
+)
+
+// Values of Reading.Thermal, from libkern/OSThermalNotification.h.
+const (
+	ThermalNominal  = 0
+	ThermalModerate = 1
+	ThermalHeavy    = 2
+	ThermalTrapping = 3
+	ThermalSleeping = 4
+)
+
 type Reading struct {
 	Free, SwapOut sched.Bytes
 	Pressure      uint32
@@ -47,24 +64,27 @@ func (r Reading) BusySince(prev Reading) float64 {
 	return float64(total-idle) / float64(total)
 }
 
-func freePages(free, external, speculative uint32) sched.Bytes {
-	// The counters can change between reads.
-	return sched.Bytes(free-min(free, speculative)) + sched.Bytes(external-min(external, speculative))/2
+// freePages estimates what new work can use. The free count leaves speculative pages out, unlike
+// the one in vm_stat, and the external count includes them. Half of the file cache stands in for
+// what macOS can recover while it is at ease. Under pressure only pages that need no work count.
+func freePages(free, speculative, purgeable, external, pressure uint32) sched.Bytes {
+	pages := sched.Bytes(free) + sched.Bytes(speculative) + sched.Bytes(purgeable)
+	if pressure == PressureNormal {
+		// The counters can change between reads.
+		pages += sched.Bytes(external-min(external, speculative)) / 2
+	}
+	return pages
 }
 
 func ReadMachine() (Reading, error) {
 	var r Reading
-	free, err := unix.SysctlUint32("vm.page_free_count")
-	if err != nil {
-		return r, err
-	}
-	external, err := unix.SysctlUint32("vm.page_pageable_external_count")
-	if err != nil {
-		return r, err
-	}
-	speculative, err := unix.SysctlUint32("vm.page_speculative_count")
-	if err != nil {
-		return r, err
+	var pages [4]uint32
+	for i, name := range []string{"free", "speculative", "purgeable", "pageable_external"} {
+		n, err := pageCount("vm.page_" + name + "_count")
+		if err != nil {
+			return r, err
+		}
+		pages[i] = n
 	}
 	swap, err := unix.SysctlUint64("vm.compressor.swapper.swapouts_total")
 	if err != nil {
@@ -75,13 +95,25 @@ func ReadMachine() (Reading, error) {
 		return r, err
 	}
 	page := sched.Bytes(os.Getpagesize())
-	r.Free = page * freePages(free, external, speculative)
+	r.Free = page * freePages(pages[0], pages[1], pages[2], pages[3], r.Pressure)
 	r.SwapOut = page * sched.Bytes(swap)
 	if err := r.readCPU(); err != nil {
 		return r, err
 	}
 	r.Thermal, r.ThermalKnown = thermal()
 	return r, nil
+}
+
+// pageCount reads a counter that is four or eight bytes wide, depending on its name.
+func pageCount(name string) (uint32, error) {
+	data, err := unix.SysctlRaw(name)
+	if err != nil {
+		return 0, fmt.Errorf("read %s: %w", name, err)
+	}
+	if len(data) < 4 {
+		return 0, fmt.Errorf("read %s: %d bytes", name, len(data))
+	}
+	return binary.LittleEndian.Uint32(data), nil
 }
 
 // host_statistics caches the aggregate across short samples. Fetch the
