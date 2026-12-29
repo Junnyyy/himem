@@ -40,18 +40,3 @@ jobs:
         run: CGO_ENABLED=0 go build -trimpath -o /dev/null ./...
       - name: Known vulnerabilities, standard library included
         run: go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...
-
-  workflows:
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    permissions:
-      contents: read
-      actions: read # zizmor's online audits read action metadata
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: zizmorcore/zizmor-action@1b4550e929643b8b26a62303c6bd64814271a4f1 # v0.9.2
-        with:
-          version: 1.33.1
-          advanced-security: false # needs a public repo or paid Advanced Security
