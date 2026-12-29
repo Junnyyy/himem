@@ -1,0 +1,259 @@
+package sched
+
+import (
+	"slices"
+	"strconv"
+	"testing"
+	"time"
+)
+
+// mac runs jobs under Decide the way the daemon does, with one reading per second.
+type mac struct {
+	Snapshot
+	length map[int]time.Duration
+	order  []int // PIDs as they started
+}
+
+func newMac(free Bytes) *mac {
+	return &mac{Snapshot: Snapshot{Now: now, Machine: withFree(air, free)}, length: map[int]time.Duration{}}
+}
+
+// submit adds a command that takes length and is expected to take usual, or an unknown time.
+func (m *mac) submit(session string, memory Bytes, usual, length time.Duration) int {
+	pid := len(m.length) + 1
+	m.length[pid] = length
+	j := Job{PID: pid, Session: session, Submitted: m.Now}
+	j.Estimate = Estimate{Memory: memory, Most: memory, Cores: 1, Duration: usual}
+	m.Jobs = append(m.Jobs, j)
+	return pid
+}
+
+func (m *mac) second() {
+	m.Jobs = slices.DeleteFunc(m.Jobs, func(j Job) bool { return !j.Waiting() && m.Now.Sub(j.Started) >= m.length[j.PID] })
+	for i, j := range m.Jobs {
+		if !j.Waiting() {
+			m.Jobs[i].ProgressAt, m.Jobs[i].Demand = m.Now, j.Estimate.Cores
+		}
+	}
+	m.Turns.Observe(m.Snapshot)
+	for _, d := range Decide(m.Snapshot) {
+		if d.Start {
+			i := slices.IndexFunc(m.Jobs, func(j Job) bool { return j.PID == d.PID })
+			m.Turns.Start(m.Machine, m.Jobs[i], d)
+			m.Jobs[i].Started = m.Now
+			m.order = append(m.order, d.PID)
+		}
+	}
+	m.Now = m.Now.Add(time.Second)
+}
+
+func (m *mac) run(d time.Duration) {
+	for range int(d.Seconds()) {
+		m.second()
+	}
+}
+
+// oneBuild is the memory of a build on a Mac that has room for one at a time.
+const oneBuild = 4 * GiB
+
+func (m *mac) burst(session string, n int, usual, length time.Duration) {
+	for range n {
+		m.submit(session, oneBuild, usual, length)
+	}
+}
+
+func TestASingleCommandDoesNotWaitForABurst(t *testing.T) {
+	for _, late := range []time.Duration{time.Second, 60 * time.Second} {
+		m := newMac(5 * GiB)
+		m.burst("burst", 5, 100*time.Second, 100*time.Second)
+		m.run(late)
+		single := m.submit("single", oneBuild, 100*time.Second, 100*time.Second)
+		m.run(10 * time.Minute)
+		if m.order[1] != single {
+			t.Errorf("a command that came %v later started as %v", late, m.order)
+		}
+	}
+}
+
+func TestSessionsTakeTurnsByCostNotByCount(t *testing.T) {
+	m := newMac(5 * GiB)
+	m.burst("long", 4, 100*time.Second, 100*time.Second)
+	m.burst("short", 12, 25*time.Second, 25*time.Second)
+	m.run(8 * time.Minute)
+	long := 0
+	for _, pid := range m.order {
+		if pid <= 4 {
+			long++
+		}
+	}
+	if short := len(m.order) - long; long < 2 || short < 7 {
+		t.Errorf("in 8 minutes %d long and %d short commands started: %v", long, short, m.order)
+	}
+}
+
+func TestASessionPaysForWhatItUses(t *testing.T) {
+	for _, c := range []struct {
+		name             string
+		expected, length time.Duration // of session "wrong"
+		fewest, most     int           // of its starts in 12 minutes
+	}{
+		{"longer than expected", 10 * time.Second, 100 * time.Second, 3, 5},
+		{"shorter than expected", 300 * time.Second, 10 * time.Second, 15, 36},
+	} {
+		m := newMac(5 * GiB)
+		m.burst("wrong", 50, c.expected, c.length)
+		m.burst("right", 80, 10*time.Second, 10*time.Second)
+		m.run(12 * time.Minute)
+		starts := 0
+		for _, pid := range m.order {
+			if pid <= 50 {
+				starts++
+			}
+		}
+		if starts < c.fewest || starts > c.most {
+			t.Errorf("%s: %d starts, want %d to %d", c.name, starts, c.fewest, c.most)
+		}
+	}
+}
+
+func TestARunningJobIsChargedBeyondItsExpectedTime(t *testing.T) {
+	m := newMac(5 * GiB)
+	m.submit("a", oneBuild, 10*time.Second, time.Hour)
+	m.run(10 * time.Second)
+	before := m.Turns.Finish["a"]
+	m.run(90 * time.Second)
+	if after := m.Turns.Finish["a"]; after < 5*before {
+		t.Errorf("finish tag %.1f after 10 s and %.1f after 100 s", before, after)
+	}
+}
+
+func TestAnIdleSessionSavesUpNoCredit(t *testing.T) {
+	m := newMac(5 * GiB)
+	m.submit("back", oneBuild, 10*time.Second, 10*time.Second)
+	m.burst("busy", 40, 20*time.Second, 20*time.Second)
+	m.run(10 * time.Minute)
+	started := len(m.order)
+	for range 5 {
+		m.submit("back", oneBuild, 20*time.Second, 20*time.Second)
+	}
+	m.run(2 * time.Minute)
+	back := 0
+	for _, pid := range m.order[started:] {
+		if pid > 41 {
+			back++
+		}
+	}
+	if back > 4 {
+		t.Errorf("after ten idle minutes the session got %d of the next %d starts", back, len(m.order)-started)
+	}
+}
+
+// The trap that PBS documents for fair share with a reservation: small jobs raise the use of
+// their owner, which pushes the owner's own large job back.
+func TestLaterCommandsOfASessionDoNotDelayItsEarlierOnes(t *testing.T) {
+	startsAfter := func(quick int) int {
+		m := newMac(6 * GiB) // room for a build, and for a few quick tests beside it
+		m.burst("other", 40, 30*time.Second, 30*time.Second)
+		m.submit("mine", oneBuild, 2*time.Minute, 2*time.Minute)
+		large := m.submit("mine", oneBuild, 2*time.Minute, 2*time.Minute)
+		for range quick {
+			m.submit("mine", GiB/2, 5*time.Second, 5*time.Second)
+			m.Jobs[len(m.Jobs)-1].Estimate.Times = [keptRuns]time.Duration{5 * time.Second, 5 * time.Second}
+		}
+		m.run(20 * time.Minute)
+		builds := 0
+		for _, pid := range m.order {
+			if pid == large {
+				break
+			}
+			if pid <= 40 {
+				builds++
+			}
+		}
+		return builds
+	}
+	if without, with := startsAfter(0), startsAfter(60); with > without {
+		t.Errorf("%d other builds go before the large one, and %d when quick tests are behind it", without, with)
+	}
+}
+
+func TestTheQueueKeepsTheOrderOfASession(t *testing.T) {
+	m := newMac(5 * GiB)
+	m.burst("early", 1, 5*time.Minute, 10*time.Second) // its end gives most of the charge back
+	m.burst("early", 3, 5*time.Second, 5*time.Second)
+	m.burst("other", 40, 10*time.Second, 10*time.Second)
+	for range 600 {
+		m.second()
+		m.Turns.Observe(m.Snapshot)
+		last := 0
+		for _, d := range Decide(m.Snapshot) {
+			if d.PID <= 4 {
+				if d.PID < last {
+					t.Fatalf("command %d is behind command %d", d.PID, last)
+				}
+				last = d.PID
+			}
+		}
+	}
+}
+
+func TestAnIdleServerCostsItsSessionNothing(t *testing.T) {
+	var turns Turns
+	server := runs(1, time.Hour, stopped(time.Minute))
+	server.Session = "a"
+	busy := runs(2, time.Hour)
+	busy.Session = "b"
+	s := Snapshot{Now: now, Machine: air, Jobs: []Job{server, busy}}
+	for range 100 {
+		turns.Observe(s)
+		s.Now = s.Now.Add(2 * time.Second)
+		s.Jobs[1].ProgressAt = s.Now
+	}
+	if turns.Finish["a"] != 0 || turns.Finish["b"] == 0 {
+		t.Errorf("%v", turns.Finish)
+	}
+}
+
+func TestTurnsResetWhenNothingMoves(t *testing.T) {
+	m := newMac(5 * GiB)
+	m.burst("a", 2, 10*time.Second, 10*time.Second)
+	m.run(time.Minute)
+	if m.Turns.Clock != 0 || len(m.Turns.Finish) != 0 || len(m.Turns.Jobs) != 0 {
+		t.Errorf("%+v", m.Turns)
+	}
+}
+
+func TestNoCommandWaitsForEver(t *testing.T) {
+	// Three sessions submit without end. Each of them always has a command waiting.
+	m := newMac(5 * GiB)
+	m.burst("burst", 5, 0, 200*time.Second)
+	for range 3 * 3600 {
+		for i := range 3 {
+			session := "stream " + strconv.Itoa(i)
+			if !slices.ContainsFunc(m.Jobs, func(j Job) bool { return j.Session == session && j.Waiting() }) {
+				m.submit(session, oneBuild, 5*time.Second, 5*time.Second)
+			}
+		}
+		m.second()
+	}
+	for pid := 1; pid <= 5; pid++ {
+		if !slices.Contains(m.order, pid) {
+			t.Errorf("command %d of the burst never started", pid)
+		}
+	}
+}
+
+func TestTheReasonNamesTheOtherSession(t *testing.T) {
+	m := newMac(5 * GiB)
+	m.burst("burst", 3, 100*time.Second, 100*time.Second)
+	m.run(time.Second)
+	m.submit("single", oneBuild, 0, time.Minute)
+	m.Machine.Free = oneBuild + GiB/2 // the head does not fit, and the next one would
+	m.Jobs[1].Estimate.Memory = GiB
+	m.Jobs[0].Estimate.Memory = 0
+	m.Turns.Observe(m.Snapshot)
+	got := Decide(m.Snapshot)
+	if got[0].PID != 4 || got[1].PID != 2 || got[1].Reason != NotItsTurn {
+		t.Errorf("%+v", got)
+	}
+}
