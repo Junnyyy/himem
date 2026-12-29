@@ -116,3 +116,20 @@ func TestReadProcess(t *testing.T) {
 		t.Errorf("before %+v, after %+v, getrusage delta %v", p.Usage, after, cpu2-cpu1)
 	}
 }
+
+func TestEmptyArgvZero(t *testing.T) {
+	cmd := exec.Command("/bin/cat", "-u")
+	cmd.Args[0] = ""
+	cmd.Env = []string{"UNREQUESTED=private"}
+	in, out := start(t, cmd)
+	fmt.Fprintln(in, "ready")
+	var ready string
+	scan(t, out, &ready)
+	p, err := mac.ReadProcess(cmd.Process.Pid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(p.Argv, cmd.Args) || len(p.Env) != 0 {
+		t.Fatalf("got argv %q env %q, want argv %q and no environment", p.Argv, p.Env, cmd.Args)
+	}
+}

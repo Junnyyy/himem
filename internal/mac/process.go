@@ -70,9 +70,15 @@ func (p *Process) parseArgs(b []byte, names []string) error {
 		return io.ErrUnexpectedEOF
 	}
 	argc := int(binary.NativeEndian.Uint32(b))
-	// The executable path is padded. Empty arguments after argv[0] are real.
-	_, b, _ = bytes.Cut(b[4:], []byte{0})
-	b = bytes.TrimLeft(b, "\x00")
+	// Darwin rounds the NUL-terminated path to a pointer boundary. Skipping
+	// all NULs loses an empty argv[0] and pulls an environment entry into argv.
+	b = b[4:]
+	path, _, ok := bytes.Cut(b, []byte{0})
+	offset := (len(path) + 8) &^ 7
+	if !ok || offset > len(b) {
+		return io.ErrUnexpectedEOF
+	}
+	b = b[offset:]
 	for range argc {
 		arg, rest, ok := bytes.Cut(b, []byte{0})
 		if !ok {
