@@ -37,7 +37,7 @@ Everything is under `~/.himem`. The installer creates it with mode 0700. `~/.him
 | `daemon.lock` | Held by the daemon. A caller tests it to learn whether a daemon is up. |
 | `state.json` | Jobs and machine figures, replaced atomically. Read by `status`, `top`, and a restarted daemon. |
 | `history.json` | The last five clean runs of each command, and its highest peak in 30 days. |
-| `runs.jsonl` | The last 2,000 runs: expected and measured memory, cores, and time. For calibration. |
+| `runs.jsonl` | The last 2,000 commands: expected and measured memory, cores, and time, why each one waited, and whether it was stopped in the queue. For calibration. |
 | `path` | The `PATH` of `himem install`, for a shim that is started without a useful one. |
 | `path.zsh` | The guard that puts `bin/` first in an agent's `PATH`. |
 | `installed.json` | The text of each file that install edited, from before and after the edit. |
@@ -181,7 +181,7 @@ These rules cover seven cases:
 
 On a 16 GB Mac with apps open, a command that himem has never seen usually runs alone. That is a choice. An unknown build can need far more than 3 GiB, and himem cannot take memory back.
 
-`runs.jsonl` keeps the last 2,000 runs with what himem expected and what they took. The uncalibrated values can be tested against it.
+`runs.jsonl` keeps the last 2,000 commands with what himem expected and what they took. The uncalibrated values can be tested against it.
 
 ### Pressure and heat
 

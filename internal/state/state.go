@@ -35,6 +35,26 @@ type Past struct {
 	Unscheduled bool
 }
 
+// Run is one line of runs.jsonl: a command that ended, or that was stopped while it waited.
+// `himem report` shows it, and nothing decides by it.
+type Run struct {
+	Submitted       time.Time
+	Agent           string
+	Command, Family string
+	First           bool // himem had not seen it before
+	Estimate        sched.Estimate
+	sched.Run
+	Wait                    time.Duration
+	Reason                  sched.Reason // why it last waited, empty if it did not
+	Stopped                 bool         // while it waited, so it never ran
+	Copy                    bool         // the same command of the same session was waiting already
+	Exit                    int
+	Concurrent              bool
+	Pressure                uint32
+	Thermal                 uint64
+	Incomplete, Unscheduled bool
+}
+
 // Job is a sched.Job with what a person or an agent needs to recognise it.
 type Job struct {
 	sched.Job

@@ -64,7 +64,7 @@ func (s *server) finish(j *job, now time.Time) {
 	delete(s.jobs, j.PID)
 	// What himem did not watch can raise a record, and must not lower it.
 	unseen := !j.samples.last.IsZero() && now.Sub(j.samples.last) > 2*often
-	j.calibration.Incomplete = j.samples.missed || unseen
+	j.log.Incomplete = j.samples.missed || unseen
 	s.record(j, now)
 	if !j.Waiting() && !j.unscheduled && !j.samples.missed && j.keys.Command != "" {
 		run := j.samples.result(j.Job, now, j.exit == 0 && !unseen, s.machine.Machine)
@@ -110,7 +110,7 @@ func (s *server) step(now time.Time) error {
 		if j.Waiting() {
 			continue
 		}
-		c := &j.calibration
+		c := &j.log
 		c.Concurrent = c.Concurrent || running > 1
 		c.Pressure = max(c.Pressure, r.Pressure)
 		c.Thermal = max(c.Thermal, r.Thermal)
@@ -301,7 +301,10 @@ func (s *server) schedule(now time.Time, list []*job) (granted []grant) {
 			j.samples.free = s.machine.Free
 			s.startup(j, now)
 			running++
-		} else if !j.notice.After(now) {
+			continue
+		}
+		j.log.Reason = d.Reason
+		if !j.notice.After(now) {
 			for _, line := range queueText(j.Command, d, count, waited, !j.queued) {
 				s.send(j.PID, "say "+line+"\n")
 			}
@@ -356,8 +359,8 @@ func (s *server) restore() {
 		// Which child it handed work to is not saved, so it counts as delegating until it ends.
 		j.external = old.Delegates || caller.External(strings.Fields(old.Command + " -")[0])
 		j.samples.missed = true
-		j.calibration.Estimate = j.Estimate
-		j.calibration.Family, _, _ = strings.Cut(j.Command, " ")
+		j.log.Estimate = j.Estimate
+		j.log.Family, _, _ = strings.Cut(j.Command, " ")
 		j.samples.growthBase = old.Highest
 		if !j.Waiting() && old.Estimate.Memory == 0 && !old.Decision.Start {
 			j.unscheduled, j.external = true, false

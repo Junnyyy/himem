@@ -23,7 +23,7 @@ type job struct {
 	external            bool      // its work runs in a process that himem did not start
 	end                 time.Time // its own process ended by then, or its leftovers last did work
 	lives               bool      // it left something behind that does work
-	calibration         calibration
+	log                 state.Run
 	notice, sent        time.Time
 	unlocked            time.Time // when it was seen to wait no more
 	queued              bool
@@ -56,7 +56,7 @@ type server struct {
 	replies     map[int]int
 	history     history
 	saveHistory bool
-	log         chan calibration
+	log         chan state.Run
 	recent      []state.Past
 	machine     machine
 	turns       sched.Turns
@@ -117,7 +117,7 @@ func Run(root string, idle time.Duration) error {
 			unix.Unlink(s.path(pid))
 		}
 	}
-	s.log = make(chan calibration, 256)
+	s.log = make(chan state.Run, 256)
 	logged := make(chan struct{})
 	go func() {
 		writeRuns(root+"/runs.jsonl", s.log)
@@ -395,11 +395,16 @@ func (s *server) arrive(pid int, project int64, now time.Time, members map[mac.I
 	words := strings.Fields(j.Command)
 	j.external = caller.External(words[0])
 	j.delegate()
-	j.calibration.Family = caller.Family(words)
-	if j.calibration.Family == "" {
-		j.calibration.Family = words[0]
+	j.log.Family = caller.Family(words)
+	if j.log.Family == "" {
+		j.log.Family = words[0]
 	}
-	j.calibration.First = strings.HasPrefix(k.Command, "first/")
+	for _, other := range s.jobs {
+		if other.PID != pid && other.Waiting() && other.Session == j.Session && other.keys.Folder == k.Folder {
+			j.log.Copy = true
+		}
+	}
+	j.log.First = strings.HasPrefix(k.Command, "first/")
 	switch {
 	case p.Env["CODEX_THREAD_ID"] != "":
 		j.Agent = "Codex"
@@ -413,7 +418,7 @@ func (s *server) arrive(pid int, project int64, now time.Time, members map[mac.I
 		j.Agent = "Shell"
 	}
 	j.Estimate, j.High = s.history.estimate(k, s.machine.Machine, now)
-	j.calibration.Estimate = j.Estimate
+	j.log.Estimate = j.Estimate
 	s.jobs[pid] = j
 	return true
 }

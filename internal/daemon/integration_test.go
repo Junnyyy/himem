@@ -2,6 +2,7 @@ package daemon
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"hash/fnv"
 	"os"
@@ -69,7 +70,7 @@ func TestCommands(t *testing.T) {
 	for name, check := range map[string]func(*lab){
 		"restart": restart, "order": order, "signals": signals, "crash": crash, "nested": nested, "orphan": orphan,
 		"pipe": pipeline, "head": head, "burst": burst, "exec": execution, "stderr": stderr, "bypass": bypass, "unchanged": unchanged, "limits": limits,
-		"cancel": cancel, "retry": retried, "leftover": leftover, "delegate": delegated,
+		"cancel": cancel, "retry": retried, "leftover": leftover, "delegate": delegated, "log": logged,
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -618,6 +619,39 @@ func retried(l *lab) {
 	must(l.t, second.Run())
 	if out := l.read("again"); out != "" {
 		l.t.Error("it did not wait, and said ", out)
+	}
+}
+
+// What the log says of a command that never ran is all that shows an agent that gave up.
+func logged(l *lab) {
+	_, release := l.block()
+	first, second := l.cmd("make", "victim"), l.cmd("make", "victim")
+	l.launch(first)
+	l.queued(first.Process.Pid)
+	l.launch(second)
+	l.queued(second.Process.Pid)
+	must(l.t, second.Process.Signal(unix.SIGTERM))
+	second.Wait()
+	l.waitFor("runs.jsonl", "victim")
+	release()
+	must(l.t, first.Wait())
+	var runs []state.Run
+	eventually(l.t, "three rows", func() bool {
+		runs = nil
+		for line := range strings.Lines(l.read("runs.jsonl")) {
+			var r state.Run
+			must(l.t, json.Unmarshal([]byte(line), &r))
+			runs = append(runs, r)
+		}
+		return len(runs) == 3
+	})
+	for i, r := range runs { // the copy ends first, and the block before the command that waited for it
+		if r.Stopped != (i == 0) || r.Copy != (i == 0) || (r.Reason == "") != (i == 1) || r.Submitted.IsZero() || r.Agent != "Codex" {
+			l.t.Errorf("row %d: %+v", i, r)
+		}
+	}
+	if runs[0].Exit != 143 || runs[0].Peak != 0 || runs[2].Wait <= 0 {
+		l.t.Errorf("%+v", runs)
 	}
 }
 

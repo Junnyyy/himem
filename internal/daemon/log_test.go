@@ -8,6 +8,8 @@ import (
 	"time"
 
 	"golang.org/x/sys/unix"
+
+	"github.com/Junnyyy/himem/internal/state"
 )
 
 func TestCalibration(t *testing.T) {
@@ -16,9 +18,9 @@ func TestCalibration(t *testing.T) {
 	if err := os.WriteFile(path, []byte("partial"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	rows := make(chan calibration, keepRuns+80)
+	rows := make(chan state.Run, keepRuns+80)
 	for i := range cap(rows) {
-		rows <- calibration{Wait: time.Duration(i)}
+		rows <- state.Run{Wait: time.Duration(i)}
 	}
 	close(rows)
 	writeRuns(path, rows)
@@ -31,7 +33,7 @@ func TestCalibration(t *testing.T) {
 		t.Fatal(len(lines))
 	}
 	for i, b := range lines {
-		var c calibration
+		var c state.Run
 		if err := json.Unmarshal(b, &c); err != nil || c.Wait != time.Duration(i+80) {
 			t.Fatal(i, c, err)
 		}
@@ -43,7 +45,7 @@ func TestCalibrationDoesNotBlock(t *testing.T) {
 	if err := unix.Mkfifo(path, 0600); err != nil {
 		t.Fatal(err)
 	}
-	s := server{log: make(chan calibration, 1)}
+	s := server{log: make(chan state.Run, 1)}
 	j := new(job)
 	j.Started = time.Now()
 	s.record(j, time.Now())

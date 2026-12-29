@@ -8,36 +8,24 @@ import (
 
 	"golang.org/x/sys/unix"
 
-	"github.com/Junnyyy/himem/internal/sched"
+	"github.com/Junnyyy/himem/internal/state"
 )
 
-// calibration is a value copy. The disk writer never sees the queue or a
-// mutable job. A stalled disk can cost observations, never a start.
-type calibration struct {
-	Command, Family string
-	First           bool
-	Estimate        sched.Estimate
-	sched.Run
-	Wait                    time.Duration
-	Exit                    int
-	Concurrent              bool
-	Pressure                uint32
-	Thermal                 uint64
-	Incomplete, Unscheduled bool
-}
-
+// record hands the writer a value copy. It never sees the queue or a mutable job, so a stalled
+// disk can cost observations, never a start.
 func (s *server) record(j *job, now time.Time) {
-	if j.Waiting() {
-		return
-	}
-	row := j.calibration
-	row.Command = j.Command
+	row := j.log
+	row.Submitted, row.Agent, row.Command = j.Submitted, j.Agent, j.Command
 	row.Pressure = max(row.Pressure, s.machine.last.Pressure)
 	row.Thermal = max(row.Thermal, s.machine.last.Thermal)
-	row.Run = j.samples.result(j.Job, now, j.exit == 0, s.machine.Machine)
-	row.Wait = j.Started.Sub(j.Submitted)
 	row.Exit = j.exit
 	row.Unscheduled = j.unscheduled
+	if row.Stopped = j.Waiting(); row.Stopped {
+		row.Wait = now.Sub(j.Submitted)
+	} else {
+		row.Wait = j.Started.Sub(j.Submitted)
+		row.Run = j.samples.result(j.Job, now, j.exit == 0, s.machine.Machine)
+	}
 	select {
 	case s.log <- row:
 	default:
@@ -46,7 +34,7 @@ func (s *server) record(j *job, now time.Time) {
 
 const keepRuns = 2000
 
-func writeRuns(path string, rows <-chan calibration) {
+func writeRuns(path string, rows <-chan state.Run) {
 	n := -1
 	for row := range rows {
 		if n < 0 {
