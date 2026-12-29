@@ -39,7 +39,7 @@ func fakeDaemon(root, kind string) {
 	if err != nil {
 		panic(err)
 	}
-	caller, err := os.OpenFile(filepath.Join(root, "run", "caller"), os.O_RDWR, 0)
+	caller, err := os.OpenFile(filepath.Join(root, "run", "811"), os.O_RDWR, 0)
 	if err != nil {
 		panic(err)
 	}
@@ -52,7 +52,7 @@ func fakeDaemon(root, kind string) {
 
 func startDaemon(t *testing.T, m *mac, kind string) *exec.Cmd {
 	t.Helper()
-	if err := unix.Mkfifo(m.at("run", "caller"), 0o600); err != nil {
+	if err := unix.Mkfifo(m.at("run", "811"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	daemon := exec.Command(os.Args[0])
@@ -80,7 +80,7 @@ func TestUninstallFreesAWaitingCommand(t *testing.T) {
 			m.onBootout = func() { _ = daemon.Process.Signal(syscall.SIGTERM) }
 
 			// The caller reads until the daemon goes away, then looks at what is left.
-			caller := exec.Command("/bin/sh", "-c", `exec 3< "$1/run/caller"; read line <&3; echo "$line"; cat <&3; echo end`, "sh", m.at())
+			caller := exec.Command("/bin/sh", "-c", `exec 3< "$1/run/811"; read line <&3; echo "$line"; cat <&3; echo end`, "sh", m.at())
 			out, err := caller.StdoutPipe()
 			if err != nil {
 				t.Fatal(err)
@@ -119,7 +119,7 @@ func TestUninstallKeepsTheFilesOfALiveDaemon(t *testing.T) {
 	if err := m.Uninstall(); err == nil || !strings.Contains(err.Error(), "still running") {
 		t.Fatalf("uninstall gave %v", err)
 	}
-	for _, name := range []string{"queue", "bell", "daemon.lock", "run/caller", "bin/cargo"} {
+	for _, name := range []string{"queue", "bell", "daemon.lock", "run/811", "bin/cargo"} {
 		if _, err := os.Lstat(m.at(name)); err != nil {
 			t.Error(err)
 		}

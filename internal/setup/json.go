@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 )
 
@@ -18,6 +19,9 @@ type node struct {
 }
 
 func parse(text string) (node, error) {
+	if strings.TrimSpace(text) == "" {
+		return node{}, leave("it is empty, and the least that JSON allows is {}")
+	}
 	if !json.Valid([]byte(text)) {
 		return node{}, leave("it is not valid JSON")
 	}
@@ -83,6 +87,23 @@ func (n node) child(key string) (int, error) {
 		found = i
 	}
 	return found, nil
+}
+
+// path follows keys that occur once, down to a list.
+func (n node) path(keys ...string) (node, bool) {
+	for _, key := range keys {
+		i, err := n.child(key)
+		if err != nil || i < 0 {
+			return node{}, false
+		}
+		n = n.items[i]
+	}
+	return n, n.kind == '['
+}
+
+// repeats reports whether an object in n has a key twice, which decode would hide.
+func (n node) repeats() bool {
+	return len(slices.Compact(slices.Sorted(slices.Values(n.keys)))) < len(n.keys) || slices.ContainsFunc(n.items, node.repeats)
 }
 
 // insert adds value as the last child of n in the style of the text around it.

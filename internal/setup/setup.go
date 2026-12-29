@@ -9,6 +9,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"golang.org/x/sys/unix"
 )
 
 // Config is everything setup needs from outside. Folders are absolute.
@@ -20,8 +22,8 @@ type Config struct {
 	Label     string // launchd job
 	Binary    string // the himem to install
 	Tools     []string
-	Path      string // where to look for the tools
-	Launchctl func(args ...string) (output string, err error)
+	Path      string                                          // where to look for the tools
+	Launchctl func(args ...string) (output string, err error) // the error of exec.Cmd, for its exit code
 	Out       io.Writer
 }
 
@@ -37,9 +39,38 @@ func (c Config) check() error {
 	return nil
 }
 
+// begin checks the configuration and keeps other installs and uninstalls out until release. A
+// lock on the home folder itself needs no file, and ends with the process.
+func (c Config) begin() (release func(), err error) {
+	if err := c.check(); err != nil {
+		return nil, err
+	}
+	home, err := os.Open(c.Home)
+	if err != nil {
+		return nil, err
+	}
+	if err := unix.Flock(int(home.Fd()), unix.LOCK_EX|unix.LOCK_NB); err != nil {
+		home.Close()
+		if err == unix.EWOULDBLOCK {
+			return nil, errors.New("another himem install or uninstall is running. Run this again when it has ended")
+		}
+		return nil, fmt.Errorf("%s cannot be locked: %w", c.Home, err)
+	}
+	return func() {
+		// Closing is not enough while a child that has yet to exec holds a copy.
+		_ = unix.Flock(int(home.Fd()), unix.LOCK_UN)
+		home.Close()
+	}, nil
+}
+
 // at names a path inside himem's own folder.
 func (c Config) at(elem ...string) string {
 	return filepath.Join(append([]string{c.Home, ".himem"}, elem...)...)
+}
+
+// installed reports whether an install left something behind, complete or not.
+func (c Config) installed() bool {
+	return exists(c.at("bin", "himem")) || exists(c.at(recordName))
 }
 
 func (c Config) say(format string, args ...any) {
@@ -67,6 +98,11 @@ func (c Config) find(tool string) (string, bool) {
 		}
 	}
 	return "", false
+}
+
+func exists(path string) bool {
+	_, err := os.Lstat(path)
+	return err == nil
 }
 
 func isDir(path string) bool {

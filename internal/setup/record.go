@@ -2,9 +2,6 @@ package setup
 
 import (
 	"encoding/json"
-	"errors"
-	"io/fs"
-	"os"
 	"slices"
 )
 
@@ -15,29 +12,41 @@ type record struct {
 }
 
 type edited struct {
-	Path    string
-	Kind    string
-	Created bool     // himem made the file
-	Added   []string // the text himem put in, in order
+	Path     string
+	Kind     string
+	Created  bool      // himem made the file
+	Versions []version // every one that himem put in, because a crash can leave either side of an upgrade
 }
 
-func (c Config) loadRecord() (record, error) {
-	var r record
-	if !isDir(c.at()) {
-		return r, nil
+// version is the text that one edit put into a file, in order.
+type version []string
+
+func (e *edited) learn(added version) {
+	if !slices.ContainsFunc(e.Versions, func(v version) bool { return slices.Equal(v, added) }) {
+		e.Versions = append(slices.Clone(e.Versions), added)
 	}
-	data, err := os.ReadFile(c.at("installed.json"))
-	if errors.Is(err, fs.ErrNotExist) {
-		return r, nil
-	}
+}
+
+const recordName = "installed.json"
+
+func (c Config) loadRecord() (r record, saved content, err error) {
+	saved, err = read(c.at(recordName))
 	if err != nil {
-		return r, err
+		return r, saved, err
 	}
 	// Damage here costs exactness, not safety: uninstall still knows its own lines by sight.
-	if json.Unmarshal(data, &r) != nil {
-		return record{}, nil
+	if json.Unmarshal([]byte(saved.text), &r) != nil {
+		r = record{}
 	}
-	return r, nil
+	return r, saved, nil
+}
+
+// lostRecord reports whether himem is here and nothing says what it did.
+func (c Config) lostRecord(saved content) bool {
+	if saved.exists {
+		return json.Unmarshal([]byte(saved.text), &record{}) != nil
+	}
+	return exists(c.at("bin", "himem"))
 }
 
 func (r *record) file(path string) *edited {

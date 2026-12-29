@@ -16,6 +16,9 @@ import (
 type installer struct {
 	Config
 	rec     record
+	before  content // the record's file when the run began
+	saved   content // and as it is now
+	fresh   bool    // this run made ~/.himem
 	undo    []func() error
 	changed bool
 }
@@ -23,18 +26,16 @@ type installer struct {
 // Install puts himem in place, or repairs and upgrades what is there. It says what it changes.
 // If a step fails, the steps before it are undone.
 func (c Config) Install() error {
-	if err := c.check(); err != nil {
-		return err
-	}
-	rec, err := c.loadRecord()
+	release, err := c.begin()
 	if err != nil {
 		return err
 	}
-	in := &installer{Config: c, rec: rec}
+	defer release()
+	in := &installer{Config: c}
 	for _, step := range []func() error{in.files, in.shims, in.job, in.claude, in.codex, in.zsh} {
 		if err := step(); err != nil {
-			if undoErr := in.rollback(); undoErr != nil {
-				return fmt.Errorf("%w. Undoing the earlier steps failed too: %w", err, undoErr)
+			if left := in.rollback(); left != nil {
+				return fmt.Errorf("%w. The other changes this run made were undone, but this was not: %w. `himem uninstall` still knows what himem put there", err, left)
 			}
 			return fmt.Errorf("%w. Every change this run made was undone", err)
 		}
@@ -47,12 +48,19 @@ func (c Config) Install() error {
 	return nil
 }
 
+// rollback returns what it had to leave. The record then stays, because it knows what that is.
 func (in *installer) rollback() error {
-	var errs []error
+	var left []error
 	for _, undo := range slices.Backward(in.undo) {
-		errs = append(errs, undo())
+		left = append(left, undo())
 	}
-	return errors.Join(errs...)
+	if err := errors.Join(left...); err != nil {
+		return err
+	}
+	if in.fresh {
+		return in.removeOwn()
+	}
+	return swap(in.at(recordName), in.saved, in.before, 0o600)
 }
 
 func (in *installer) onUndo(f func() error) { in.undo = append(in.undo, f) }
@@ -62,186 +70,187 @@ func (in *installer) did(format string, args ...any) {
 	in.say(format, args...)
 }
 
-// files makes ~/.himem. The queue, the bell and the daemon's lock are only ever created: a
-// daemon and its callers meet at the inode, so a new file would split them.
+// files makes ~/.himem, or repairs it. The queue, the bell and the daemon's lock are only ever
+// created: a daemon and its callers meet at the inode, so a new file would split them.
 func (in *installer) files() error {
-	root := in.at()
-	if _, err := os.Stat(root); errors.Is(err, fs.ErrNotExist) {
-		if err := os.Mkdir(root, 0o700); err != nil {
+	if !exists(in.at()) {
+		if err := os.Mkdir(in.at(), 0o700); err != nil {
 			return err
 		}
-		in.onUndo(func() error { return os.RemoveAll(root) })
-		in.did("Created %s", in.short(root))
+		in.fresh = true
+		in.did("Created %s", in.short(in.at()))
 	}
-	if err := in.private(root); err != nil {
+	for _, own := range layout {
+		if err := in.checkOwn(own); err != nil {
+			return err
+		}
+	}
+	var err error
+	if in.rec, in.before, err = in.loadRecord(); err != nil {
 		return err
 	}
-	file := func(path string) error { return create(path, "", 0o600) }
-	folder := func(path string) error { return os.Mkdir(path, 0o700) }
-	pipe := func(path string) error { return unix.Mkfifo(path, 0o600) }
-	for _, own := range []struct {
-		name string
-		kind fs.FileMode
-		make func(string) error
-	}{
-		{"queue", 0, file}, {"daemon.lock", 0, file}, {"bell", fs.ModeNamedPipe, pipe},
-		{"run", fs.ModeDir, folder}, {"bin", fs.ModeDir, folder},
-	} {
-		path := in.at(own.name)
-		info, err := os.Lstat(path)
-		if err == nil {
-			if info.Mode().Type() != own.kind {
-				return fmt.Errorf("%s is not what himem made. Move it away and run this again", path)
-			}
-			continue
-		}
-		if err := own.make(path); err != nil {
-			return err
-		}
-		in.onUndo(func() error { return os.Remove(path) })
-		in.did("Created %s", in.short(path))
+	in.saved = in.before
+	if in.lostRecord(in.before) {
+		in.did("Started a new %s, because the old one is lost. Uninstall will leave files that himem made but no longer knows", in.short(in.at(recordName)))
+	}
+	if err := in.save(); err != nil {
+		return err
 	}
 	binary, err := os.ReadFile(in.Binary)
 	if err != nil {
 		return err
 	}
-	if err := in.put(in.at("bin", "himem"), string(binary), 0o755); err != nil {
-		return err
+	text := map[string]string{"bin/himem": string(binary), "path.zsh": pathZsh}
+	for _, own := range layout {
+		if err := in.makeOwn(own, text[own.name]); err != nil {
+			return err
+		}
 	}
-	return in.put(in.at("path.zsh"), pathZsh, 0o600)
-}
-
-func (in *installer) private(root string) error {
-	info, err := os.Stat(root)
-	if err != nil {
-		return err
-	}
-	if !info.IsDir() {
-		return fmt.Errorf("%s is not a folder. Move it away and run this again", root)
-	}
-	mode := info.Mode().Perm()
-	if mode == 0o700 {
-		return nil
-	}
-	if err := os.Chmod(root, 0o700); err != nil {
-		return err
-	}
-	in.onUndo(func() error { return os.Chmod(root, mode) })
-	in.did("Made %s private", in.short(root))
 	return nil
 }
 
-// put writes one of himem's own files, unless it is right already.
-func (in *installer) put(path, text string, mode fs.FileMode) error {
-	old, exists, err := read(path)
+// checkOwn corrects the mode of what is there, and stops at anything himem did not make.
+func (in *installer) checkOwn(own own) error {
+	path := in.at(own.name)
+	info, err := os.Lstat(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
 	if err != nil {
+		return err
+	}
+	if info.Mode().Type() != own.mode.Type() {
+		return notOurs(path)
+	}
+	mode := info.Mode().Perm()
+	if mode == own.mode.Perm() {
+		return nil
+	}
+	if err := os.Chmod(path, own.mode.Perm()); err != nil {
+		return err
+	}
+	in.onUndo(func() error { return os.Chmod(path, mode) })
+	in.did("Corrected the mode of %s", in.short(path))
+	return nil
+}
+
+func (in *installer) makeOwn(own own, text string) error {
+	path := in.at(own.name)
+	switch {
+	case own.name == recordName:
+		return nil // has its own way to disk
+	case text != "":
+		return in.put(path, text, own.mode)
+	case exists(path):
+		return nil
+	case own.mode.IsRegular():
+		return in.put(path, "", own.mode)
+	}
+	mk := unix.Mkfifo
+	if own.mode.IsDir() {
+		mk = unix.Mkdir
+	}
+	if err := mk(path, uint32(own.mode.Perm())); err != nil {
+		return fmt.Errorf("%s: %w", path, err)
+	}
+	in.onUndo(func() error {
+		if own.mode.IsDir() {
+			if _, err := in.sweep(own.name); err != nil {
+				return err
+			}
+		}
+		return os.Remove(path)
+	})
+	in.did("Created %s", in.short(path))
+	return nil
+}
+
+// put gives one of himem's own files its text, unless it is right already.
+func (in *installer) put(path, text string, mode fs.FileMode) error {
+	from, err := read(path)
+	to := content{exists: true, text: text}
+	if err != nil || from == to {
 		return err
 	}
 	verb := "Created"
-	if exists {
-		info, err := os.Stat(path)
-		if err != nil {
-			return err
-		}
-		if old == text && info.Mode().Perm() == mode {
-			return nil
-		}
+	if from.exists {
 		verb = "Updated"
-		in.onUndo(func() error { return replace(path, old, info.Mode().Perm()) })
-	} else {
-		in.onUndo(func() error { return removeIfThere(path) })
 	}
-	if err := replace(path, text, mode); err != nil {
+	return in.swap(path, from, to, mode, verb+" %s")
+}
+
+func (in *installer) swap(path string, from, to content, mode fs.FileMode, done string) error {
+	if err := swap(path, from, to, mode); err != nil {
 		return err
 	}
-	if path != in.at("installed.json") {
-		in.did("%s %s", verb, in.short(path))
-	}
+	in.onUndo(func() error { return swap(path, to, from, mode) })
+	in.did(done, in.short(path))
 	return nil
 }
 
-func removeIfThere(path string) error {
-	if err := os.Remove(path); !errors.Is(err, fs.ErrNotExist) {
-		return err
-	}
-	return nil
-}
-
-// shims links every managed tool this Mac has. A shim for a missing tool would make scripts
-// believe the tool is there.
 func (in *installer) shims() error {
-	var added, removed []string
-	for _, tool := range in.Tools {
-		if _, ok := in.find(tool); !ok {
-			continue
-		}
+	var added []string
+	wanted := in.managed()
+	for _, tool := range wanted {
 		path := in.at("bin", tool)
 		if isShim(path) {
 			continue
 		}
+		if exists(path) {
+			return notOurs(path)
+		}
 		if err := os.Symlink("himem", path); err != nil {
 			return err
 		}
-		in.onUndo(func() error { return os.Remove(path) })
+		in.onUndo(func() error {
+			if !isShim(path) {
+				return fmt.Errorf("%s is not himem's any more", path)
+			}
+			return os.Remove(path)
+		})
 		added = append(added, tool)
 	}
-	entries, err := os.ReadDir(in.at("bin"))
+	stale, err := in.staleShims(wanted)
 	if err != nil {
 		return err
 	}
-	for _, entry := range entries {
-		path := in.at("bin", entry.Name())
-		if _, ok := in.find(entry.Name()); !isShim(path) || ok && slices.Contains(in.Tools, entry.Name()) {
-			continue
-		}
+	for _, tool := range stale {
+		path := in.at("bin", tool)
 		if err := os.Remove(path); err != nil {
 			return err
 		}
 		in.onUndo(func() error { return os.Symlink("himem", path) })
-		removed = append(removed, entry.Name())
 	}
 	if len(added) > 0 {
 		in.did("Added shims in %s for %s", in.short(in.at("bin")), strings.Join(added, ", "))
 	}
-	if len(removed) > 0 {
-		in.did("Removed shims for tools that are not on PATH: %s", strings.Join(removed, ", "))
+	if len(stale) > 0 {
+		in.did("Removed shims for tools that are not on PATH: %s", strings.Join(stale, ", "))
 	}
 	return nil
 }
 
-func isShim(path string) bool {
-	target, err := os.Readlink(path)
-	return err == nil && target == "himem"
-}
-
 func (in *installer) job() error {
-	path, want := in.plistPath(), in.plist()
+	path, kind := in.plistFile()
 	if err := in.folders(filepath.Dir(path)); err != nil {
 		return err
 	}
-	old, exists, err := read(path)
+	edit, err := in.plan(path, kind)
 	if err != nil {
 		return err
 	}
-	known := in.rec.file(path)
-	if exists && old != want && (known == nil || !slices.Contains(known.Added, old)) {
-		in.say("Left %s alone: %s.", in.short(path), "himem did not write what it holds")
-	} else if old != want {
-		if in.loaded() {
-			in.onUndo(in.bootstrap)
-			if err := in.bootout(); err != nil {
-				return err
-			}
-		}
-		if err := in.remember(edited{Path: path, Kind: "launchd", Created: true, Added: []string{want}}); err != nil {
-			return err
-		}
-		if err := in.put(path, want, 0o644); err != nil {
+	on, err := in.loaded()
+	if err != nil || on && edit == nil {
+		return err
+	}
+	if on {
+		in.onUndo(in.bootstrap)
+		if err := in.bootout(); err != nil {
 			return err
 		}
 	}
-	if in.loaded() {
-		return nil
+	if err := in.apply(edit); err != nil {
+		return err
 	}
 	in.onUndo(in.bootout)
 	if err := in.bootstrap(); err != nil {
@@ -259,7 +268,9 @@ func (in *installer) folders(path string) error {
 	if err := in.folders(filepath.Dir(path)); err != nil {
 		return err
 	}
-	in.rec.Folders = append(in.rec.Folders, path)
+	if !slices.Contains(in.rec.Folders, path) {
+		in.rec.Folders = append(in.rec.Folders, path)
+	}
 	if err := in.save(); err != nil {
 		return err
 	}
@@ -288,81 +299,73 @@ func (in *installer) codex() error {
 }
 
 func (in *installer) zsh() error {
-	if !in.usesZshLine() {
+	if len(in.zshAgents()) == 0 {
 		in.say("Skipped the zsh files: neither Codex nor OpenCode is installed.")
 		return nil
 	}
+	steps := len(in.undo)
 	for _, path := range in.zshFiles() {
 		if err := in.edit(path, "zsh"); err != nil {
 			return err
 		}
 	}
+	if len(in.undo) == steps {
+		return nil
+	}
+	for _, p := range in.zshProbes() {
+		if problem, cure := in.ask(p, in.managed()); problem != "" {
+			in.say("Not working yet: %s. %s.", problem, cure)
+		}
+	}
 	return nil
 }
 
-func (c Config) claudeFile() (path, kind string) {
-	return filepath.Join(c.ClaudeDir, "settings.json"), "claude"
-}
-
-func (c Config) codexFile() (path, kind string) {
-	return filepath.Join(c.CodexDir, "AGENTS.md"), "codex"
-}
-
-var marks = map[string]mark{"claude": hooks{}, "codex": codexMark, "zsh": zshMark}
-
-// edit puts himem's text into a person's file. The record is saved first, so that a crash
-// between the two leaves nothing that uninstall does not know about.
 func (in *installer) edit(path, kind string) error {
-	mark := marks[kind]
-	text, exists, err := read(path)
+	edit, err := in.plan(path, kind)
 	if err != nil {
 		return err
 	}
-	file := edited{Path: path, Kind: kind, Created: !exists}
-	if known := in.rec.file(path); known != nil {
-		file.Added, file.Created = known.Added, known.Created || !exists
-	}
-	if !exists {
-		text = mark.blank()
-	}
-	after, added, err := mark.add(text, file.Added)
+	return in.apply(edit)
+}
+
+// plan says what it leaves alone, and then has nothing to apply.
+func (in *installer) plan(path, kind string) (*edit, error) {
+	edit, err := in.Config.plan(in.rec, path, kind)
 	if why := leave(""); errors.As(err, &why) {
 		in.say("Left %s alone: %s.", in.short(path), why)
-		return nil
+		return nil, nil
 	}
-	if err != nil {
-		return fmt.Errorf("%s: %w", path, err)
-	}
-	if after == text {
-		return nil
-	}
-	file.Added = added
-	if err := in.remember(file); err != nil {
-		return err
-	}
-	if exists {
-		err = rewrite(path, text, after)
-	} else {
-		err = create(path, after, 0o600)
-	}
-	if err != nil {
-		return err
-	}
-	if exists {
-		in.onUndo(func() error { return rewrite(path, after, text) })
-		in.did("Added himem to %s", in.short(path))
-	} else {
-		in.onUndo(func() error { return os.Remove(path) })
-		in.did("Created %s", in.short(path))
-	}
-	return nil
+	return edit, err
 }
 
-func (in *installer) remember(file edited) error {
-	in.rec.set(file)
-	return in.save()
+// apply saves the record first, so that a crash between the two leaves nothing that uninstall
+// does not know about.
+func (in *installer) apply(edit *edit) error {
+	if edit == nil {
+		return nil
+	}
+	in.rec.set(edit.file)
+	if err := in.save(); err != nil {
+		return err
+	}
+	done := "Added himem to %s"
+	if !edit.from.exists {
+		done = "Created %s"
+	} else if len(edit.file.Versions) > 1 {
+		done = "Updated himem in %s"
+	}
+	mode := fs.FileMode(0o600)
+	if edit.file.Kind == "launchd" {
+		mode = 0o644
+	}
+	return in.swap(edit.file.Path, edit.from, edit.to, mode, done)
 }
 
 func (in *installer) save() error {
-	return in.put(in.at("installed.json"), in.rec.encode(), 0o600)
+	now := content{exists: true, text: in.rec.encode()}
+	if err := swap(in.at(recordName), in.saved, now, 0o600); err != nil {
+		return err
+	}
+	in.saved = now
+	return nil
 }

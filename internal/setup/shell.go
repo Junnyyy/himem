@@ -48,13 +48,26 @@ func (c Config) zshFiles() []string {
 	return files
 }
 
-func (c Config) usesZshLine() bool {
-	_, codex := c.find("codex")
-	_, opencode := c.find("opencode")
-	return codex || opencode || isDir(c.CodexDir)
+type agent struct{ name, env string }
+
+// zshAgents are the installed agents that depend on the zsh files.
+func (c Config) zshAgents() []agent {
+	var agents []agent
+	if _, ok := c.find("codex"); ok || isDir(c.CodexDir) {
+		agents = append(agents, agent{"a Codex command", "CODEX_THREAD_ID=himem"})
+	}
+	if _, ok := c.find("opencode"); ok {
+		agents = append(agents, agent{"an OpenCode command", "OPENCODE=1"})
+	}
+	return agents
 }
 
-// envLine is what Claude Code runs before each command. A path may hold spaces and quotes.
+// envLine is what Claude Code runs before each command.
 func (c Config) envLine() string {
-	return "export PATH='" + strings.ReplaceAll(c.at("bin"), "'", `'\''`) + `':"$PATH"`
+	return "export PATH=" + quote(c.at("bin")) + `:"$PATH"`
+}
+
+// quote makes one shell word of a path, which may hold spaces and quotes.
+func quote(path string) string {
+	return "'" + strings.ReplaceAll(path, "'", `'\''`) + "'"
 }

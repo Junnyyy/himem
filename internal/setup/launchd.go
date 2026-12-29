@@ -2,6 +2,7 @@ package setup
 
 import (
 	"encoding/xml"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -47,14 +48,28 @@ func escape(s string) string {
 
 func (c Config) domain() string { return fmt.Sprintf("gui/%d", os.Getuid()) }
 
-func (c Config) loaded() bool {
-	_, err := c.Launchctl("print", c.domain()+"/"+c.Label)
-	return err == nil
+// notFound is how launchctl exits for a label that launchd does not know.
+const notFound = 113
+
+// loaded asks whether launchd knows the job. A question that fails is not a no: launchctl also
+// exits with an error when it cannot reach the person's login session.
+func (c Config) loaded() (bool, error) {
+	out, err := c.Launchctl("print", c.domain()+"/"+c.Label)
+	if err == nil {
+		return true, nil
+	}
+	if exit, ok := errors.AsType[interface {
+		error
+		ExitCode() int
+	}](err); ok && exit.ExitCode() == notFound {
+		return false, nil
+	}
+	return false, fmt.Errorf("launchd did not say whether it knows %s: %w %s", c.Label, err, strings.TrimSpace(out))
 }
 
 func (c Config) bootstrap() error {
-	if c.loaded() {
-		return nil
+	if on, err := c.loaded(); on || err != nil {
+		return err
 	}
 	out, err := c.Launchctl("bootstrap", c.domain(), c.plistPath())
 	if err != nil {
@@ -66,11 +81,11 @@ func (c Config) bootstrap() error {
 // bootout returns once launchd has let go of the job. launchctl itself may return sooner, and
 // with an error for a job that is still stopping.
 func (c Config) bootout() error {
-	if !c.loaded() {
-		return nil
+	if on, err := c.loaded(); !on || err != nil {
+		return err
 	}
 	out, err := c.Launchctl("bootout", c.domain()+"/"+c.Label)
-	if !eventually(func() bool { return !c.loaded() }) {
+	if !eventually(func() bool { on, err := c.loaded(); return !on && err == nil }) {
 		return fmt.Errorf("launchd did not let go of %s: %v %s", c.Label, err, strings.TrimSpace(out))
 	}
 	return nil
