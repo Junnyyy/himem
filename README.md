@@ -17,10 +17,10 @@ git clone https://github.com/Junnyyy/himem && cd himem
 go build -trimpath -o himem . && ./himem install
 ```
 
-Start a new agent session. himem has no settings.
+Start a new agent session, and open a new terminal for the `himem` command. If your shell is not zsh, use `~/.himem/bin/himem`. himem has no settings.
 
 - `himem doctor` checks the installation and says how to repair it.
-- `himem uninstall` puts every file back as it was.
+- `himem uninstall` puts every file back as it was. If you have edited a file since, only what himem added goes.
 
 ## What an agent sees
 
@@ -47,6 +47,7 @@ himem prints nothing when stdout and stderr go to the same pipe, as in `cargo te
 himem remembers the memory, processor time, and duration of each command in each project. A command starts when its highest recent peak fits in the memory that is free now. Free memory already reflects your own apps, so they come first.
 
 - If nothing else is running, the command starts, whatever its size. Waiting would not help.
+- If waiting for the running commands would no longer help, the next one starts even when memory is short.
 - Agent sessions take turns, so one session with ten builds does not hold up the others.
 - A small command starts at once, and a short one may pass a large one that has to wait.
 - Agent commands run at utility priority, so macOS gives your apps the processor first.
@@ -58,6 +59,30 @@ himem never pauses, slows, or stops a running command. [How himem works](docs/de
 - Tools that are started by path, such as `./gradlew`, `node_modules/.bin/vitest`, and `python -m pytest`. himem counts their memory and cannot queue them.
 - Commands that you type in your own terminal.
 - Memory that a command needs beyond its history. himem cannot take memory back from a running command.
+
+## What it costs, and where it falls short
+
+The limits were set before the measurements, except the one for bursts, which [changed after the first simulation](docs/design.md#targets). The Mac was a MacBook Pro with an M5 Pro, 18 cores and 48 GB, on macOS 27.2, with its owner's apps and a development server running. The first three rows are the range of three runs.
+
+| | Limit | Result |
+|---|---|---|
+| Delay of a command that need not wait, median of 300 | 10 ms | 3.8 to 3.9 ms |
+| Delay of a command that himem lets through, such as `cargo --version`, median of 300 | 6 ms | 2.1 ms |
+| Daemon beside 10 running commands | 0.3 % of one core, 20 MB | 0.06 to 0.07 %, 12 MB |
+| Daemon with a made-up history of 2,000 commands | 20 MB | 17 MB |
+| Daemon with nothing to do | gone after 5 min | gone after 301 s |
+| Simulated: wait of the other sessions during a burst, 95th percentile | 60 % of that in order of arrival | 33 to 45 % |
+| Simulated: commands stay within memory, first runs included | 99 % of the time | **missed in 3 of 12 mixes**: 88 % twice, when apps fill 11 of 16 GB, and 98.7 % when everything rebuilds after a rebase |
+
+`HIMEM_TARGETS=1 go test -v -run TestTargets ./internal/daemon` repeats the first three on your Mac.
+
+These cases have not been tested:
+
+- A fanless Mac or one with 16 GB. The numbers for 16 GB come from a simulation.
+- A Mac that is really short of memory, or hot.
+- Real Docker, Bazel, Gradle and Maven builds. Stand-ins took their place.
+
+On a Mac whose memory is nearly full, commands that himem has never seen run one after another. Once himem knows what they need, those that fit run side by side.
 
 ## Development
 
