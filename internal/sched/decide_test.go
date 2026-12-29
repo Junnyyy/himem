@@ -2,6 +2,7 @@ package sched
 
 import (
 	"slices"
+	"strconv"
 	"testing"
 	"time"
 )
@@ -265,5 +266,34 @@ func TestTheBudgetIsSpentOnce(t *testing.T) {
 	}
 	if passed != 3 {
 		t.Errorf("%d jobs of 9 s passed one head on a budget of 30 s", passed)
+	}
+}
+
+func TestAnEmptyQueueAllocatesNothing(t *testing.T) {
+	s := Snapshot{Now: now, Machine: air, Jobs: []Job{runs(1, time.Minute), runs(2, time.Minute)}}
+	s.Turns.Observe(s)
+	if n := testing.AllocsPerRun(100, func() { s.Turns.Observe(s); Decide(s) }); n > 0 {
+		t.Errorf("%v allocations", n)
+	}
+}
+
+func BenchmarkDecide(b *testing.B) {
+	for _, waiting := range []int{0, 90} {
+		s := Snapshot{Now: now, Machine: air}
+		for pid := range 10 {
+			s.Jobs = append(s.Jobs, runs(pid+1, time.Minute, often(5*time.Minute)))
+		}
+		for pid := range waiting {
+			j := waits(pid+11, time.Minute, often(time.Minute))
+			j.Session = string(rune('a' + pid%5))
+			s.Jobs = append(s.Jobs, j)
+		}
+		b.Run(strconv.Itoa(waiting)+" waiting", func(b *testing.B) {
+			b.ReportAllocs()
+			for b.Loop() {
+				s.Turns.Observe(s)
+				Decide(s)
+			}
+		})
 	}
 }
