@@ -1,6 +1,8 @@
 package sched
 
 import (
+	"math"
+	"math/rand/v2"
 	"slices"
 	"strconv"
 	"testing"
@@ -24,6 +26,7 @@ func (m *mac) submit(session string, memory Bytes, usual, length time.Duration) 
 	m.length[pid] = length
 	j := Job{PID: pid, Session: session, Submitted: m.Now}
 	j.Estimate = Estimate{Memory: memory, Most: memory, Cores: 1, Duration: usual}
+	j.Estimate.Times = [keptRuns]time.Duration{usual, usual}
 	m.Jobs = append(m.Jobs, j)
 	return pid
 }
@@ -214,6 +217,31 @@ func TestAnIdleServerCostsItsSessionNothing(t *testing.T) {
 	}
 }
 
+func TestSleepCostsNothing(t *testing.T) {
+	m := newMac(5 * GiB)
+	m.submit("a", oneBuild, 10*time.Second, 10*time.Hour)
+	m.run(time.Minute)
+	before := m.Turns.Finish["a"]
+	m.Now = m.Now.Add(8 * time.Hour)
+	m.run(2 * time.Second)
+	if after := m.Turns.Finish["a"]; after > 2*before {
+		t.Errorf("finish tag %.1f before the Mac slept and %.1f after", before, after)
+	}
+}
+
+func TestAReusedPIDIsANewJob(t *testing.T) {
+	var turns Turns
+	old := runs(7, time.Minute)
+	old.Session = "old"
+	turns.Observe(Snapshot{Now: now, Machine: air, Jobs: []Job{old}})
+	reused := waits(7, 0)
+	reused.Session, reused.Submitted = "new", now.Add(time.Second)
+	turns.Observe(Snapshot{Now: now.Add(time.Second), Machine: air, Jobs: []Job{reused}})
+	if got := turns.Jobs[7]; got.Session != "new" || got.Used != 0 {
+		t.Errorf("%+v", got)
+	}
+}
+
 func TestTurnsResetWhenNothingMoves(t *testing.T) {
 	m := newMac(5 * GiB)
 	m.burst("a", 2, 10*time.Second, 10*time.Second)
@@ -223,22 +251,34 @@ func TestTurnsResetWhenNothingMoves(t *testing.T) {
 	}
 }
 
+// Four sessions always have two commands waiting. Some fit only on an empty Mac, and none
+// takes the time that is expected of it. The longest wait is about an hour, and it is no longer
+// after 16 hours than after one.
 func TestNoCommandWaitsForEver(t *testing.T) {
-	// Three sessions submit without end. Each of them always has a command waiting.
-	m := newMac(5 * GiB)
-	m.burst("burst", 5, 0, 200*time.Second)
-	for range 3 * 3600 {
-		for i := range 3 {
-			session := "stream " + strconv.Itoa(i)
-			if !slices.ContainsFunc(m.Jobs, func(j Job) bool { return j.Session == session && j.Waiting() }) {
-				m.submit(session, oneBuild, 5*time.Second, 5*time.Second)
+	for seed := range uint64(10) {
+		r := rand.New(rand.NewPCG(seed, 0))
+		m := newMac(5 * GiB)
+		for range 4 * 3600 {
+			for i := range 4 {
+				session := strconv.Itoa(i)
+				waiting := 0
+				for _, j := range m.Jobs {
+					if j.Session == session && j.Waiting() {
+						waiting++
+					}
+				}
+				for range 2 - waiting {
+					length := time.Duration(1+r.IntN(10*(1+20*(i%2)))) * time.Second
+					expected := time.Duration(float64(length) * math.Exp2(4*r.Float64()-2)).Round(time.Second)
+					m.submit(session, Bytes(1+r.IntN(7))*GiB, expected, length)
+				}
 			}
-		}
-		m.second()
-	}
-	for pid := 1; pid <= 5; pid++ {
-		if !slices.Contains(m.order, pid) {
-			t.Errorf("command %d of the burst never started", pid)
+			m.second()
+			for _, j := range m.Jobs {
+				if waited := m.Now.Sub(j.Submitted); j.Waiting() && waited > 90*time.Minute {
+					t.Fatalf("seed %d: session %s has waited %v for %d GiB", seed, j.Session, waited, j.Estimate.Memory/GiB)
+				}
+			}
 		}
 	}
 }

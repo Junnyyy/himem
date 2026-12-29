@@ -17,19 +17,24 @@ const (
 // Expect predicts a command from its own record, then from its family's, then from the machine.
 func Expect(m Machine, command, family Record, now time.Time) Estimate {
 	if len(command.Runs) > 0 {
-		peak := max(command.recent(), command.high(now)/2)
-		return Estimate{
-			Memory:   withMargin(command.withElsewhere(peak, m)),
+		e := Estimate{
+			Memory:   command.withMargin(command.withElsewhere(max(command.recent(), command.high(now)/2), m)),
+			Most:     command.withMargin(command.Highest(m, now)),
 			Cores:    usual(command.Runs, func(r Run) float64 { return r.Cores }),
 			Duration: usual(command.Runs, func(r Run) time.Duration { return r.Duration }),
 		}
+		for i, r := range command.Runs {
+			e.Times[i] = r.Duration
+		}
+		return e
 	}
 	e := unknown(m)
 	if len(family.Runs) >= familyRuns {
-		e.Memory = withMargin(family.Highest(m, now))
+		e.Memory = family.withMargin(family.Highest(m, now))
 		e.Cores = usual(family.Runs, func(r Run) float64 { return r.Cores })
 	}
-	e.Memory = max(e.Memory, withMargin(command.high(now))) // left by failed runs, which only raise
+	e.Memory = max(e.Memory, command.withMargin(command.high(now))) // left by failed runs, which only raise
+	e.Most = e.Memory
 	return e
 }
 
@@ -86,7 +91,37 @@ func unknown(m Machine) Estimate {
 	return Estimate{Memory: min(4*GiB, m.RAM*3/16), Cores: float64(m.CPUs) * 3 / 4}
 }
 
-func withMargin(peak Bytes) Bytes { return peak * 11 / 10 }
+// withMargin allows for a next run above the highest of n, which happens up to one time in n + 1.
+func (r Record) withMargin(peak Bytes) Bytes {
+	n := Bytes(max(1, len(r.Runs)))
+	return peak + peak/(2*n)
+}
+
+// longest is zero for a command without a clean run.
+func (e Estimate) longest() time.Duration { return slices.Max(e.Times[:]) }
+
+// runs is the number of clean runs that the estimate rests on, up to five.
+func (e Estimate) runs() (n int) {
+	for _, t := range e.Times {
+		if t > 0 {
+			n++
+		}
+	}
+	return n
+}
+
+// timeLeft predicts how much longer a job of this age runs: the mean of the past run times that
+// are longer, less its age. It is zero when the job has outlived them all.
+func (e Estimate) timeLeft(age time.Duration) time.Duration {
+	var sum, n time.Duration
+	for _, t := range e.Times {
+		if t > age {
+			sum += t - age
+			n++
+		}
+	}
+	return sum / max(1, n)
+}
 
 // usual is the median, so one odd run does not change what is expected. Of two, it is the larger.
 func usual[T cmp.Ordered](runs []Run, value func(Run) T) T {

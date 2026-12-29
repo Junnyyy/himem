@@ -1,6 +1,7 @@
 package sched
 
 import (
+	"maps"
 	"math/rand/v2"
 	"reflect"
 	"slices"
@@ -18,6 +19,7 @@ func randomSnapshot(r *rand.Rand) Snapshot {
 	}}
 	for range r.IntN(12) {
 		j := Job{
+			Session:   []string{"a", "b", "c"}[r.IntN(3)],
 			Submitted: now.Add(-pick(0, time.Second, 59*time.Second, time.Minute, 179*time.Second, 3*time.Minute, 10*time.Minute, time.Hour)),
 			Estimate: Estimate{
 				Memory:   3 * GiB,
@@ -27,7 +29,9 @@ func randomSnapshot(r *rand.Rand) Snapshot {
 			High: size(0, 45*MiB, 100*MiB, 256*MiB, GiB, 6*GiB, 20*GiB),
 		}
 		if j.High > 0 {
-			j.Estimate.Memory = margin(j.High / Bytes(1+r.IntN(2))) // a command that was cheap lately counts half
+			j.Estimate.Memory = after(5, j.High/Bytes(1+r.IntN(2))) // a command that was cheap lately counts half
+			j.Estimate.Most = after(5, j.High)
+			often(j.Estimate.Duration)(&j)
 		}
 		if r.IntN(2) == 0 {
 			age := min(now.Sub(j.Submitted), pick(0, 5*time.Second, 15*time.Second, time.Minute, 2*time.Minute, time.Hour))
@@ -43,6 +47,10 @@ func randomSnapshot(r *rand.Rand) Snapshot {
 	for i := range s.Jobs {
 		s.Jobs[i].PID = i + 1
 	}
+	s.Turns.Observe(s)
+	for session := range s.Turns.Finish {
+		s.Turns.Finish[session] = 100 * r.Float64()
+	}
 	return s
 }
 
@@ -51,7 +59,9 @@ func TestPropertiesOfRandomSnapshots(t *testing.T) {
 	seen := map[Reason]int{}
 	for range 100_000 {
 		s := randomSnapshot(r)
-		before := slices.Clone(s.Jobs)
+		before := s
+		before.Jobs = slices.Clone(s.Jobs)
+		before.Turns.Finish, before.Turns.Jobs = maps.Clone(s.Turns.Finish), maps.Clone(s.Turns.Jobs)
 		verdicts := Decide(s)
 		for _, d := range verdicts {
 			seen[d.Reason]++
@@ -59,7 +69,7 @@ func TestPropertiesOfRandomSnapshots(t *testing.T) {
 		if broken := brokenProperty(s, verdicts); broken != "" {
 			t.Fatalf("%s\nmachine %+v\njobs %+v\nverdicts %+v", broken, s.Machine, s.Jobs, verdicts)
 		}
-		if !reflect.DeepEqual(before, s.Jobs) {
+		if !reflect.DeepEqual(before, s) {
 			t.Fatal("Decide changed its input")
 		}
 	}
@@ -87,23 +97,33 @@ func brokenProperty(s Snapshot, verdicts []Decision) string {
 		}
 	}
 
-	waiting := slices.DeleteFunc(slices.Clone(s.Jobs), func(j Job) bool { return !j.Waiting() })
-	if len(verdicts) != len(waiting) {
-		return "every waiting job gets one verdict"
+	seen := map[int]bool{}
+	last := map[string]int{}
+	for _, d := range verdicts {
+		j := s.Jobs[d.PID-1]
+		if !j.Waiting() || seen[d.PID] {
+			return "only waiting jobs get a verdict, and only one"
+		}
+		if d.PID < last[j.Session] {
+			return "the commands of a session stay in order of arrival"
+		}
+		seen[d.PID], last[j.Session] = true, d.PID
 	}
+	if slices.ContainsFunc(s.Jobs, func(j Job) bool { return j.Waiting() && !seen[j.PID] }) {
+		return "every waiting job gets a verdict"
+	}
+
 	var head *Job
 	position, byRule2 := 0, false
 	// Small jobs that were started because they fit are not in the lane. They count against the room.
 	var lanePeak Bytes
 	var laneCores float64
-	for i, d := range verdicts {
-		if d.PID != waiting[i].PID {
-			return "verdicts are in queue order"
-		}
+	for _, d := range verdicts {
+		j := s.Jobs[d.PID-1]
 		if !d.Start {
 			position++
 			if head == nil {
-				head = &waiting[i]
+				head = &j
 			}
 			if d.Position != position || d.Wait < 0 {
 				return "positions are 1 to n in queue order"
@@ -111,20 +131,22 @@ func brokenProperty(s Snapshot, verdicts []Decision) string {
 			continue
 		}
 		switch {
+		case d.Head != (head == nil):
+			return "a job starts as the head when none before it is blocked"
 		case d.Position != 0 || d.Wait != 0:
 			return "a job that starts has no position and no wait"
-		case head != nil && d.Reason != Small && s.Now.Sub(head.Submitted) >= 3*time.Minute:
-			return "only a small job passes a head that has waited 3 minutes"
-		case s.Machine.MemoryShort && (d.Reason == Fits || d.Reason == Early):
-			return "nothing fits while memory is short"
+		case head != nil && d.Reason != Small && j.Estimate.longest() == 0:
+			return "an unknown command never passes the head"
+		case (s.Machine.MemoryShort || s.Machine.Hot) && (d.Reason == Fits || d.Reason == Early):
+			return "nothing fits while memory is short or the Mac is hot"
 		case d.Reason == Alone && progress:
 			return "alone means that no job makes progress"
 		case d.Reason == Settled && !progress:
 			return "settled means that a job still makes progress"
 		}
 		if d.Reason == Small {
-			lanePeak += waiting[i].High
-			laneCores += waiting[i].Estimate.Cores
+			lanePeak += j.High
+			laneCores += j.Estimate.Cores
 		}
 		if lanePeak > s.Machine.RAM/64 || laneCores > 2 {
 			return "small jobs stay inside their lane"
@@ -136,14 +158,14 @@ func brokenProperty(s Snapshot, verdicts []Decision) string {
 		return ""
 	}
 
-	after := s
-	after.Jobs = slices.Clone(s.Jobs)
+	then := s
+	then.Jobs = slices.Clone(s.Jobs)
 	for _, d := range verdicts {
 		if d.Start {
-			after.Jobs[d.PID-1].Started = s.Now
+			then.Jobs[d.PID-1].Started = s.Now
 		}
 	}
-	if Room(after) < min(Room(s), 0)-2*margin(s.Machine.RAM/64) {
+	if Room(then) < min(Room(s), 0)-2*after(5, s.Machine.RAM/64) {
 		return "only the lane may take more than the room"
 	}
 	return ""
