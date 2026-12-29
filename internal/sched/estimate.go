@@ -18,8 +18,8 @@ const (
 func Expect(m Machine, command, family Record, now time.Time) Estimate {
 	if len(command.Runs) > 0 {
 		e := Estimate{
-			Memory:   command.withMargin(command.withElsewhere(max(command.recent(), command.high(now)/2), m)),
-			Most:     command.withMargin(command.Highest(m, now)),
+			Memory:   command.withElsewhere(max(command.recent(), command.high(now)/2), m),
+			Most:     command.Highest(m, now),
 			Cores:    usual(command.Runs, func(r Run) float64 { return r.Cores }),
 			Duration: usual(command.Runs, func(r Run) time.Duration { return r.Duration }),
 		}
@@ -30,10 +30,10 @@ func Expect(m Machine, command, family Record, now time.Time) Estimate {
 	}
 	e := unknown(m)
 	if len(family.Runs) >= familyRuns {
-		e.Memory = family.withMargin(family.Highest(m, now))
+		e.Memory = family.Highest(m, now)
 		e.Cores = usual(family.Runs, func(r Run) float64 { return r.Cores })
 	}
-	e.Memory = max(e.Memory, command.withMargin(command.high(now))) // left by failed runs, which only raise
+	e.Memory = max(e.Memory, command.high(now)) // left by failed runs, which only raise
 	e.Most = e.Memory
 	return e
 }
@@ -89,12 +89,6 @@ func (r Record) withElsewhere(peak Bytes, m Machine) Bytes {
 
 func unknown(m Machine) Estimate {
 	return Estimate{Memory: min(4*GiB, m.RAM*3/16), Cores: float64(m.CPUs) * 3 / 4}
-}
-
-// withMargin allows for a next run above the highest of n, which happens up to one time in n + 1.
-func (r Record) withMargin(peak Bytes) Bytes {
-	n := Bytes(max(1, len(r.Runs)))
-	return peak + peak/(2*n)
 }
 
 // longest is zero for a command without a clean run.

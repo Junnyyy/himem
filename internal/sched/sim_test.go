@@ -49,8 +49,8 @@ func startUpTo(limit int) func(*world, Snapshot) []Decision {
 var alternatives = []arm{
 	himem.with("full 30-day peak", func(a *arm) { a.expect = peakTimes(2) }),
 	himem.with("no 30-day peak", func(a *arm) { a.expect = peakTimes(0) }),
-	himem.with("margin 1.0", func(a *arm) { a.expect = marginOf(func(Bytes) float64 { return 1 }) }),
 	himem.with("margin 1.1", func(a *arm) { a.expect = marginOf(func(Bytes) float64 { return 1.1 }) }),
+	himem.with("margin 1 + 1/(2n)", func(a *arm) { a.expect = marginOf(func(n Bytes) float64 { return 1 + 1/float64(2*n) }) }),
 	himem.with("margin 1 + 1/n", func(a *arm) { a.expect = marginOf(func(n Bytes) float64 { return 1 + 1/float64(n) }) }),
 	himem.with("unknown 2 GiB", func(a *arm) { a.expect = unknownIs(2*GiB, 7.5) }),
 	himem.with("unknown 4 GiB", func(a *arm) { a.expect = unknownIs(4*GiB, 7.5) }),
@@ -89,8 +89,7 @@ func marginOf(margin func(runs Bytes) float64) func(Machine, Record, Record, tim
 			n = Bytes(len(family.Runs))
 		}
 		if len(command.Runs) > 0 || n >= familyRuns {
-			change := margin(n) / (1 + 1/float64(2*n))
-			e.Memory, e.Most = Bytes(float64(e.Memory)*change), Bytes(float64(e.Most)*change)
+			e.Memory, e.Most = Bytes(float64(e.Memory)*margin(n)), Bytes(float64(e.Most)*margin(n))
 		}
 		return e
 	}
@@ -100,7 +99,7 @@ func unknownIs(memory Bytes, cores float64) func(Machine, Record, Record, time.T
 	return func(m Machine, command, family Record, now time.Time) Estimate {
 		e := Expect(m, command, family, now)
 		if len(command.Runs) == 0 && len(family.Runs) < familyRuns {
-			e.Memory, e.Cores = max(memory, command.withMargin(command.high(now))), cores
+			e.Memory, e.Cores = max(memory, command.high(now)), cores
 			e.Most = e.Memory
 		}
 		return e

@@ -29,8 +29,8 @@ func randomSnapshot(r *rand.Rand) Snapshot {
 			High: size(0, 45*MiB, 100*MiB, 256*MiB, GiB, 6*GiB, 20*GiB),
 		}
 		if j.High > 0 {
-			j.Estimate.Memory = after(5, j.High/Bytes(1+r.IntN(2))) // a command that was cheap lately counts half
-			j.Estimate.Most = after(5, j.High)
+			j.Estimate.Memory = j.High / Bytes(1+r.IntN(2)) // a command that was cheap lately counts half
+			j.Estimate.Most = j.High
 			often(j.Estimate.Duration)(&j)
 		}
 		if r.IntN(2) == 0 {
@@ -165,7 +165,7 @@ func brokenProperty(s Snapshot, verdicts []Decision) string {
 			then.Jobs[d.PID-1].Started = s.Now
 		}
 	}
-	if Room(then) < min(Room(s), 0)-2*after(5, s.Machine.RAM/64) {
+	if Room(then) < min(Room(s), 0)-2*s.Machine.RAM/64 {
 		return "only the lane may take more than the room"
 	}
 	return ""
