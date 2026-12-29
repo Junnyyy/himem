@@ -90,6 +90,12 @@ func (in *installer) files() error {
 		return err
 	}
 	in.saved = in.before
+	if in.lostRecord(in.before) {
+		in.did("Started a new %s, because the old one is lost. Uninstall will leave files that himem made but no longer knows", in.short(in.at(recordName)))
+	}
+	if err := in.save(); err != nil {
+		return err
+	}
 	binary, err := os.ReadFile(in.Binary)
 	if err != nil {
 		return err
@@ -132,7 +138,7 @@ func (in *installer) makeOwn(own own, text string) error {
 	path := in.at(own.name)
 	switch {
 	case own.name == recordName:
-		return nil // saved when there is something to record
+		return nil // has its own way to disk
 	case text != "":
 		return in.put(path, text, own.mode)
 	case exists(path):
@@ -233,39 +239,25 @@ func (in *installer) shims() error {
 }
 
 func (in *installer) job() error {
-	path, want := in.plistPath(), in.plist()
+	path, kind := in.plistFile()
 	if err := in.folders(filepath.Dir(path)); err != nil {
 		return err
 	}
-	old, err := read(path)
+	edit, err := in.plan(path, kind)
 	if err != nil {
 		return err
 	}
-	known := in.rec.file(path)
-	if old.exists && old.text != want && !known.knows(old.text) {
-		in.say("Left %s alone: %s.", in.short(path), "himem did not write what it holds")
-	} else if old.text != want {
-		if on, err := in.loaded(); err != nil {
-			return err
-		} else if on {
-			in.onUndo(in.bootstrap)
-			if err := in.bootout(); err != nil {
-				return err
-			}
-		}
-		file := edited{Path: path, Kind: "launchd", Created: true}
-		if known != nil {
-			file = *known
-		}
-		file.learn(version{want})
-		if err := in.remember(file); err != nil {
-			return err
-		}
-		if err := in.put(path, want, 0o644); err != nil {
+	on, err := in.loaded()
+	if err != nil || on && edit == nil {
+		return err
+	}
+	if on {
+		in.onUndo(in.bootstrap)
+		if err := in.bootout(); err != nil {
 			return err
 		}
 	}
-	if on, err := in.loaded(); on || err != nil {
+	if err := in.apply(edit); err != nil {
 		return err
 	}
 	in.onUndo(in.bootout)
@@ -284,7 +276,9 @@ func (in *installer) folders(path string) error {
 	if err := in.folders(filepath.Dir(path)); err != nil {
 		return err
 	}
-	in.rec.Folders = append(in.rec.Folders, path)
+	if !slices.Contains(in.rec.Folders, path) {
+		in.rec.Folders = append(in.rec.Folders, path)
+	}
 	if err := in.save(); err != nil {
 		return err
 	}
@@ -325,57 +319,45 @@ func (in *installer) zsh() error {
 	return nil
 }
 
-func (c Config) claudeFile() (path, kind string) {
-	return filepath.Join(c.ClaudeDir, "settings.json"), "claude"
-}
-
-func (c Config) codexFile() (path, kind string) {
-	return filepath.Join(c.CodexDir, "AGENTS.md"), "codex"
-}
-
-var marks = map[string]mark{"claude": hooks{}, "codex": codexMark, "zsh": zshMark}
-
-// edit puts himem's text into a person's file. The record is saved first, so that a crash
-// between the two leaves nothing that uninstall does not know about.
 func (in *installer) edit(path, kind string) error {
-	mark := marks[kind]
-	from, err := read(path)
+	edit, err := in.plan(path, kind)
 	if err != nil {
 		return err
 	}
-	text := from.text
-	if !from.exists {
-		text = mark.blank()
-	}
-	file := edited{Path: path, Kind: kind, Created: !from.exists}
-	if known := in.rec.file(path); known != nil {
-		file.Versions, file.Created = known.Versions, known.Created || !from.exists
-	}
-	after, added, err := mark.add(text, file.Versions)
+	return in.apply(edit)
+}
+
+// plan says what it leaves alone, and then has nothing to apply.
+func (in *installer) plan(path, kind string) (*edit, error) {
+	edit, err := in.Config.plan(in.rec, path, kind)
 	if why := leave(""); errors.As(err, &why) {
 		in.say("Left %s alone: %s.", in.short(path), why)
-		return nil
+		return nil, nil
 	}
-	if err != nil {
-		return fmt.Errorf("%s: %w", path, err)
-	}
-	if after == text {
-		return nil
-	}
-	file.learn(added)
-	if err := in.remember(file); err != nil {
-		return err
-	}
-	done := "Created %s"
-	if from.exists {
-		done = "Added himem to %s"
-	}
-	return in.swap(path, from, content{exists: true, text: after}, 0o600, done)
+	return edit, err
 }
 
-func (in *installer) remember(file edited) error {
-	in.rec.set(file)
-	return in.save()
+// apply saves the record first, so that a crash between the two leaves nothing that uninstall
+// does not know about.
+func (in *installer) apply(edit *edit) error {
+	if edit == nil {
+		return nil
+	}
+	in.rec.set(edit.file)
+	if err := in.save(); err != nil {
+		return err
+	}
+	done := "Added himem to %s"
+	if !edit.from.exists {
+		done = "Created %s"
+	} else if len(edit.file.Versions) > 1 {
+		done = "Updated himem in %s"
+	}
+	mode := fs.FileMode(0o600)
+	if edit.file.Kind == "launchd" {
+		mode = 0o644
+	}
+	return in.swap(edit.file.Path, edit.from, edit.to, mode, done)
 }
 
 func (in *installer) save() error {

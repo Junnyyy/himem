@@ -126,9 +126,9 @@ func (d *checkup) entry(path, kind string) {
 	}
 	text := now.text
 	if text == "" {
-		text = marks[kind].blank()
+		text = d.mark(kind).blank()
 	}
-	after, _, err := marks[kind].add(text, nil)
+	after, _, err := d.mark(kind).add(text, nil)
 	name := d.short(path)
 	if err != nil {
 		d.fail(fmt.Sprintf("himem has no working entry in %s: %v", name, err), "Correct the file, then run `himem install`")

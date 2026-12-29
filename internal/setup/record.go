@@ -21,10 +21,6 @@ type edited struct {
 // version is the text that one edit put into a file, in order.
 type version []string
 
-func (e *edited) knows(text string) bool {
-	return e != nil && slices.ContainsFunc(e.Versions, func(v version) bool { return slices.Equal(v, version{text}) })
-}
-
 func (e *edited) learn(added version) {
 	if !slices.ContainsFunc(e.Versions, func(v version) bool { return slices.Equal(v, added) }) {
 		e.Versions = append(slices.Clone(e.Versions), added)
@@ -43,6 +39,14 @@ func (c Config) loadRecord() (r record, saved content, err error) {
 		r = record{}
 	}
 	return r, saved, nil
+}
+
+// lostRecord reports whether himem is here and nothing says what it did.
+func (c Config) lostRecord(saved content) bool {
+	if saved.exists {
+		return json.Unmarshal([]byte(saved.text), &record{}) != nil
+	}
+	return exists(c.at("bin", "himem"))
 }
 
 func (r *record) file(path string) *edited {

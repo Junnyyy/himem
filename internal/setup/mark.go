@@ -89,6 +89,33 @@ func (b block) cut(text string, known []version) (string, error) {
 	return text, nil
 }
 
+// whole is a file that is himem's from the first byte to the last. Only the record can tell it
+// from a copy that a person put there.
+type whole struct{ text string }
+
+const notWritten leave = "someone changed it, or himem did not write it"
+
+func (w whole) has(text string) bool   { return text != "" }
+func (w whole) blank() string          { return "" }
+func (w whole) empty(text string) bool { return text == "" }
+
+func (w whole) add(text string, known []version) (string, version, error) {
+	if text == w.text {
+		return text, nil, nil
+	}
+	if _, err := w.cut(text, known); err != nil && text != "" {
+		return text, nil, err
+	}
+	return w.text, version{w.text}, nil
+}
+
+func (w whole) cut(text string, known []version) (string, error) {
+	if slices.ContainsFunc(known, func(v version) bool { return slices.Equal(v, version{text}) }) {
+		return "", nil
+	}
+	return text, notWritten
+}
+
 func newline(text string) string {
 	if i := strings.IndexByte(text, '\n'); i > 0 && text[i-1] == '\r' {
 		return "\r\n"
