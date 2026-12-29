@@ -19,3 +19,18 @@ TEXT state<>(SB),NOSPLIT,$0-0
 	JMP libc_notify_get_state(SB)
 GLOBL ·notifyGetState(SB), RODATA, $8
 DATA ·notifyGetState(SB)/8, $state<>(SB)
+
+TEXT usage<>(SB),NOSPLIT,$0-0
+	JMP libc_proc_pid_rusage(SB)
+GLOBL ·procPIDRusage(SB), RODATA, $8
+DATA ·procPIDRusage(SB)/8, $usage<>(SB)
+
+TEXT info<>(SB),NOSPLIT,$0-0
+	JMP libc_proc_pidinfo(SB)
+GLOBL ·procPIDInfo(SB), RODATA, $8
+DATA ·procPIDInfo(SB)/8, $info<>(SB)
+
+TEXT timebase<>(SB),NOSPLIT,$0-0
+	JMP libc_mach_timebase_info(SB)
+GLOBL ·machTimebaseInfo(SB), RODATA, $8
+DATA ·machTimebaseInfo(SB)/8, $timebase<>(SB)
