@@ -131,7 +131,7 @@ An unknown command never passes. himem does not limit passing by the time that t
 
 A **claim** is memory that a job has yet to use: `max(0, estimate - footprint)`. Builds measured here had reached 7 to 31 % of their peak after 2 s, so free memory alone admits too much.
 
-**An estimate that proves too low goes up.** When a job passes its estimate, the new estimate is the larger of its 30-day peak with margin and 1.2 x its highest footprint. This repeats. A job that outgrows its estimate is the one that needs a claim most.
+**An estimate that proves too low goes up.** When a job passes its estimate, the new estimate is the larger of its 30-day peak and 1.2 x its highest footprint. This repeats. A job that outgrows its estimate is the one that needs a claim most.
 
 **A claim ends when the peak is behind the job.** Otherwise a wrong estimate blocks the queue on an idle machine. A job **settles** when its peak has not grown by 5 % for a while: 60 s if it demands less than one core, and 5 minutes if it is busy, because a build can compile for minutes before a large link step. A job with a usual run time must also have run for twice that time. After it settles, its claim falls evenly to zero over 60 s.
 
@@ -157,15 +157,14 @@ These rules cover seven cases:
 | Value | Rule | 16 GB, 10 cores | |
 |---|---|---|---|
 | Unknown command | min(4 GiB, 3/16 of RAM), 3/4 of the cores | 3 GiB, 7.5 | *uncalibrated* |
-| Known command | margin x the larger of two peaks: the highest of the last five clean runs, and half of the highest in 30 days | | *uncalibrated* |
-| Margin | 1 + 1/(2n) for n clean runs, up to five: 1.5, 1.25, 1.17, 1.13, 1.1 | | |
+| Known command | the larger of two peaks: the highest of the last five clean runs, and half of the highest in 30 days | | *uncalibrated* |
 | Time left of a running job | the mean of those of its last five run times that are longer than it has run. If none is, the time is not known. | | |
 | Core limit | 1.5 x cores | 15 | *uncalibrated* |
 | Memory is short | macOS reports critical pressure, or a warning while swap grew 256 MB in 20 s. Clears below 128 MB in 20 s. | | *uncalibrated* |
 | Hot | macOS reports thermal level trapping or sleeping | | *never observed* |
 | Samples | 0.05, 0.1, 0.25, 0.5, and 1 s after a start, then every 2 s. Every 30 s when all jobs are idle and none waits. | | |
 
-- **One run says little.** The next run exceeds the highest of n similar runs up to one time in n + 1. The margin is wider when the record is short.
+- **No margin on top.** An estimate is already the highest recent peak, commands rarely peak together, and the floor covers the rest. In the simulation, a margin of 1 + 1/(2n) after n runs cost 5.6 % (± 0.4) of the finished commands and saved 4.5 s (± 1.7) over memory per hour.
 - **Same words, different cost.** Five builds with nothing to do must not make a build look free, because every worktree rebuilds after a rebase. Half of the 30-day peak limits that error to a factor of two. Rules 3 and 4 use the full 30-day peak, because rule 3 has no memory check and passing is optional.
 - **Fresh worktrees.** himem learns the first run of a command in a folder apart from its later runs. One command's peak differed about 9 times between a fresh build and a repeat. All worktrees of a repository share both records.
 - **New arguments.** `pytest a::test_b` has no history of its own. It uses the 30-day peak of its family, which is the tool, its subcommand or script name, and the project, once the family has three clean runs.
@@ -275,9 +274,28 @@ internal/top        dashboard, drawn from state.json
 
 himem has one dependency, `golang.org/x/sys`, and builds without cgo.
 
+## What the simulation says
+
+`internal/sched/model_test.go` models a 16 GB, 10-core Mac under 12 mixes of commands, for 2 hours with 8 random seeds. It is a model. The costs of commands, of swapping, and of heat are assumptions, so it can compare policies and cannot predict a real Mac. `internal/sched/AGENTS.md` says how to run it.
+
+| Per hour | No control | Two at a time | himem |
+|---|---|---|---|
+| Apps use 8 GB: commands finished | 54 | 274 | 214 |
+| Apps use 8 GB: seconds over memory | 3357 | 56 | 0 |
+| Apps use 11 GB: commands finished | 22 | 195 | 154 |
+| Apps use 11 GB: seconds over memory | 3581 | 1758 | 385 |
+| Burst of subagents, half of it heavy: commands finished | 38 | 167 | 178 |
+| Burst of subagents, half of it heavy: seconds over memory | 3070 | 7 | 3 |
+
+- **A fixed limit of two finishes more commands in 9 of the 12 mixes.** It gambles that two large commands seldom meet, and often wins. himem reserves the peak of each command, because it cannot take memory back. The gamble loses when the person's apps are large: the Mac is then over its memory for half of the time.
+- **Waits have a longer tail than with two at a time**, for example 294 s against 132 s at the 95th percentile with 8 GB of apps. A large command waits for room, and small ones pass it.
+- **With 11 GB of apps, himem is over memory for about 11 % of the time**, and in all but 2 s/h of that a single command is running. That command alone is too much, and rule 2 starts it because waiting would not help.
+- **When everything rebuilds after a rebase, himem is over memory for 1.2 % of the time.** Several commands then need their full peak at once, after small builds had lowered their estimates to half of it.
+- **Turns between sessions** cut the 95th percentile wait of a lone session beside a burst from 230 to 477 s down to 125 to 155 s. The bursting session pays: its own rises from 376 to 692 s up to 539 to 1138 s.
+
 ## Targets
 
-These were set before himem was measured. The README reports each result, also a missed one. himem is judged against them and not against other tools, which it does not run.
+These were set before himem was measured. The README reports each result, also a missed one. himem is judged against them and not against other tools, which it does not run. One target changed after the first simulation: the wait of other sessions during a burst was a median, at most a quarter. That median is zero in either order, so it says nothing.
 
 | Target | Limit |
 |---|---|
@@ -289,7 +307,7 @@ These were set before himem was measured. The README reports each result, also a
 | What a command writes, its exit status, and its signals | the same as without himem |
 | The daemon is killed at any moment | no waiting command is lost, and none starts twice |
 | A waiting command that fits | is never held back without a reason that `himem status` names |
-| One session starts many commands | the median wait of the other sessions is at most a quarter of that in order of arrival (simulated) |
+| One session starts many commands | the 95th percentile wait of the other sessions is at most 60 % of that in order of arrival (simulated) |
 | Commands with a history | together stay within memory at least 99 % of the time (simulated) |
 | `himem uninstall` | gives every file back byte for byte |
 | Outside code | one Go module, and no third-party action in CI |
