@@ -1,0 +1,2 @@
+himem starts the heavy commands of coding agents when this Mac has room.
+Now: nothing is waiting or running.

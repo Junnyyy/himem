@@ -1,0 +1,134 @@
+{
+  "version": 1,
+  "current": true,
+  "updated_at": "2026-12-29T12:00:00Z",
+  "machine": {
+    "cpus": 10,
+    "memory_bytes": 17179869184,
+    "free_bytes": 5683281920,
+    "expected_bytes": 1710437172,
+    "room_bytes": 2899102924,
+    "memory_short": false,
+    "hot": false,
+    "pressure": "warning",
+    "thermal": "heavy"
+  },
+  "waiting": [
+    {
+      "pid": 443,
+      "command": "npm run build",
+      "folder": "/Users/sam/code/shop/web",
+      "agent": "Codex",
+      "session": "Codex/Users/sam/code/shop/web",
+      "submitted_at": "2026-12-29T11:59:54Z",
+      "starting": false,
+      "reason": "memory",
+      "expected_start_at": "2026-12-29T12:01:05Z",
+      "expected_memory_bytes": 3650722201
+    },
+    {
+      "pid": 441,
+      "command": "cargo clippy",
+      "folder": "/Users/sam/code/himem",
+      "agent": "Claude Code",
+      "session": "Claude Code/Users/sam/code/himem",
+      "submitted_at": "2026-12-29T11:58:40Z",
+      "starting": false,
+      "reason": "behind",
+      "expected_start_at": null,
+      "expected_memory_bytes": 3328599654
+    },
+    {
+      "pid": 442,
+      "command": "cargo test",
+      "folder": "/Users/sam/code/himem",
+      "agent": "Claude Code",
+      "session": "Claude Code/Users/sam/code/himem",
+      "submitted_at": "2026-12-29T11:58:41Z",
+      "starting": false,
+      "reason": "turn",
+      "expected_start_at": null,
+      "expected_memory_bytes": 3435973836
+    }
+  ],
+  "running": [
+    {
+      "pid": 410,
+      "command": "cargo build",
+      "folder": "/Users/sam/code/himem",
+      "agent": "Codex",
+      "session": "Codex/Users/sam/code/himem",
+      "unscheduled": false,
+      "submitted_at": "2026-12-29T11:57:55Z",
+      "started_at": "2026-12-29T11:57:55Z",
+      "progress": "working",
+      "progress_at": "2026-12-29T12:00:00Z",
+      "cores": 4.2,
+      "memory_bytes": 2254857830,
+      "expected_memory_bytes": 3221225472,
+      "usual_seconds": 190
+    }
+  ],
+  "recent": [
+    {
+      "pid": 401,
+      "command": "cargo test",
+      "folder": "/Users/sam/code/himem",
+      "agent": "Claude Code",
+      "submitted_at": "2026-12-29T11:56:33Z",
+      "started_at": "2026-12-29T11:57:38Z",
+      "ended_at": "2026-12-29T11:59:48Z",
+      "exit": 0,
+      "peak_memory_bytes": 2791728742,
+      "unscheduled": false
+    },
+    {
+      "pid": 436,
+      "command": "cargo build",
+      "folder": "/Users/sam/code/himem",
+      "agent": "Claude Code",
+      "submitted_at": "2026-12-29T11:55:00Z",
+      "started_at": "2026-12-29T11:55:00Z",
+      "ended_at": "2026-12-29T11:58:30Z",
+      "exit": null,
+      "peak_memory_bytes": 2362232012,
+      "unscheduled": false
+    },
+    {
+      "pid": 388,
+      "command": "cargo clippy",
+      "folder": "/Users/sam/code/himem",
+      "agent": "Claude Code",
+      "submitted_at": "2026-12-29T11:56:00Z",
+      "started_at": "2026-12-29T11:56:00Z",
+      "ended_at": "2026-12-29T11:56:12Z",
+      "exit": 101,
+      "peak_memory_bytes": 751619276,
+      "unscheduled": false
+    },
+    {
+      "pid": 371,
+      "command": "npm run build",
+      "folder": "/Users/sam/.t3/worktrees/shop/t3-0a887f55-f66e50a8c48ba9bd/web",
+      "agent": "Codex",
+      "submitted_at": "2026-12-29T11:52:00Z",
+      "started_at": null,
+      "ended_at": "2026-12-29T11:54:00Z",
+      "exit": null,
+      "peak_memory_bytes": 0,
+      "unscheduled": false
+    },
+    {
+      "pid": 350,
+      "command": "tsc",
+      "folder": "/Users/sam/code/shop/web",
+      "agent": "OpenCode",
+      "submitted_at": "2026-12-29T11:34:00Z",
+      "started_at": "2026-12-29T11:34:00Z",
+      "ended_at": "2026-12-29T11:35:00Z",
+      "exit": 0,
+      "peak_memory_bytes": 1181116006,
+      "unscheduled": true
+    }
+  ]
+}

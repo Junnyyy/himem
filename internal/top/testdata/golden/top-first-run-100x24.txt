@@ -1,0 +1,24 @@
+ himem  ▲ Memory is short and the Mac is too hot                               1 running, 2 waiting
+
+ Memory  16.0 GB                                                       room for new commands 0.0 GB
+ ▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓█████████████████████████████████······
+ ▓ apps and macOS  9.6   █ agents now  5.5   ▒ agents soon  0.0   · free  0.9
+
+ Processor  ████████████████····  agents use  8.0 of 10 cores
+
+ Running  memory GB    cores  state        usual  session     command               folder
+   5m00s   5.5/3.0       8.0  working          -  A Codex     docker build          ~/code/api
+
+ Waiting   needs GB   starts  waits for           session     command               folder
+   1m35s       3.0   unknown  memory              B Claude    cargo test            ~/code/himem
+      9s       0.9   unknown  its turn            C Claude    tsc                   ~/code/shop/web
+ First in line: macOS reports that memory is short.
+
+   Ended    peak GB   waited  result         ran  agent       command               folder
+ 12s ago       2.6     1m05s  exit 0       2m10s  Claude      cargo test            ~/code/himem
+  3m ago       0.7        0s  exit 101       12s  Claude      cargo clippy          ~/code/himem
+  6m ago        -      2m00s  never ran        -  Codex       npm run build         …/web
+ 25m ago       1.1        0s  exit 0       1m00s  OpenCode    tsc                   ~/code/shop/web
+
+
+ q  quit
