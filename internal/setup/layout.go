@@ -40,7 +40,7 @@ func (c Config) made(name string, kind fs.FileMode) bool {
 	if kind != fs.ModeDir {
 		final = temporary.ReplaceAllString(name, "")
 	}
-	for _, own := range append(layout, own{"state.json", 0}, own{"history.json", 0}) {
+	for _, own := range append(layout, own{"state.json", 0}, own{"history.json", 0}, own{"runs.jsonl", 0}) {
 		if final == own.name {
 			return kind == own.mode.Type()
 		}

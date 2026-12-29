@@ -232,7 +232,7 @@ func TestUninstallRestoresEveryByte(t *testing.T) {
 			m.install()
 			m.install()
 			// What a daemon leaves behind.
-			for _, file := range []string{"state.json", "history.json", "state.json.himem-12", "bin/himem.himem-7"} {
+			for _, file := range []string{"state.json", "history.json", "runs.jsonl", "state.json.himem-12", "runs.jsonl.himem-4", "bin/himem.himem-7"} {
 				m.write(m.at(file), "{}", 0o600)
 			}
 			if err := errorsOf(unix.Mkfifo(m.at("run/811"), 0o600), unix.Mkfifo(m.at("run/812.himem-3"), 0o600)); err != nil {
