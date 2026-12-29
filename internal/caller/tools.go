@@ -12,47 +12,54 @@ import (
 // An empty suffix groups all invocations of a single-purpose tool.
 type rule func([]string) (string, bool)
 
-var tools = map[string]rule{
-	"cargo":      subcommands("build b test t run r check c bench clippy doc install rustc rustdoc fix nextest llvm-cov tarpaulin expand watch"),
-	"go":         subcommands("build test run install vet generate tool"),
-	"swift":      subcommands("build test run package"),
-	"xcodebuild": build,
-	"make":       build,
-	"ninja":      build,
-	"cmake":      flag("--build"),
-	"gradle":     build,
-	"gradlew":    build,
-	"mvn":        build,
-	"bazel":      subcommands("build test run coverage mobile-install"),
-	"docker":     docker,
-	"npm":        packages("npm"),
-	"pnpm":       packages("pnpm"),
-	"yarn":       packages("yarn"),
-	"bun":        packages("bun"),
-	"npx":        runner,
-	"bunx":       runner,
-	"node":       node,
-	"vitest":     build,
-	"jest":       build,
-	"mocha":      build,
-	"playwright": subcommands("test install install-deps"),
-	"turbo":      runner,
-	"nx":         runner,
-	"vite":       build,
-	"next":       subcommands("build dev start lint typegen experimental-compile"),
-	"tsc":        build,
-	"eslint":     build,
-	"pytest":     build,
-	"tox":        build,
-	"uv":         subcommands("run sync build tool"),
-	"pod":        subcommands("install update"),
-	"fastlane":   runner,
-	"flutter":    subcommands("build test run drive analyze pub"),
+type tool struct {
+	match    rule
+	external bool // work runs outside the observed process tree
 }
+
+var tools = map[string]tool{
+	"cargo":      {match: subcommands("build b test t run r check c bench clippy doc install rustc rustdoc fix nextest llvm-cov tarpaulin expand watch")},
+	"go":         {match: subcommands("build test run install vet generate tool")},
+	"swift":      {match: subcommands("build test run package")},
+	"xcodebuild": {match: build},
+	"make":       {match: build},
+	"ninja":      {match: build},
+	"cmake":      {match: flag("--build")},
+	"gradle":     {match: gradle, external: true},
+	"gradlew":    {match: gradle, external: true},
+	"mvn":        {match: build},
+	"bazel":      {match: subcommands("build test run coverage mobile-install")},
+	"docker":     {match: docker, external: true},
+	"npm":        {match: packages("npm")},
+	"pnpm":       {match: packages("pnpm")},
+	"yarn":       {match: packages("yarn")},
+	"bun":        {match: packages("bun")},
+	"npx":        {match: runner},
+	"bunx":       {match: runner},
+	"node":       {match: node},
+	"vitest":     {match: build},
+	"jest":       {match: build},
+	"mocha":      {match: build},
+	"playwright": {match: subcommands("test install install-deps")},
+	"turbo":      {match: runner},
+	"nx":         {match: runner},
+	"vite":       {match: build},
+	"next":       {match: subcommands("build dev start lint typegen experimental-compile")},
+	"tsc":        {match: build},
+	"eslint":     {match: build},
+	"pytest":     {match: build},
+	"tox":        {match: build},
+	"uv":         {match: subcommands("run sync build tool")},
+	"pod":        {match: subcommands("install update")},
+	"fastlane":   {match: runner},
+	"flutter":    {match: subcommands("build test run drive analyze pub")},
+}
+
+func External(name string) bool { return tools[name].external }
 
 func Tools() []string { return slices.Sorted(maps.Keys(tools)) }
 
-func IsTool(name string) bool { return tools[name] != nil }
+func IsTool(name string) bool { return tools[name].match != nil }
 
 // Family is empty for a command that should bypass himem.
 func Family(argv []string) string {
@@ -60,7 +67,7 @@ func Family(argv []string) string {
 		return ""
 	}
 	name := filepath.Base(argv[0])
-	match := tools[name]
+	match := tools[name].match
 	if match == nil {
 		return ""
 	}
@@ -123,6 +130,27 @@ func subcommands(names string) rule {
 		v, _ := verb(args)
 		return v, slices.Contains(all, v)
 	}
+}
+
+func gradle(args []string) (string, bool) {
+	for _, a := range args {
+		if a == "--continuous" || a == "-t" || a == "--stop" || a == "--status" || a == "--dry-run" {
+			return "", false
+		}
+	}
+	for len(args) > 0 {
+		task, rest := verb(args)
+		args = rest
+		if i := strings.LastIndexByte(task, ':'); i >= 0 {
+			task = task[i+1:]
+		}
+		for _, action := range []string{"assemble", "build", "test", "check", "compile", "bundle", "lint", "publish", "install", "integrationTest", "connectedAndroidTest", "jar", "bootJar", "shadowJar", "detekt", "kapt", "ksp"} {
+			if tail, ok := strings.CutPrefix(task, action); ok && (tail == "" || tail[0] >= 'A' && tail[0] <= 'Z') {
+				return action, true
+			}
+		}
+	}
+	return "", false
 }
 
 func docker(args []string) (string, bool) {
