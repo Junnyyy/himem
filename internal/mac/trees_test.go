@@ -28,7 +28,7 @@ func family(t *testing.T) (*exec.Cmd, io.WriteCloser, int, *os.File) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { w.Close() })
-	cmd := exec.Command("/bin/sh", "-c", `/bin/sh -c 'read line; exit 7' <&3 & echo $!; read line; exit 0`)
+	cmd := exec.Command("/bin/sh", "-c", `/bin/sh -c 'echo $$; read line; exit 7' <&3 & read line; exit 0`)
 	cmd.ExtraFiles = []*os.File{r}
 	in, out := start(t, cmd)
 	r.Close()
