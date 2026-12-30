@@ -72,6 +72,14 @@ func Tools() []string { return slices.Sorted(maps.Keys(tools)) }
 
 func IsTool(name string) bool { return tools[name].match != nil }
 
+func Words() []string {
+	words := Tools()
+	for _, t := range tools {
+		words = append(words, strings.Fields(t.verbs+" "+t.servers)...)
+	}
+	return words
+}
+
 // Family is empty for a command that should bypass himem.
 func Family(argv []string) string {
 	family, _ := classify(argv)
