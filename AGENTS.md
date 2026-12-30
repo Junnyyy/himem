@@ -7,3 +7,5 @@
 - Text that an agent can read must not match `words.Denial`. Codex takes those phrases for a sandbox denial and runs the command again.
 - Do not add a module. `deps_test.go` lists the one that is allowed.
 - Values marked *uncalibrated* in the design come from a simulation. Do not describe them as measured.
+- Do not open a tester's report. It can hold a password. Run `go run ./tools/reports add FILE`, and read what `go run ./tools/reports show NAME` prints.
+- Never commit a tester's report, also not a saved or renamed one, or a test that needs it. Put only totals in a pull request. Run `go run ./tools/reports hooks` once in a new clone, and do not use `--no-verify`.
