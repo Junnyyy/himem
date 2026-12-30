@@ -46,6 +46,11 @@ var Build = sync.OnceValue(func() string {
 	return info.Main.Version
 })
 
+// ToldToEnd reports whether an exit status is that of a program that got SIGHUP, SIGINT, or SIGTERM.
+// One that catches the signal ends with the same number, as servers and shells do. A crash and a
+// SIGKILL do not count, because neither says that the program was well.
+func ToldToEnd(exit int) bool { return exit == 129 || exit == 130 || exit == 143 }
+
 // Run is one line of runs.jsonl: a command that ended, or that was stopped while it waited.
 // `himem report` shows it, and nothing decides by it.
 type Run struct {
@@ -64,6 +69,9 @@ type Run struct {
 	Concurrent              bool
 	Pressure                uint32
 	Thermal                 uint64
+	Free, LowestFree        sched.Bytes // when himem first saw it run, and the least since
+	SwapOut                 sched.Bytes // written to swap by the whole Mac since then
+	Slowed                  bool        // other work held the processor for a while
 	Incomplete, Unscheduled bool
 }
 

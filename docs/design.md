@@ -267,6 +267,8 @@ A running command cannot receive a new message, because no himem code remains in
 - A command that ran while the daemon did not answer leaves no entry, because only the daemon writes the log and a sandbox would not let the caller do it. The report says so.
 - After an update, the old daemon goes on until it has been idle for 5 minutes. Each entry names the version of its daemon.
 - A himem that is broken or missing still gives a report, because that is when one is asked for.
+- Each entry says why a run may have been slow: the free memory at its start and the least since, what macOS wrote to swap until it ended, and whether other work held the processor.
+- The summary counts programs that were told to end apart from errors. A stopped server is not a failure.
 - Two entries show an agent that misread the queue: a command that was stopped while it waited, and a second copy in the same session of a command that was still waiting.
 
 ## Getting into the path

@@ -23,7 +23,9 @@ type job struct {
 	external            bool      // its work runs in a process that himem did not start
 	end                 time.Time // its own process ended by then, or its leftovers last did work
 	lives               bool      // it left something behind that does work
-	log                 state.Run
+	log, logAtEnd       state.Run
+	met                 bool        // the log holds a reading of the Mac
+	swapOut             sched.Bytes // at that first reading
 	notice, sent        time.Time
 	unlocked            time.Time // when it was seen to wait no more
 	queued              bool

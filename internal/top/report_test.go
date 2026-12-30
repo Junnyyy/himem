@@ -62,6 +62,7 @@ func TestReport(t *testing.T) {
 	runsFile(t, dir,
 		ran(func(r *state.Run) {}),
 		ran(func(r *state.Run) { r.Wait, r.Reason = 90*time.Second, sched.NeedsMemory }),
+		ran(func(r *state.Run) { r.Exit, r.SwapOut, r.Slowed = 143, sched.GiB, true }),
 		ran(func(r *state.Run) { r.Wait, r.Reason = 30*time.Second, sched.NeedsMemory; r.Peak = 5 * sched.GiB }),
 		ran(func(r *state.Run) { r.Incomplete, r.Peak, r.Exit = true, 9*sched.GiB, 1 }),
 		state.Run{Build: "older", Command: "cargo test", Stopped: true, Copy: true, Wait: 10 * time.Second, Reason: sched.NotItsTurn, Exit: 143},
@@ -87,7 +88,7 @@ func TestReport(t *testing.T) {
 			t.Error("it names the folder", j.Folder)
 		}
 	}
-	if !strings.Contains(text, "ok    all is well") || strings.Count(text, `"Command":"cargo test","Family"`) != 5 {
+	if !strings.Contains(text, "ok    all is well") || strings.Count(text, `"Command":"cargo test","Family"`) != 6 {
 		t.Error("something is missing in", text)
 	}
 	if s := part(text, "STATE"); !json.Valid([]byte(s)) {

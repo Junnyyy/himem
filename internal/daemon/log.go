@@ -8,24 +8,38 @@ import (
 
 	"golang.org/x/sys/unix"
 
+	"github.com/Junnyyy/himem/internal/mac"
+	"github.com/Junnyyy/himem/internal/sched"
 	"github.com/Junnyyy/himem/internal/state"
 )
 
+// meet notes what the Mac was like while the job ran.
+func (j *job) meet(r mac.Reading) {
+	c := &j.log
+	if !j.met {
+		j.met, j.swapOut = true, r.SwapOut
+		c.Free, c.LowestFree = r.Free, r.Free
+	}
+	c.LowestFree = min(c.LowestFree, r.Free)
+	c.SwapOut = r.SwapOut - j.swapOut
+	c.Pressure = max(c.Pressure, r.Pressure)
+	c.Thermal = max(c.Thermal, r.Thermal)
+}
+
 // record hands the writer a value copy. It never sees the queue or a mutable job, so a stalled
 // disk can cost observations, never a start.
-func (s *server) record(j *job, now time.Time) {
+func (s *server) record(j *job, now time.Time, run sched.Run) {
 	row := j.log
 	row.Build = state.Build()
 	row.Submitted, row.Agent, row.Command = j.Submitted, j.Agent, j.Command
-	row.Pressure = max(row.Pressure, s.machine.last.Pressure)
-	row.Thermal = max(row.Thermal, s.machine.last.Thermal)
 	row.Exit = j.exit
 	row.Unscheduled = j.unscheduled
 	if row.Stopped = j.Waiting(); row.Stopped {
 		row.Wait = now.Sub(j.Submitted)
+		row.Pressure, row.Thermal = s.machine.last.Pressure, s.machine.last.Thermal
 	} else {
 		row.Wait = j.Started.Sub(j.Submitted)
-		row.Run = j.samples.result(j.Job, now, j.exit == 0, s.machine.Machine)
+		row.Run = run
 	}
 	select {
 	case s.log <- row:

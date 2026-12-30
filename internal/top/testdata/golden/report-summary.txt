@@ -1,5 +1,5 @@
 SUMMARY
-6 commands, 29 Dec 13:00 to 29 Dec 17:00
+7 commands, 29 Dec 13:00 to 29 Dec 18:00
 3 waited for 1 s or more: median 30s, longest 1m30s
   2: Other agent commands hold the memory it needs, or will need it.
   1: Another agent has had less of this Mac, so its command goes first.
@@ -7,16 +7,19 @@ How many of the commands:
   1: stopped by the agent or by a person while they waited
   1: second copies of a command that was still waiting
   1: seen by himem, but ran unscheduled
-  1: ended with an error or a signal
+  1: ended with an error or a crash, or were killed
+  1: were told to end, as a server is
   1: met a memory warning of macOS
   1: met critical memory pressure
   1: met a hot Mac (thermal level heavy or higher)
+  1: ran while macOS wrote 256 MB or more to swap
+  1: were slowed by other work on the processor
   1: used more memory than himem expected
   1: logged by another version of himem
 A command that ran while himem did not answer is not counted anywhere. It said so when it started.
 
 COMMANDS, longest total time first
 TIMES  WAIT, MEDIAN  LONGEST  RUN, MEDIAN  HIGHEST GB  MOST OVER ESTIMATE, GB  COMMAND
-5      10s           1m30s    1m00s        9.0         3.0                     cargo test
+6      10s           1m30s    1m00s        9.0         3.0                     cargo test
 1      0s            0s       1m00s        9.0         0.0                     make ~/code/app
 Lines of runs.jsonl that are damaged: 1

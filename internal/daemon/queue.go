@@ -62,12 +62,15 @@ func (s *server) event(e mac.Event, now time.Time) bool {
 
 func (s *server) finish(j *job, now time.Time) {
 	delete(s.jobs, j.PID)
+	if now.Equal(j.end) {
+		j.log = j.logAtEnd
+	}
 	// What himem did not watch can raise a record, and must not lower it.
 	unseen := !j.samples.last.IsZero() && now.Sub(j.samples.last) > 2*often
 	j.log.Incomplete = j.samples.missed || unseen
-	s.record(j, now)
+	run := j.outcome(now, unseen, s.machine.Machine)
+	s.record(j, now, run)
 	if !j.Waiting() && !j.unscheduled && !j.samples.missed && j.keys.Command != "" {
-		run := j.samples.result(j.Job, now, j.exit == 0 && !unseen, s.machine.Machine)
 		s.history.learn(j.keys, run, s.machine.Machine, now)
 		s.saveHistory = true
 	}
@@ -79,12 +82,25 @@ func (s *server) finish(j *job, now time.Time) {
 	s.recent = append([]state.Past{past}, s.recent[:min(len(s.recent), 19)]...)
 }
 
+func (j *job) outcome(now time.Time, unseen bool, m sched.Machine) sched.Run {
+	return j.samples.result(j.Job, now, j.exit == 0 && !unseen, m)
+}
+
 func (s *server) step(now time.Time) error {
 	r, err := mac.ReadMachine()
 	if err != nil {
 		return err
 	}
+	return s.advance(now, r)
+}
+
+func (s *server) advance(now time.Time, r mac.Reading) error {
 	s.machine.update(now, r)
+	for _, j := range s.jobs {
+		if !j.Waiting() {
+			j.meet(r) // before sample, which drops the jobs that have ended
+		}
+	}
 	for key, p := range s.history.Places {
 		if now.Sub(p.Left) >= 10*time.Minute {
 			delete(s.history.Places, key)
@@ -112,8 +128,8 @@ func (s *server) step(now time.Time) error {
 		}
 		c := &j.log
 		c.Concurrent = c.Concurrent || running > 1
-		c.Pressure = max(c.Pressure, r.Pressure)
-		c.Thermal = max(c.Thermal, r.Thermal)
+		c.Slowed = c.Slowed || j.Slowed
+		j.meet(r)
 	}
 	s.publish(now, list)
 	for _, g := range granted {
@@ -216,9 +232,9 @@ func (s *server) sample(now time.Time) error {
 func (s *server) leftovers(j *job, now time.Time) {
 	switch {
 	case j.end.IsZero(): // this interval still holds work of the command itself
-		j.end = now
+		j.end, j.logAtEnd = now, j.log
 	case j.samples.busy || j.Delegates:
-		j.end, j.lives = now, true
+		j.end, j.logAtEnd, j.lives = now, j.log, true
 	}
 	grace := often * 3 / 2
 	if j.lives {
