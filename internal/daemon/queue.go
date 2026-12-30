@@ -191,8 +191,8 @@ func (s *server) sample(now time.Time) error {
 	quiet := true
 	for _, j := range s.jobs {
 		if !j.Waiting() && !gap && !j.samples.missed {
-			j.samples.outside(j.samples.free-s.machine.Free, growth)
-			j.samples.free = s.machine.Free
+			j.samples.outside(j.samples.unused-s.machine.last.Unused, growth)
+			j.samples.unused = s.machine.last.Unused
 		}
 		if j.Waiting() || j.exited || j.Delegates || now.Sub(j.ProgressAt) < resting {
 			quiet = false
@@ -298,7 +298,7 @@ func (s *server) schedule(now time.Time, list []*job) (granted []grant) {
 			granted = append(granted, grant{j.PID, reply})
 			s.turns.Start(s.machine.Machine, j.placed(), d)
 			j.Started, j.GrewAt, j.ProgressAt = now, now, now
-			j.samples.free = s.machine.Free
+			j.samples.unused = s.machine.last.Unused
 			s.startup(j, now)
 			running++
 			continue

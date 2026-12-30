@@ -61,14 +61,14 @@ type interval struct {
 }
 
 type samples struct {
-	last                                     time.Time
-	previous                                 map[mac.ID]mac.Usage
-	owed                                     map[mac.ID]time.Duration // see collected
-	recent                                   []interval
-	free, growthBase, unexplained, elsewhere sched.Bytes
-	work                                     time.Duration
-	missed                                   bool
-	busy                                     bool // in the last interval
+	last                                       time.Time
+	previous                                   map[mac.ID]mac.Usage
+	owed                                       map[mac.ID]time.Duration // see collected
+	recent                                     []interval
+	unused, growthBase, unexplained, elsewhere sched.Bytes
+	work                                       time.Duration
+	missed                                     bool
+	busy                                       bool // in the last interval
 }
 
 // collected prepares s.owed for a new tree. A short-lived child is seen only in what its parent
