@@ -1,0 +1,72 @@
+#!/bin/sh
+# himem guard: `go run ./tools/reports hooks` copies this file to the hooks folder of the clone,
+# and writes over the copy each time.
+export LC_ALL=C
+
+pattern='(Submitted|LowestFree|ProcessStart|ForAgents|SwapOut|Unscheduled|Incomplete|Concurrent|Elsewhere)\\?" *:|himem report, [0-9]+ [A-Z][a-z]+ [0-9]{4}|TIMES  +WAIT'
+shown='SUBMITTED  +WAITED|^LONGEST WAITS$|^[0-9]+  +[0-9]+[smhd]([0-9]{2}[smh])?  +[0-9]+[smhd]'
+made_up_report=internal/top/testdata/golden/report-summary.txt
+
+die() {
+	echo "himem guard: $*, so nothing was checked" >&2
+	exit 1
+}
+
+[ $# -gt 0 ] || die "it got no revisions"
+tmp=$(mktemp -d) || die "it could not make a temporary folder"
+trap 'rm -rf "$tmp"' EXIT
+
+git rev-list --objects "$@" >"$tmp/listed" || die "git rev-list failed"
+# Without %(rest), git reads "id path" as one name and calls it missing.
+git cat-file --batch-check='%(objecttype) %(objectname) %(rest)' <"$tmp/listed" >"$tmp/typed" || die "git cat-file failed"
+
+: >"$tmp/blobs" >"$tmp/scan" >"$tmp/matched" >"$tmp/found"
+while IFS= read -r line; do
+	type=${line%% *}
+	rest=${line#* }
+	case $type in
+	commit | tree | tag) continue ;;
+	blob) ;;
+	*) die "git does not know an object that it listed" ;;
+	esac
+	oid=${rest%% *}
+	path=${rest#"$oid"}
+	path=${path# }
+	case $path in
+	*.go | *.md | *.mod | *.sum | *.s | *.svg | *.yml | .gitignore | .githooks/*) ;;
+	internal/top/testdata/golden/*.txt | internal/top/testdata/golden/*.json) ;;
+	*) printf '  %s: not a kind of file that this repository takes\n' "$path" >>"$tmp/found" ;;
+	esac
+	printf '%s %s\n' "$oid" "$path" >>"$tmp/blobs"
+	[ "$path" = "$made_up_report" ] || echo "$oid" >>"$tmp/scan"
+done <"$tmp/typed"
+
+search() {
+	git grep --no-color -a -l -E -e "$pattern" -e "$shown" "$@" >>"$tmp/matched"
+	[ $? -le 1 ] || die "git grep failed" # 1 is for no match
+}
+
+set --
+while read -r oid; do
+	set -- "$@" "$oid"
+	if [ $# -ge 500 ]; then
+		search "$@"
+		set --
+	fi
+done <"$tmp/scan"
+[ $# -eq 0 ] || search "$@"
+
+while read -r match; do
+	while IFS= read -r line; do
+		[ "${line%% *}" != "$match" ] || printf '  %s: holds a himem report or its runs\n' "${line#* }" >>"$tmp/found"
+	done <"$tmp/blobs"
+done <"$tmp/matched"
+
+[ -s "$tmp/found" ] || exit 0
+{
+	echo "himem guard: these must not go into git:"
+	cat "$tmp/found"
+	echo "Unstage a file with \`git restore --staged PATH\`. If it is in a commit already, rewrite that"
+	echo "commit. Ask before you add a new kind of file to .githooks/guard."
+} >&2
+exit 1
