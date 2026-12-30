@@ -96,12 +96,17 @@ func (h history) identify(project int64, dir string, argv []string) keys {
 }
 
 // estimate takes the first run in a new folder for a command that has not run again since. A
-// first build does more work than the next ones, so its record is not too low.
+// first build does more work than the next ones, so its record is not too low. Later its peak
+// still counts like any other of the last 30 days, because a repeat can also build everything.
 func (h history) estimate(k keys, m sched.Machine, now time.Time) (sched.Estimate, sched.Bytes) {
 	record := func(key string) sched.Record {
 		r := h.Records[key]
-		if later, ok := strings.CutPrefix(key, "again/"); ok && len(r.Runs) == 0 {
-			if first := h.Records["first/"+later]; len(first.Runs) > 0 {
+		if later, ok := strings.CutPrefix(key, "again/"); ok {
+			first := h.Records["first/"+later]
+			if len(r.Runs) > 0 {
+				return r.Raised(first, now)
+			}
+			if len(first.Runs) > 0 {
 				return first.Raised(r, now)
 			}
 		}

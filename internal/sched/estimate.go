@@ -67,10 +67,10 @@ func (r Record) Add(run Run, m Machine, now time.Time) Record {
 	return r
 }
 
-// Raised returns r with the peak of a record that holds only failed runs, if that is higher.
-func (r Record) Raised(failed Record, now time.Time) Record {
-	if failed.high(now) > r.high(now) {
-		r.Peaks = failed.Peaks
+// Raised returns r with the 30-day peak of another record of the same command, if that is higher.
+func (r Record) Raised(other Record, now time.Time) Record {
+	if other.high(now) > r.high(now) {
+		r.Peaks = other.Peaks
 	}
 	return r
 }

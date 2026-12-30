@@ -147,9 +147,25 @@ func TestARepeatRunStartsFromWhatTheFirstOneShowed(t *testing.T) {
 	if e, _ := h.estimate(again, m, now); e.Memory != 300*sched.MiB || e.Cores != 1 {
 		t.Errorf("second run in the same folder: %+v", e)
 	}
-	h.learn(again, sched.Run{Peak: 40 * sched.MiB, Cores: 1, Duration: time.Second, Clean: true}, m, now)
-	if e, _ := h.estimate(again, m, now); e.Memory != 40*sched.MiB {
-		t.Errorf("third run: %+v", e)
+}
+
+func TestARepeatWithNothingToDoDoesNotHideTheFirstBuild(t *testing.T) {
+	h, m, now := loadHistory(""), sched.Machine{CPUs: 10, RAM: 16 * sched.GiB}, time.Now()
+	argv := []string{"xcodebuild"}
+	h.learn(h.identify(1, "a", argv), sched.Run{Peak: 4 * sched.GiB, Cores: 8, Duration: 2 * time.Minute, Clean: true}, m, now)
+	again := h.identify(1, "a", argv)
+	for range 5 {
+		h.learn(again, sched.Run{Peak: 200 * sched.MiB, Cores: 1, Duration: 4 * time.Second, Clean: true}, m, now)
+	}
+	e, high := h.estimate(again, m, now)
+	if e.Memory != 3*sched.GiB || e.Most != 4*sched.GiB || high != 4*sched.GiB {
+		t.Errorf("expected memory %d, most %d, high %d", e.Memory, e.Most, high)
+	}
+	if e.Cores != 1 || e.Duration != 4*time.Second {
+		t.Errorf("the repeats say how long it runs: %+v", e)
+	}
+	if e, _ := h.estimate(again, m, now.Add(31*24*time.Hour)); e.Memory != 200*sched.MiB {
+		t.Errorf("a month later: %+v", e)
 	}
 }
 

@@ -78,8 +78,8 @@ The limits were set before the measurements, except the one for bursts, which [c
 | Daemon beside 10 running commands | 0.3 % of one core, 20 MB | 0.06 to 0.07 %, 12 MB |
 | Daemon with a made-up history of 2,000 commands | 20 MB | 17 MB |
 | Daemon with nothing to do | gone after 5 min | gone after 301 s |
-| Simulated: wait of the other sessions during a burst, 95th percentile | 60 % of that in order of arrival | 33 to 45 % |
-| Simulated: commands stay within memory, first runs included | 99 % of the time | **missed in 3 of 12 mixes**: 88 % twice, when apps fill 11 of 16 GB, and 98.7 % when everything rebuilds after a rebase |
+| Simulated: wait of the other sessions during a burst, 95th percentile | 60 % of that in order of arrival | 29 to 42 % |
+| Simulated: commands stay within memory, first runs included | 99 % of the time | **missed in 2 of 12 mixes**: 88 % twice, when apps fill 11 of 16 GB |
 
 `HIMEM_TARGETS=1 go test -v -run TestTargets ./internal/daemon` repeats the first three on your Mac.
 
