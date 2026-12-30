@@ -31,6 +31,9 @@ func TestMachine(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		if r.FreeAtNormal < r.Free || r.Pressure == mac.PressureNormal && r.FreeAtNormal != r.Free {
+			t.Errorf("free %d, %d at normal pressure, at pressure %d", r.Free, r.FreeAtNormal, r.Pressure)
+		}
 		return r
 	}
 	before := read()

@@ -186,6 +186,8 @@ func (j Job) settledFor(now time.Time) time.Duration {
 	return min(now.Sub(j.Started)-2*j.Estimate.Duration, now.Sub(later(j.Started, j.GrewAt))-flat)
 }
 
+func (j Job) Settled(now time.Time) bool { return j.settledFor(now) >= 0 }
+
 // Expected is the estimate, or a higher one once the job has proved it too low. A job that
 // himem did not admit has none.
 func (j Job) Expected() Bytes {

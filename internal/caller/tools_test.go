@@ -45,7 +45,11 @@ func TestFamilies(t *testing.T) {
 		"bun test":                                "bun test",
 		"node --test":                             "node test",
 		"node ./node_modules/jest/bin/jest.js":    "node jest",
-		"npx playwright test":                     "npx playwright",
+		"npx playwright test":                     "npx playwright test",
+		"npx next build --turbo":                  "npx next build",
+		"npx --yes next start -p 3001":            "npx next start",
+		"npx next info":                           "npx next",
+		"npx prettier --check .":                  "npx prettier",
 		"vitest run":                              "vitest",
 		"jest":                                    "jest",
 		"playwright test":                         "playwright test",
@@ -158,5 +162,27 @@ func TestExternalBuildsEnd(t *testing.T) {
 	}
 	if External("make") {
 		t.Fatal("make is measured in its tree")
+	}
+}
+
+func TestServersAreToldFromBuilds(t *testing.T) {
+	if script := []string{"npm", "run", "next start"}; Serves(script) {
+		t.Error("the name of a script made it a server")
+	}
+	for command, want := range map[string]bool{
+		"npx next start -p 3001": true,
+		"next start":             true,
+		"next dev":               false,
+		"npm start":              false,
+		"npm run preview":        false,
+		"npx next build":         false,
+		"xcodebuild":             false,
+		"cargo run":              false,
+		"npm test":               false,
+		"swift test":             false,
+	} {
+		if argv := strings.Fields(command); Family(argv) == "" || Serves(argv) != want {
+			t.Errorf("%s: %v", command, !want)
+		}
 	}
 }

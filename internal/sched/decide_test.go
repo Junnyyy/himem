@@ -123,6 +123,8 @@ func TestRules(t *testing.T) {
 			verdicts(queued(MemoryShort), started(Small))},
 		{"the small lane holds RAM/64", short(air), jobs{runs(1, time.Minute), waits(2, 0, small), waits(3, 0, small), waits(4, 0, small)},
 			verdicts(started(Small), started(Small), queued(MemoryShort))},
+		{"an idle server keeps its place in it", withFree(air, 3*GiB), jobs{runs(1, time.Minute), runs(2, time.Hour, small, stopped(time.Minute)), runs(3, time.Hour, small, stopped(time.Minute)), waits(4, 0), waits(5, 0, small)},
+			verdicts(queued(NeedsMemory), queued(NeedsMemory))},
 		{"astra: and two cores, also when hot", short(hot(air)), jobs{runs(1, time.Minute, demands(9)), runs(2, time.Second, small), runs(3, time.Second, small, func(j *Job) { j.High = MiB }), waits(4, 0, small, func(j *Job) { j.High = MiB })},
 			verdicts(queued(MemoryShort))},
 		{"astra: a small job that needs many cores is not small", short(air), jobs{runs(1, time.Minute), waits(2, 0, small, cores(5))},

@@ -147,9 +147,25 @@ func TestARepeatRunStartsFromWhatTheFirstOneShowed(t *testing.T) {
 	if e, _ := h.estimate(again, m, now); e.Memory != 300*sched.MiB || e.Cores != 1 {
 		t.Errorf("second run in the same folder: %+v", e)
 	}
-	h.learn(again, sched.Run{Peak: 40 * sched.MiB, Cores: 1, Duration: time.Second, Clean: true}, m, now)
-	if e, _ := h.estimate(again, m, now); e.Memory != 40*sched.MiB {
-		t.Errorf("third run: %+v", e)
+}
+
+func TestARepeatWithNothingToDoDoesNotHideTheFirstBuild(t *testing.T) {
+	h, m, now := loadHistory(""), sched.Machine{CPUs: 10, RAM: 16 * sched.GiB}, time.Now()
+	argv := []string{"xcodebuild"}
+	h.learn(h.identify(1, "a", argv), sched.Run{Peak: 4 * sched.GiB, Cores: 8, Duration: 2 * time.Minute, Clean: true}, m, now)
+	again := h.identify(1, "a", argv)
+	for range 5 {
+		h.learn(again, sched.Run{Peak: 200 * sched.MiB, Cores: 1, Duration: 4 * time.Second, Clean: true}, m, now)
+	}
+	e, high := h.estimate(again, m, now)
+	if e.Memory != 3*sched.GiB || e.Most != 4*sched.GiB || high != 4*sched.GiB {
+		t.Errorf("expected memory %d, most %d, high %d", e.Memory, e.Most, high)
+	}
+	if e.Cores != 1 || e.Duration != 4*time.Second {
+		t.Errorf("the repeats say how long it runs: %+v", e)
+	}
+	if e, _ := h.estimate(again, m, now.Add(31*24*time.Hour)); e.Memory != 200*sched.MiB {
+		t.Errorf("a month later: %+v", e)
 	}
 }
 
@@ -247,5 +263,68 @@ func TestAFailedFirstRunIsTheFirstOne(t *testing.T) {
 	h.learn(h.identify(1, "a", argv), sched.Run{Peak: 2 * sched.MiB, Duration: time.Second, Clean: true}, m, now)
 	if e, _ := h.estimate(h.identify(1, "b", argv), m, now); e.Memory < 3*sched.GiB {
 		t.Error("a fresh folder expects only", e.Memory)
+	}
+}
+
+func TestAStoppedServerShowsWhatItNeeds(t *testing.T) {
+	now := time.Now()
+	const settled = 90 * time.Second
+	for _, c := range []struct {
+		name        string
+		argv        string
+		exit        int
+		sinceGrowth time.Duration
+		demand      float64
+		unseen      bool
+		learned     bool
+	}{
+		{"SIGTERM", "npx next start", 143, settled, 0, false, true},
+		{"Ctrl-C", "next start", 130, settled, 0, false, true},
+		{"it was still growing", "npx next start", 143, 5 * time.Second, 0, false, false},
+		{"it was still compiling", "npx next start", 143, settled, 4, false, false},
+		{"it failed", "npx next start", 1, settled, 0, false, false},
+		{"it crashed", "npx next start", 139, settled, 0, false, false},
+		{"someone killed it", "npx next start", 137, settled, 0, false, false},
+		{"a script that may build first", "npm start", 143, settled, 0, false, false},
+		{"himem did not watch", "npx next start", 143, settled, 0, true, false},
+		{"a build that waited for a lock until a time limit", "xcodebuild build", 143, settled, 0, false, false},
+	} {
+		h, m := loadHistory(""), sched.Machine{CPUs: 10, RAM: 16 * sched.GiB}
+		argv := strings.Fields(c.argv)
+		unknown, _ := h.estimate(h.identify(1, "a", argv), m, now)
+		j := &job{keys: h.identify(1, "a", argv), exit: c.exit}
+		j.Started, j.GrewAt, j.ProgressAt = now.Add(-2*time.Minute), now.Add(-c.sinceGrowth), now
+		j.Estimate, j.Highest, j.Demand = unknown, 130*sched.MiB, c.demand
+		j.samples.elsewhere = 2 * sched.GiB
+		h.learn(j.keys, j.outcome(now, c.unseen, m), m, now)
+
+		next, _ := h.estimate(h.identify(1, "a", argv), m, now)
+		if learned := next.Memory == 130*sched.MiB; learned != c.learned || !learned && next.Memory != unknown.Memory {
+			t.Errorf("%s: the next one is expected to need %d MiB", c.name, next.Memory/sched.MiB)
+		}
+		if next.Duration != 0 || next.Times != unknown.Times {
+			t.Errorf("%s: it says when the next one ends: %+v", c.name, next)
+		}
+	}
+}
+
+func TestWhatAStoppedServerDoesNotShow(t *testing.T) {
+	m, now := sched.Machine{CPUs: 10, RAM: 16 * sched.GiB}, time.Now()
+	argv := []string{"npx", "next", "start"}
+	served := sched.Run{Peak: 128 * sched.MiB, Duration: 90 * time.Second, Served: true}
+
+	h := loadHistory("")
+	h.learn(h.identify(1, "a", argv), served, m, now)
+	h.learn(h.identify(1, "a", argv), sched.Run{Peak: 2 * sched.GiB, Duration: 25 * time.Second}, m, now)
+	if e, high := h.estimate(h.identify(1, "a", argv), m, now); e.Memory < 3*sched.GiB/2 || high < 2*sched.GiB {
+		t.Error("a failed repeat needed 2 GiB, and the next one is expected to need", e.Memory/sched.MiB, high/sched.MiB)
+	}
+
+	h = loadHistory("")
+	for _, port := range []string{"3001", "3002", "3003"} {
+		h.learn(h.identify(1, port, append(argv, "-p", port)), served, m, now)
+	}
+	if e, _ := h.estimate(h.identify(1, "b", append(argv, "-p", "3004")), m, now); e.Memory != 3*sched.GiB {
+		t.Error("three servers speak for a fourth", e.Memory/sched.MiB)
 	}
 }

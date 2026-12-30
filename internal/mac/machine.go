@@ -43,11 +43,13 @@ const (
 )
 
 type Reading struct {
-	Free, SwapOut sched.Bytes
-	Pressure      uint32
-	Thermal       uint64
-	ThermalKnown  bool
-	ticks         [4]uint32 // PROCESSOR_CPU_LOAD_INFO: user, system, idle, nice
+	Free         sched.Bytes
+	FreeAtNormal sched.Bytes
+	SwapOut      sched.Bytes
+	Pressure     uint32
+	Thermal      uint64
+	ThermalKnown bool
+	ticks        [4]uint32 // PROCESSOR_CPU_LOAD_INFO: user, system, idle, nice
 }
 
 // BusySince returns the fraction of all CPU time spent busy, or zero
@@ -96,6 +98,7 @@ func ReadMachine() (Reading, error) {
 	}
 	page := sched.Bytes(os.Getpagesize())
 	r.Free = page * freePages(pages[0], pages[1], pages[2], pages[3], r.Pressure)
+	r.FreeAtNormal = page * freePages(pages[0], pages[1], pages[2], pages[3], PressureNormal)
 	r.SwapOut = page * sched.Bytes(swap)
 	if err := r.readCPU(); err != nil {
 		return r, err

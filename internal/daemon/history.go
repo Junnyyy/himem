@@ -77,7 +77,10 @@ func writeAtomic(path string, data []byte) error {
 	return os.Rename(f.Name(), path)
 }
 
-type keys struct{ Command, Family, Folder string }
+type keys struct {
+	Command, Family, Folder string
+	Server                  bool
+}
 
 func digest(s string) string {
 	h := sha256.Sum256([]byte(s))
@@ -92,29 +95,47 @@ func (h history) identify(project int64, dir string, argv []string) keys {
 	if _, seen := h.Seen[folder]; seen {
 		class = "again/"
 	}
-	return keys{class + command, class + "family/" + digest(prefix+caller.Family(argv)), folder}
+	family := caller.Family(argv)
+	return keys{class + command, class + "family/" + digest(prefix+family), folder, caller.Serves(argv)}
 }
 
-// estimate takes the first run in a new folder for a command that has not run again since. A
-// first build does more work than the next ones, so its record is not too low.
 func (h history) estimate(k keys, m sched.Machine, now time.Time) (sched.Estimate, sched.Bytes) {
-	record := func(key string) sched.Record {
-		r := h.Records[key]
-		if later, ok := strings.CutPrefix(key, "again/"); ok && len(r.Runs) == 0 {
-			if first := h.Records["first/"+later]; len(first.Runs) > 0 {
-				return first.Raised(r, now)
-			}
-		}
-		return r
-	}
-	cmd, family := record(k.Command), record(k.Family)
+	cmd, family := h.withFirstRuns(k.Command, now), h.withFirstRuns(k.Family, now)
 	return sched.Expect(m, cmd, family, now), cmd.Highest(m, now)
+}
+
+func (h history) withFirstRuns(key string, now time.Time) sched.Record {
+	r := h.Records[key]
+	first := h.Records[firstRuns(key)]
+	switch {
+	case len(r.Runs) > 0:
+		return r.Raised(first, now)
+	case len(first.Runs) > 0:
+		return first.Raised(r, now)
+	}
+	return r
+}
+
+func firstRuns(key string) string {
+	if later, ok := strings.CutPrefix(key, "again/"); ok {
+		return "first/" + later
+	}
+	return key
 }
 
 func (h history) learn(k keys, run sched.Run, m sched.Machine, now time.Time) {
 	// A failed run counts as the first one here. It can have built everything.
 	h.Seen[k.Folder] = now
-	for _, key := range []string{k.Command, k.Family} {
+	taught := []string{k.Command}
+	if !run.Served {
+		taught = append(taught, k.Family)
+	}
+	for _, key := range taught {
+		if failed := !run.Clean && !run.Served; failed && len(h.Records[key].Runs) == 0 {
+			if first := firstRuns(key); len(h.Records[first].Runs) > 0 {
+				key = first
+			}
+		}
 		if r := h.Records[key].Add(run, m, now); len(r.Peaks) > 0 {
 			h.Records[key] = r
 		}

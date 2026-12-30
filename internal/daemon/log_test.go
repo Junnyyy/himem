@@ -9,6 +9,8 @@ import (
 
 	"golang.org/x/sys/unix"
 
+	"github.com/Junnyyy/himem/internal/mac"
+	"github.com/Junnyyy/himem/internal/sched"
 	"github.com/Junnyyy/himem/internal/state"
 )
 
@@ -48,8 +50,39 @@ func TestCalibrationDoesNotBlock(t *testing.T) {
 	s := server{log: make(chan state.Run, 1)}
 	j := new(job)
 	j.Started = time.Now()
-	s.record(j, time.Now())
-	s.record(j, time.Now())
+	s.record(j, time.Now(), sched.Run{})
+	s.record(j, time.Now(), sched.Run{})
 	close(s.log)
 	writeRuns(path, s.log)
+}
+
+func TestTheLogHoldsTheLastMomentsOfARun(t *testing.T) {
+	now := time.Now()
+	s := server{jobs: map[int]*job{}, root: t.TempDir(), log: make(chan state.Run, 1), history: loadHistory("")}
+	s.machine.Machine = sched.Machine{CPUs: 10, RAM: 16 * sched.GiB}
+	j := &job{}
+	j.PID, j.Started = 1<<30, now
+	s.jobs[j.PID] = j
+	must(t, s.advance(now, mac.Reading{Free: 4 * sched.GiB, SwapOut: 9 * sched.GiB, Pressure: mac.PressureNormal}))
+	j.exited = true
+	must(t, s.advance(now.Add(time.Second), mac.Reading{Free: sched.GiB, SwapOut: 10 * sched.GiB, Pressure: mac.PressureWarning}))
+	if row := <-s.log; row.Free != 4*sched.GiB || row.LowestFree != sched.GiB || row.SwapOut != sched.GiB || row.Pressure != mac.PressureWarning {
+		t.Errorf("%+v", row)
+	}
+}
+
+func TestTheLogLeavesOutWhatAnIdleHelperSaw(t *testing.T) {
+	now := time.Now()
+	s := server{jobs: map[int]*job{}}
+	s.log, s.history = make(chan state.Run, 1), loadHistory("")
+	j := &job{exited: true}
+	j.PID, j.Started = 1<<30, now
+	s.jobs[j.PID] = j
+	j.logReading(mac.Reading{Free: 4 * sched.GiB, SwapOut: sched.GiB})
+	s.leftovers(j, now.Add(time.Second))
+	j.logReading(mac.Reading{Free: sched.GiB, SwapOut: 2 * sched.GiB})
+	s.leftovers(j, now.Add(time.Minute))
+	if row := <-s.log; row.Duration != time.Second || row.LowestFree != 4*sched.GiB || row.SwapOut != 0 {
+		t.Errorf("%+v", row)
+	}
 }

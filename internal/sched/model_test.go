@@ -423,8 +423,10 @@ func (w *world) decide(m Machine, unexplained float64) {
 	tasks := map[int]*task{}
 	for i, t := range w.tasks {
 		if t.Waiting() {
-			r := w.history[t.command]
-			if first := w.history["first "+t.command]; len(r.Runs) == 0 && len(first.Runs) > 0 {
+			r, first := w.history[t.command], w.history["first "+t.command]
+			if len(r.Runs) > 0 {
+				r = r.Raised(first, s.Now)
+			} else if len(first.Runs) > 0 {
 				r = first
 			}
 			t.Estimate = expect(m, r, w.history["family "+t.family], s.Now)

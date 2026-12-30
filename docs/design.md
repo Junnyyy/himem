@@ -101,7 +101,7 @@ fits  = memory is not short, the Mac is not hot, estimate <= room, and processor
 
 1. **Fits.** Start the head of the queue while it fits.
 2. **Alone.** If no running job blocks it, start the head, whatever its size and the pressure. Waiting would not help.
-3. **Small.** A job known to need at most RAM/64 and one core starts at once, while such jobs together stay under RAM/64 and two cores. The head may use the memory that small jobs hold, so they never block it.
+3. **Small.** A job known to need at most RAM/64 and one core starts at once, while such jobs together stay under RAM/64 and two cores. An idle small job still counts, because it can wake up. The head may use the memory that small jobs hold, so they never block it.
 4. **Early.** A later job may pass a blocked head when it fits with its full 30-day peak and does not hold the head back.
 
 ### Who is next
@@ -169,13 +169,17 @@ These rules cover seven cases:
 | Hot | macOS reports thermal level trapping or sleeping | | *never observed* |
 | Samples | 0.05, 0.1, 0.25, 0.5, and 1 s after a start, then every 2 s. Every 30 s when all jobs have been idle for 2 minutes and none waits. | | |
 
-- **No margin on top.** An estimate is already the highest recent peak, commands rarely peak together, and the floor covers the rest. In the simulation, a margin of 1 + 1/(2n) after n runs cost 7.1 % (± 0.4) of the finished commands and saved 3.5 s (± 2.7) over memory per hour.
-- **Same words, different cost.** Five builds with nothing to do must not make a build look free, because every worktree rebuilds after a rebase. Three quarters of the 30-day peak limits that error to a third. In the simulation, half of the peak nearly doubled the time over memory after a rebase, and the full peak cost 3.3 % of the finished commands. Rules 3 and 4 use the full 30-day peak, because rule 3 has no memory check and passing is optional.
-- **Fresh worktrees.** himem learns the first run of a command in a folder, also a failed one, apart from its later runs. One command's peak differed about 9 times between a fresh build and a repeat. All worktrees of a repository share both records. Until a command has run again in a folder, the record of its first runs counts, because a first build does more work than the next ones.
+- **No margin on top.** An estimate is already the highest recent peak, commands rarely peak together, and the floor covers the rest. In the simulation, a margin of 1 + 1/(2n) after n runs cost 8.0 % (± 0.8) of the finished commands and saved no time over memory.
+- **Same words, different cost.** Five builds with nothing to do must not make a build look free, because every worktree rebuilds after a rebase. Three quarters of the 30-day peak limits that error to a third. In the simulation, half of the peak raised the time over memory after a rebase from 3 to 35 s per hour, and the full peak cost 5.9 % (± 0.7) of the finished commands. Rules 3 and 4 use the full 30-day peak, because rule 3 does not check whether the job fits, and rule 4 is optional.
+- **Fresh worktrees.** himem learns the first run of a command in a folder, also a failed one, apart from its later runs. One command's peak differed about 9 times between a fresh build and a repeat. All worktrees of a repository share both records. Until a command has run again in a folder, the record of its first runs counts, because a first build does more work than the next ones. After that, the peak of the first runs still counts toward the 30-day peak. Otherwise, one repeat with nothing to do would hide that the next run can build everything.
 - **New arguments.** `pytest a::test_b` has no history of its own. It uses the 30-day peak of its family, which is the tool, its subcommand or script name, and the project, once the family has three clean runs.
 - **Runs that himem did not see to the end.** When the last sample is more than 4 s old at the exit, the run can raise an estimate and never lowers it.
-- **Failed runs.** A failed or stopped run can raise an estimate and never lowers it. If a command has no clean run, a failed run counts only when it lasted 30 s or more.
-- **Work done elsewhere.** himem compares the fall in free memory during a run with what the running jobs explain. The rest counts toward the peak, up to the estimate for an unknown command. The smallest rest of the last three runs is used, so an app that the person opens once does not count for long.
+- **Servers.** `next start` runs until someone stops it, so SIGHUP, SIGINT, and SIGTERM are its normal end. A run that one of them ended counts as clean if the server had settled. A crash or a SIGKILL does not count. Without this rule, himem would never learn what the server needs, and would treat it as an unknown command every time.
+- **What a server does not teach.** Its run time says when someone stopped it, so himem predicts no end for it and never lets it pass the head under rule 4. The person's apps come and go while it runs, so himem learns nothing about work done elsewhere. The server on the next port can be another app, so himem learns nothing about the family.
+- **Servers that grow late.** A server can settle at a small size and need much more later. himem then lets the next command start beside it, and the first time, the two can need more memory than the Mac has.
+- **Servers that himem does not learn from.** `npm start` and `npm run dev` can run any script. A script that waits for a lock until a time limit stops it looks like a small server. `next dev` compiles when someone opens a page, which can happen long after it has settled. A stopped run of these counts as a failed run.
+- **Failed runs.** Any other failed or stopped run can raise an estimate and never lowers it. A build that waits for a lock until a time limit stops it looks small too. If a command has no clean run in any folder, a failed run counts only when it lasted 30 s or more.
+- **Work done elsewhere.** himem compares the fall in free memory during a run with what the running jobs explain. The rest counts toward the peak, up to the estimate for an unknown command. The smallest rest of the last three runs is used, so an app that the person opens once does not count for long. This comparison counts half of the file cache at every pressure level. Otherwise, a change of the level would look like a fall in free memory.
 - **Short peaks.** A link step can come and go between two samples. macOS keeps the highest footprint of each process, and himem uses it as a lower bound.
 - **Very short runs.** A run that ended before any sample counts as RAM/64.
 
@@ -265,6 +269,8 @@ A running command cannot receive a new message, because no himem code remains in
 - A command that ran while the daemon did not answer leaves no entry, because only the daemon writes the log and a sandbox would not let the caller do it. The report says so.
 - After an update, the old daemon goes on until it has been idle for 5 minutes. Each entry names the version of its daemon.
 - A himem that is broken or missing still gives a report, because that is when one is asked for.
+- Each entry holds what may have slowed the run: the free memory at its start, the lowest free memory until its end, what macOS wrote to swap in that time, and whether other work held the processor.
+- The summary counts programs that SIGHUP, SIGINT, or SIGTERM ended apart from errors, because a stopped server is not a failure.
 - Two entries show an agent that misread the queue: a command that was stopped while it waited, and a second copy in the same session of a command that was still waiting.
 
 ## Getting into the path
@@ -331,18 +337,18 @@ himem has one dependency, `golang.org/x/sys`, and builds without cgo.
 
 | Per hour | No control | Two at a time | himem |
 |---|---|---|---|
-| Apps use 8 GB: commands finished | 56 | 275 | 224 |
-| Apps use 8 GB: seconds over memory | 3345 | 75 | 5 |
-| Apps use 11 GB: commands finished | 23 | 189 | 157 |
-| Apps use 11 GB: seconds over memory | 3583 | 1820 | 447 |
-| Burst of subagents, half of it heavy: commands finished | 31 | 165 | 177 |
-| Burst of subagents, half of it heavy: seconds over memory | 3194 | 3 | 1 |
+| Apps use 8 GB: commands finished | 56 | 275 | 214 |
+| Apps use 8 GB: seconds over memory | 3345 | 75 | 1 |
+| Apps use 11 GB: commands finished | 23 | 189 | 153 |
+| Apps use 11 GB: seconds over memory | 3583 | 1820 | 439 |
+| Burst of subagents, half of it heavy: commands finished | 31 | 165 | 175 |
+| Burst of subagents, half of it heavy: seconds over memory | 3194 | 3 | 2 |
 
 - **A fixed limit of two finishes more commands in 8 of the 12 mixes.** It gambles that two large commands seldom meet, and often wins. himem reserves the peak of each command, because it cannot take memory back. The gamble loses when the person's apps are large: the Mac is then over its memory for half of the time.
-- **Waits have a longer tail than with two at a time**, for example 283 s against 136 s at the 95th percentile with 8 GB of apps. A large command waits for room, and small ones pass it.
+- **Waits have a longer tail than with two at a time**, for example 302 s against 136 s at the 95th percentile with 8 GB of apps. A large command waits for room, and small ones pass it.
 - **With 11 GB of apps, himem is over memory for about 12 % of the time**, and for more than 90 % of that time a single command is running. That command alone is too much, and rule 2 starts it because waiting would not help.
-- **When everything rebuilds after a rebase, himem is over memory for 1.3 % of the time.** Several commands then need their full peak at once, after small builds had lowered their estimates.
-- **Turns between sessions** cut the 95th percentile wait of a lone session beside a burst from between 259 and 486 s to between 116 and 158 s. The bursting session pays: its own rises from between 398 and 690 s to between 543 and 1110 s. These come from 8 seeds.
+- **When everything rebuilds after a rebase, himem is over memory for 0.1 % of the time.** It was 1.3 % before the peak of a first build counted for its repeats.
+- **Turns between sessions** cut the 95th percentile wait of a lone session beside a burst from between 273 and 496 s to between 116 and 144 s. The bursting session pays: its own rises from between 408 and 716 s to between 543 and 1108 s. These come from 8 seeds.
 
 ## Targets
 
