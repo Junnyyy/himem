@@ -20,6 +20,7 @@ type tool struct {
 	external bool   // work runs outside the observed process tree
 	npm      bool   // needs `run` before the name of a script
 	bare     bool   // installs when it gets no arguments
+	serves   string // verbs that run until someone stops them, and soon need all the memory they will
 }
 
 const dockerValues = "-f --file --env-file --profile --log-level -l --project-name --project-directory --ansi --parallel --builder"
@@ -54,7 +55,7 @@ var tools = map[string]tool{
 	"turbo":      {match: runner},
 	"nx":         {match: runner},
 	"vite":       {match: build},
-	"next":       {match: subcommands, verbs: "build dev start lint typegen experimental-compile"},
+	"next":       {match: subcommands, verbs: "build dev start lint typegen experimental-compile", serves: "start"},
 	"tsc":        {match: build, queries: "--showConfig --init"},
 	"eslint":     {match: build, queries: "--print-config"},
 	"pytest":     {match: build},
@@ -73,25 +74,37 @@ func IsTool(name string) bool { return tools[name].match != nil }
 
 // Family is empty for a command that should bypass himem.
 func Family(argv []string) string {
+	family, _ := classify(argv)
+	return family
+}
+
+// Serves reports whether a command is a server whose memory soon shows. The name of a script proves
+// nothing, because `npm start` can build first. A dev server compiles when a page is opened.
+func Serves(argv []string) bool {
+	_, serves := classify(argv)
+	return serves
+}
+
+func classify(argv []string) (family string, serves bool) {
 	if len(argv) == 0 {
-		return ""
+		return "", false
 	}
 	name := Name(argv[0])
 	t, args := tools[name], argv[1:]
 	if t.match == nil {
-		return ""
+		return "", false
 	}
 	if len(args) > 0 {
 		switch args[0] {
 		case "-h", "--help", "--version", "-version", "help", "version":
-			return ""
+			return "", false
 		case "-V": // Maven and Gradle print the version and go on with the build
 			if name != "mvn" && !strings.HasPrefix(name, "gradle") {
-				return ""
+				return "", false
 			}
 		case "-v":
 			if len(args) == 1 && name != "pytest" && name != "tox" && name != "ninja" {
-				return ""
+				return "", false
 			}
 		}
 		if name == "cargo" && strings.HasPrefix(args[0], "+") {
@@ -99,16 +112,23 @@ func Family(argv []string) string {
 		}
 	}
 	if slices.ContainsFunc(args, func(a string) bool { return has(t.queries, a) }) {
-		return ""
+		return "", false
 	}
 	suffix, heavy := t.match(t, args)
 	if !heavy {
-		return ""
+		return "", false
+	}
+	if inner := tools[suffix]; inner.match != nil && (name == "npx" || name == "bunx") {
+		// `npx next build` and `npx next start` have little in common.
+		_, rest := t.verb(args)
+		if verb, heavy := inner.match(inner, rest); heavy && verb != "" {
+			return name + " " + suffix + " " + verb, has(inner.serves, verb)
+		}
 	}
 	if suffix != "" {
-		return name + " " + suffix
+		return name + " " + suffix, has(t.serves, suffix)
 	}
-	return name
+	return name, false
 }
 
 // has looks for a word in a list that is written as one string.

@@ -25,7 +25,7 @@ import (
 const script = `#!/bin/sh
 echo "$1" >> ran
 case "$1" in
-  block|hold) read line; exit 0 ;;
+  block|hold|next) read line; exit 0 ;;
   side) echo "effect"; read line; exit 0 ;;
   lines) printf '1\n2\n3\n4\n5\n'; exit 7 ;;
   json) echo '{"ok":true}' ;;
@@ -70,7 +70,7 @@ func TestCommands(t *testing.T) {
 	for name, check := range map[string]func(*lab){
 		"restart": restart, "order": order, "signals": signals, "crash": crash, "nested": nested, "orphan": orphan,
 		"pipe": pipeline, "head": head, "burst": burst, "exec": execution, "stderr": stderr, "bypass": bypass, "unchanged": unchanged, "limits": limits,
-		"cancel": cancel, "retry": retried, "leftover": leftover, "delegate": delegated, "log": logged,
+		"cancel": cancel, "retry": retried, "leftover": leftover, "delegate": delegated, "log": logged, "server": served,
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -78,7 +78,7 @@ func TestCommands(t *testing.T) {
 			must(t, err)
 			l := &lab{t: t, dir: root}
 			must(t, os.Link(bin, root+"/bin/himem"))
-			for _, tool := range []string{"make", "cargo"} {
+			for _, tool := range []string{"make", "cargo", "npx"} {
 				must(t, os.Symlink("himem", root+"/bin/"+tool))
 				must(t, os.WriteFile(root+"/real/"+tool, []byte(script), 0700))
 			}
@@ -108,7 +108,7 @@ func must(t *testing.T, err error) {
 }
 
 func (l *lab) cmd(tool string, args ...string) *exec.Cmd {
-	ctx, cancel := context.WithTimeout(l.t.Context(), 40*time.Second)
+	ctx, cancel := context.WithTimeout(l.t.Context(), 2*time.Minute)
 	l.t.Cleanup(cancel)
 	c := exec.CommandContext(ctx, l.dir+"/bin/"+tool, args...)
 	c.Dir = l.dir
@@ -175,6 +175,43 @@ func (l *lab) block() (*exec.Cmd, func()) {
 	l.waitFor("ran", "block")
 	eventually(l.t, "large reservation", func() bool { return l.state().ForAgents < 0 })
 	return c, func() { in.Close(); must(l.t, c.Wait()) }
+}
+
+func served(l *lab) {
+	if testing.Short() {
+		l.t.Skip("a server teaches himem only after it has not grown for a minute")
+	}
+	serve := func() (*exec.Cmd, state.Job) {
+		c := l.cmd("npx", "next", "start")
+		_, err := c.StdinPipe()
+		must(l.t, err)
+		l.launch(c)
+		var job state.Job
+		eventually(l.t, "a running server", func() bool {
+			jobs := l.state().Jobs
+			if len(jobs) != 1 || jobs[0].PID != c.Process.Pid || jobs[0].Waiting() {
+				return false
+			}
+			job = jobs[0]
+			return true
+		})
+		return c, job
+	}
+	c, before := serve()
+	for jobs := l.state().Jobs; len(jobs) == 1 && !jobs[0].Settled(time.Now()); jobs = l.state().Jobs {
+		time.Sleep(50 * time.Millisecond)
+	}
+	must(l.t, c.Process.Signal(unix.SIGTERM))
+	c.Wait()
+	l.waitFor("runs.jsonl", `"Exit":143`)
+	if _, after := serve(); before.Estimate.Memory < sched.GiB || after.Estimate.Memory > 64*sched.MiB {
+		l.t.Fatal("expected", before.Estimate.Memory, "and after someone stopped it", after.Estimate.Memory)
+	}
+	var row state.Run
+	must(l.t, json.Unmarshal([]byte(l.read("runs.jsonl")), &row))
+	if !row.Served || row.Free == 0 || row.LowestFree == 0 || row.LowestFree > row.Free {
+		l.t.Fatalf("%+v", row)
+	}
 }
 
 func order(l *lab) {

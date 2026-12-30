@@ -82,8 +82,11 @@ func (s *server) finish(j *job, now time.Time) {
 	s.recent = append([]state.Past{past}, s.recent[:min(len(s.recent), 19)]...)
 }
 
+// A signal says nothing about a build, which may have hung or waited for a lock until someone gave up.
 func (j *job) outcome(now time.Time, unseen bool, m sched.Machine) sched.Run {
-	return j.samples.result(j.Job, now, j.exit == 0 && !unseen, m)
+	run := j.samples.result(j.Job, now, j.exit == 0 && !unseen, m)
+	run.Served = j.keys.Server && (run.Clean || !unseen && state.ToldToEnd(j.exit) && j.Settled(now))
+	return run
 }
 
 func (s *server) step(now time.Time) error {

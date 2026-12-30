@@ -101,7 +101,7 @@ fits  = memory is not short, the Mac is not hot, estimate <= room, and processor
 
 1. **Fits.** Start the head of the queue while it fits.
 2. **Alone.** If no running job blocks it, start the head, whatever its size and the pressure. Waiting would not help.
-3. **Small.** A job known to need at most RAM/64 and one core starts at once, while such jobs together stay under RAM/64 and two cores. The head may use the memory that small jobs hold, so they never block it.
+3. **Small.** A job known to need at most RAM/64 and one core starts at once, while such jobs together stay under RAM/64 and two cores. An idle one counts too. It may wake up, and it may have passed the head. The head may use the memory that small jobs hold, so they never block it.
 4. **Early.** A later job may pass a blocked head when it fits with its full 30-day peak and does not hold the head back.
 
 ### Who is next

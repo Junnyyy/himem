@@ -77,7 +77,10 @@ func writeAtomic(path string, data []byte) error {
 	return os.Rename(f.Name(), path)
 }
 
-type keys struct{ Command, Family, Folder string }
+type keys struct {
+	Command, Family, Folder string
+	Server                  bool
+}
 
 func digest(s string) string {
 	h := sha256.Sum256([]byte(s))
@@ -92,12 +95,12 @@ func (h history) identify(project int64, dir string, argv []string) keys {
 	if _, seen := h.Seen[folder]; seen {
 		class = "again/"
 	}
-	return keys{class + command, class + "family/" + digest(prefix+caller.Family(argv)), folder}
+	family := caller.Family(argv)
+	return keys{class + command, class + "family/" + digest(prefix+family), folder, caller.Serves(argv)}
 }
 
-// estimate takes the first run in a new folder for a command that has not run again since. A
-// first build does more work than the next ones, so its record is not too low. Later its peak
-// still counts like any other of the last 30 days, because a repeat can also build everything.
+// estimate uses the first run in a new folder until the command has run again. After that the first
+// run still counts for its peak, because a repeat can also build everything.
 func (h history) estimate(k keys, m sched.Machine, now time.Time) (sched.Estimate, sched.Bytes) {
 	record := func(key string) sched.Record {
 		r := h.Records[key]
@@ -120,6 +123,15 @@ func (h history) learn(k keys, run sched.Run, m sched.Machine, now time.Time) {
 	// A failed run counts as the first one here. It can have built everything.
 	h.Seen[k.Folder] = now
 	for _, key := range []string{k.Command, k.Family} {
+		if run.Served && key == k.Family {
+			continue // the next server may be another app, and many can start at once
+		}
+		if later, ok := strings.CutPrefix(key, "again/"); ok && !run.Clean && !run.Served && len(h.Records[key].Runs) == 0 {
+			// The estimate still rests on the first run, so that is what a failure has to raise.
+			if first := "first/" + later; len(h.Records[first].Runs) > 0 {
+				key = first
+			}
+		}
 		if r := h.Records[key].Add(run, m, now); len(r.Peaks) > 0 {
 			h.Records[key] = r
 		}

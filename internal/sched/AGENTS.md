@@ -8,3 +8,4 @@
 - Test turns also with commands that end before the first sample, with the next arrival in the same snapshot. An early version gave such a command its whole cost back, so one session could keep all others waiting.
 - In a simulation, count the waits of commands that still run at the end.
 - Small jobs hold no more than one lane only as far as rule 3 starts them. Rule 1 can start more, and those count against the room.
+- An idle small job keeps its place in the small lane. If it left, small jobs could pass the head one after the other, go idle, and wake up together over memory. One that had passed the head could also hold it back.
