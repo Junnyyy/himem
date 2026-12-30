@@ -270,13 +270,13 @@ func TestAStoppedServerShowsWhatItNeeds(t *testing.T) {
 	now := time.Now()
 	const settled = 90 * time.Second
 	for _, c := range []struct {
-		name    string
-		argv    string
-		exit    int
-		flat    time.Duration // since its memory last grew
-		demand  float64
-		unseen  bool
-		learned bool
+		name        string
+		argv        string
+		exit        int
+		sinceGrowth time.Duration
+		demand      float64
+		unseen      bool
+		learned     bool
 	}{
 		{"SIGTERM", "npx next start", 143, settled, 0, false, true},
 		{"Ctrl-C", "next start", 130, settled, 0, false, true},
@@ -293,9 +293,9 @@ func TestAStoppedServerShowsWhatItNeeds(t *testing.T) {
 		argv := strings.Fields(c.argv)
 		unknown, _ := h.estimate(h.identify(1, "a", argv), m, now)
 		j := &job{keys: h.identify(1, "a", argv), exit: c.exit}
-		j.Started, j.GrewAt, j.ProgressAt = now.Add(-2*time.Minute), now.Add(-c.flat), now
+		j.Started, j.GrewAt, j.ProgressAt = now.Add(-2*time.Minute), now.Add(-c.sinceGrowth), now
 		j.Estimate, j.Highest, j.Demand = unknown, 130*sched.MiB, c.demand
-		j.samples.elsewhere = 2 * sched.GiB // the person opened an app
+		j.samples.elsewhere = 2 * sched.GiB
 		h.learn(j.keys, j.outcome(now, c.unseen, m), m, now)
 
 		next, _ := h.estimate(h.identify(1, "a", argv), m, now)

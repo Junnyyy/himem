@@ -99,36 +99,40 @@ func (h history) identify(project int64, dir string, argv []string) keys {
 	return keys{class + command, class + "family/" + digest(prefix+family), folder, caller.Serves(argv)}
 }
 
-// estimate uses the first run in a new folder until the command has run again. After that the first
-// run still counts for its peak, because a repeat can also build everything.
 func (h history) estimate(k keys, m sched.Machine, now time.Time) (sched.Estimate, sched.Bytes) {
-	record := func(key string) sched.Record {
-		r := h.Records[key]
-		if later, ok := strings.CutPrefix(key, "again/"); ok {
-			first := h.Records["first/"+later]
-			if len(r.Runs) > 0 {
-				return r.Raised(first, now)
-			}
-			if len(first.Runs) > 0 {
-				return first.Raised(r, now)
-			}
-		}
-		return r
-	}
-	cmd, family := record(k.Command), record(k.Family)
+	cmd, family := h.withFirstRuns(k.Command, now), h.withFirstRuns(k.Family, now)
 	return sched.Expect(m, cmd, family, now), cmd.Highest(m, now)
+}
+
+func (h history) withFirstRuns(key string, now time.Time) sched.Record {
+	r := h.Records[key]
+	first := h.Records[firstRuns(key)]
+	switch {
+	case len(r.Runs) > 0:
+		return r.Raised(first, now)
+	case len(first.Runs) > 0:
+		return first.Raised(r, now)
+	}
+	return r
+}
+
+func firstRuns(key string) string {
+	if later, ok := strings.CutPrefix(key, "again/"); ok {
+		return "first/" + later
+	}
+	return key
 }
 
 func (h history) learn(k keys, run sched.Run, m sched.Machine, now time.Time) {
 	// A failed run counts as the first one here. It can have built everything.
 	h.Seen[k.Folder] = now
-	for _, key := range []string{k.Command, k.Family} {
-		if run.Served && key == k.Family {
-			continue // the next server may be another app, and many can start at once
-		}
-		if later, ok := strings.CutPrefix(key, "again/"); ok && !run.Clean && !run.Served && len(h.Records[key].Runs) == 0 {
-			// The estimate still rests on the first run, so that is what a failure has to raise.
-			if first := "first/" + later; len(h.Records[first].Runs) > 0 {
+	taught := []string{k.Command}
+	if !run.Served {
+		taught = append(taught, k.Family)
+	}
+	for _, key := range taught {
+		if failed := !run.Clean && !run.Served; failed && len(h.Records[key].Runs) == 0 {
+			if first := firstRuns(key); len(h.Records[first].Runs) > 0 {
 				key = first
 			}
 		}

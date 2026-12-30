@@ -43,8 +43,8 @@ const (
 )
 
 type Reading struct {
-	Free         sched.Bytes // what new work can use
-	Unused       sched.Bytes // the same by one rule at every pressure level, to compare two readings
+	Free         sched.Bytes
+	FreeAtNormal sched.Bytes
 	SwapOut      sched.Bytes
 	Pressure     uint32
 	Thermal      uint64
@@ -98,7 +98,7 @@ func ReadMachine() (Reading, error) {
 	}
 	page := sched.Bytes(os.Getpagesize())
 	r.Free = page * freePages(pages[0], pages[1], pages[2], pages[3], r.Pressure)
-	r.Unused = page * freePages(pages[0], pages[1], pages[2], pages[3], PressureNormal)
+	r.FreeAtNormal = page * freePages(pages[0], pages[1], pages[2], pages[3], PressureNormal)
 	r.SwapOut = page * sched.Bytes(swap)
 	if err := r.readCPU(); err != nil {
 		return r, err

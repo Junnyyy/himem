@@ -13,15 +13,14 @@ import (
 	"github.com/Junnyyy/himem/internal/state"
 )
 
-// meet notes what the Mac was like while the job ran.
-func (j *job) meet(r mac.Reading) {
+func (j *job) logReading(r mac.Reading) {
 	c := &j.log
-	if !j.met {
-		j.met, j.swapOut = true, r.SwapOut
+	if j.firstReading == nil {
+		j.firstReading = &r
 		c.Free, c.LowestFree = r.Free, r.Free
 	}
 	c.LowestFree = min(c.LowestFree, r.Free)
-	c.SwapOut = r.SwapOut - j.swapOut
+	c.SwapOut = r.SwapOut - j.firstReading.SwapOut
 	c.Pressure = max(c.Pressure, r.Pressure)
 	c.Thermal = max(c.Thermal, r.Thermal)
 }

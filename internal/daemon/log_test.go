@@ -78,9 +78,9 @@ func TestTheLogLeavesOutWhatAnIdleHelperSaw(t *testing.T) {
 	j := &job{exited: true}
 	j.PID, j.Started = 1<<30, now
 	s.jobs[j.PID] = j
-	j.meet(mac.Reading{Free: 4 * sched.GiB, SwapOut: sched.GiB})
+	j.logReading(mac.Reading{Free: 4 * sched.GiB, SwapOut: sched.GiB})
 	s.leftovers(j, now.Add(time.Second))
-	j.meet(mac.Reading{Free: sched.GiB, SwapOut: 2 * sched.GiB})
+	j.logReading(mac.Reading{Free: sched.GiB, SwapOut: 2 * sched.GiB})
 	s.leftovers(j, now.Add(time.Minute))
 	if row := <-s.log; row.Duration != time.Second || row.LowestFree != 4*sched.GiB || row.SwapOut != 0 {
 		t.Errorf("%+v", row)

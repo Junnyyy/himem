@@ -82,10 +82,10 @@ func (s *server) finish(j *job, now time.Time) {
 	s.recent = append([]state.Past{past}, s.recent[:min(len(s.recent), 19)]...)
 }
 
-// A signal says nothing about a build, which may have hung or waited for a lock until someone gave up.
 func (j *job) outcome(now time.Time, unseen bool, m sched.Machine) sched.Run {
 	run := j.samples.result(j.Job, now, j.exit == 0 && !unseen, m)
-	run.Served = j.keys.Server && (run.Clean || !unseen && state.ToldToEnd(j.exit) && j.Settled(now))
+	stoppedAtPeak := !unseen && state.ToldToEnd(j.exit) && j.Settled(now)
+	run.Served = j.keys.Server && (run.Clean || stoppedAtPeak)
 	return run
 }
 
@@ -99,11 +99,6 @@ func (s *server) step(now time.Time) error {
 
 func (s *server) advance(now time.Time, r mac.Reading) error {
 	s.machine.update(now, r)
-	for _, j := range s.jobs {
-		if !j.Waiting() {
-			j.meet(r) // before sample, which drops the jobs that have ended
-		}
-	}
 	for key, p := range s.history.Places {
 		if now.Sub(p.Left) >= 10*time.Minute {
 			delete(s.history.Places, key)
@@ -132,7 +127,7 @@ func (s *server) advance(now time.Time, r mac.Reading) error {
 		c := &j.log
 		c.Concurrent = c.Concurrent || running > 1
 		c.Slowed = c.Slowed || j.Slowed
-		j.meet(r)
+		j.logReading(r)
 	}
 	s.publish(now, list)
 	for _, g := range granted {
@@ -172,6 +167,7 @@ func (s *server) sample(now time.Time) error {
 		if j.Waiting() {
 			continue
 		}
+		j.logReading(s.machine.last)
 		tree := trees[j.id()]
 		if j.exited {
 			// A snapshot can straddle reparenting. An admitted child still
@@ -210,8 +206,8 @@ func (s *server) sample(now time.Time) error {
 	quiet := true
 	for _, j := range s.jobs {
 		if !j.Waiting() && !gap && !j.samples.missed {
-			j.samples.outside(j.samples.unused-s.machine.last.Unused, growth)
-			j.samples.unused = s.machine.last.Unused
+			j.samples.outside(j.samples.freeAtNormal-s.machine.last.FreeAtNormal, growth)
+			j.samples.freeAtNormal = s.machine.last.FreeAtNormal
 		}
 		if j.Waiting() || j.exited || j.Delegates || now.Sub(j.ProgressAt) < resting {
 			quiet = false
@@ -317,7 +313,7 @@ func (s *server) schedule(now time.Time, list []*job) (granted []grant) {
 			granted = append(granted, grant{j.PID, reply})
 			s.turns.Start(s.machine.Machine, j.placed(), d)
 			j.Started, j.GrewAt, j.ProgressAt = now, now, now
-			j.samples.unused = s.machine.last.Unused
+			j.samples.freeAtNormal = s.machine.last.FreeAtNormal
 			s.startup(j, now)
 			running++
 			continue

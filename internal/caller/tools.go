@@ -20,7 +20,7 @@ type tool struct {
 	external bool   // work runs outside the observed process tree
 	npm      bool   // needs `run` before the name of a script
 	bare     bool   // installs when it gets no arguments
-	serves   string // verbs that run until someone stops them, and soon need all the memory they will
+	servers  string
 }
 
 const dockerValues = "-f --file --env-file --profile --log-level -l --project-name --project-directory --ansi --parallel --builder"
@@ -55,7 +55,7 @@ var tools = map[string]tool{
 	"turbo":      {match: runner},
 	"nx":         {match: runner},
 	"vite":       {match: build},
-	"next":       {match: subcommands, verbs: "build dev start lint typegen experimental-compile", serves: "start"},
+	"next":       {match: subcommands, verbs: "build dev start lint typegen experimental-compile", servers: "start"},
 	"tsc":        {match: build, queries: "--showConfig --init"},
 	"eslint":     {match: build, queries: "--print-config"},
 	"pytest":     {match: build},
@@ -119,14 +119,13 @@ func classify(argv []string) (family string, serves bool) {
 		return "", false
 	}
 	if inner := tools[suffix]; inner.match != nil && (name == "npx" || name == "bunx") {
-		// `npx next build` and `npx next start` have little in common.
 		_, rest := t.verb(args)
 		if verb, heavy := inner.match(inner, rest); heavy && verb != "" {
-			return name + " " + suffix + " " + verb, has(inner.serves, verb)
+			return name + " " + suffix + " " + verb, has(inner.servers, verb)
 		}
 	}
 	if suffix != "" {
-		return name + " " + suffix, has(t.serves, suffix)
+		return name + " " + suffix, has(t.servers, suffix)
 	}
 	return name, false
 }

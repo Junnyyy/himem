@@ -44,7 +44,7 @@ func Expect(m Machine, command, family Record, now time.Time) Estimate {
 // Add returns the record with one more finished run in it.
 func (r Record) Add(run Run, m Machine, now time.Time) Record {
 	if run.Served {
-		run.Elsewhere = 0 // the person's apps have come and gone meanwhile
+		run.Elsewhere = 0
 	}
 	if run.Clean || run.Served {
 		if run.Peak == 0 {
@@ -72,7 +72,6 @@ func (r Record) Add(run Run, m Machine, now time.Time) Record {
 	return r
 }
 
-// Raised returns r with the 30-day peak of another record of the same command, if that is higher.
 func (r Record) Raised(other Record, now time.Time) Record {
 	if other.high(now) > r.high(now) {
 		r.Peaks = other.Peaks
@@ -80,7 +79,7 @@ func (r Record) Raised(other Record, now time.Time) Record {
 	return r
 }
 
-// Highest is the 30-day peak with the work done elsewhere, or zero without a clean run.
+// Highest is the 30-day peak with the work done elsewhere.
 // It is the value for Job.High.
 func (r Record) Highest(m Machine, now time.Time) Bytes {
 	if len(r.Runs) == 0 {
@@ -121,7 +120,6 @@ func unknown(m Machine) Estimate {
 // longest is zero for a command without a clean run.
 func (e Estimate) longest() time.Duration { return slices.Max(e.Times[:]) }
 
-// runs is the number of clean runs that the estimate rests on, up to five.
 func (e Estimate) runs() (n int) {
 	for _, t := range e.Times {
 		if t > 0 {

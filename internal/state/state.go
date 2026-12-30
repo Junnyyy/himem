@@ -6,6 +6,8 @@ import (
 	"sync"
 	"time"
 
+	"golang.org/x/sys/unix"
+
 	"github.com/Junnyyy/himem/internal/sched"
 )
 
@@ -47,9 +49,10 @@ var Build = sync.OnceValue(func() string {
 })
 
 // ToldToEnd reports whether an exit status is that of a program that got SIGHUP, SIGINT, or SIGTERM.
-// One that catches the signal ends with the same number, as servers and shells do. A crash and a
-// SIGKILL do not count, because neither says that the program was well.
-func ToldToEnd(exit int) bool { return exit == 129 || exit == 130 || exit == 143 }
+func ToldToEnd(exit int) bool {
+	const bySignal = 128
+	return exit == bySignal+int(unix.SIGHUP) || exit == bySignal+int(unix.SIGINT) || exit == bySignal+int(unix.SIGTERM)
+}
 
 // Run is one line of runs.jsonl: a command that ended, or that was stopped while it waited.
 // `himem report` shows it, and nothing decides by it.
@@ -71,7 +74,7 @@ type Run struct {
 	Thermal                 uint64
 	Free, LowestFree        sched.Bytes // when himem first saw it run, and the least since
 	SwapOut                 sched.Bytes // written to swap by the whole Mac since then
-	Slowed                  bool        // other work held the processor for a while
+	Slowed                  bool
 	Incomplete, Unscheduled bool
 }
 

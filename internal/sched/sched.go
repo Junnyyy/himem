@@ -29,8 +29,8 @@ type Estimate struct {
 	Memory   Bytes
 	Most     Bytes // with all of the 30-day peak, where Memory may rest on three quarters of it
 	Cores    float64
-	Duration time.Duration           // the usual run time, zero for a server and until a clean run has been seen
-	Times    [keptRuns]time.Duration // of the last clean runs, zero where there is none
+	Duration time.Duration // the usual run time, zero for a server and until a clean run has been seen
+	Times    [keptRuns]time.Duration
 }
 
 // Run is one finished command.
@@ -40,7 +40,7 @@ type Run struct {
 	Cores     float64
 	Duration  time.Duration
 	Clean     bool // exited with status 0
-	Served    bool // a server that a signal ended after its peak
+	Served    bool
 }
 
 // Record is what himem remembers about one command, or about one family of commands.
