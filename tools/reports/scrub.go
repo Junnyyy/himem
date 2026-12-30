@@ -26,7 +26,7 @@ var rules = map[string]rule{
 	"Active":  matching(session),
 	"Build":   matching(version),
 	"Himem":   matching(version),
-	"Mac":     matching(`(Mac|MacBookAir|MacBookPro|Macmini|MacStudio|MacPro|iMac)\d+,\d+`),
+	"Mac":     matching(`(Mac|MacBookAir|MacBookPro|Macmini|MacStudio|MacPro|iMac|VirtualMac)\d+,\d+`),
 	"MacOS":   matching(`\d+(\.\d+){0,2}`),
 }
 

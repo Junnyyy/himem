@@ -282,6 +282,15 @@ func TestKnownWordsStay(t *testing.T) {
 	}
 }
 
+func TestModelsOfMacs(t *testing.T) {
+	for model, want := range map[string]string{"Mac16,12": "Mac16,12", "VirtualMac2,1": "VirtualMac2,1", "Mac16,12 of Sam": "", "SamsMac1,1": ""} {
+		r := Report{Mac: model}
+		if scrub(&r); r.Mac != want {
+			t.Errorf("%q became %q", model, r.Mac)
+		}
+	}
+}
+
 func TestMailedReport(t *testing.T) {
 	text := reportText(t, made, nil, "", state.Run{Command: "make"})
 	mailed := "\ufeffHere you go.\n\n" + text + "{\"Command\":\"cut o\n\nSent from my phone\n"
