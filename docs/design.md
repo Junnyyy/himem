@@ -273,6 +273,27 @@ A running command cannot receive a new message, because no himem code remains in
 - The summary counts programs that SIGHUP, SIGINT, or SIGTERM ended apart from errors, because a stopped server is not a failure.
 - Two entries show an agent that misread the queue: a command that was stopped while it waited, and a second copy in the same session of a command that was still waiting.
 
+### What happens to a report
+
+A report can hold a password that someone typed as a plain word. No pattern finds such a word, so `tools/reports` does not look for secrets. It rebuilds the report from what is known to be harmless.
+
+- `go run ./tools/reports add FILE` reads the report into the types that himem writes, and saves it in `~/himem-reports`. Numbers stay. A word of a command stays only if it is in a list of tools, subcommands, and common script names. Only spaces and colons end a word, or a part of a password such as `dev` could stay. Every other word becomes a label such as `word3`, the same one in the whole report.
+- A string field without a rule is saved empty. A field that is new in `state.Run` therefore shows nothing until someone writes its rule.
+- Times keep what the tester's clock showed and lose the time zone, which tells where the tester lives.
+- `add` prints none of the words that it replaced, and leaves the received file where it is. That file still holds everything.
+- `go run ./tools/reports show NAME` prints the summary, the failed checks, and the longest waits with the commands that ran meanwhile. Commands that had not ended when the report was made are among them. With a time, such as `"29 Dec 15:00"`, it prints each command that waited or ran within 15 minutes of it.
+
+A saved report stays out of git too, because the times and sizes still describe one person's day. `.githooks/guard` looks in each file for the text of a report, and for what `show` prints. It also refuses every kind of file that is not on its list, because a log can be rewritten: one was once pushed as a `.tsv` in which no search would find a report. It cannot know a row that someone copied into Go code, or a report in UTF-16.
+
+| Where | What it checks |
+|---|---|
+| `.gitignore` | keeps `himem-report*`, `runs.jsonl`, `*.tsv`, and `*.csv` out of `git add -A` |
+| before a commit | every file that the commit would hold |
+| before a push | every commit that the remote does not have yet, so also a file that a later commit deletes |
+| CI, on each push to any branch | the whole history of the branch |
+
+`add` puts the hooks into the `hooks` folder of the clone, which all its worktrees share. `core.hooksPath` would name a folder of the branch, and a branch without that folder would have no guard. A hook that you wrote yourself stays as it is, and `add` stops until you move it. `git commit --no-verify` and `git push --no-verify` skip the hooks. CI then fails, but the file is on GitHub by that time. The guard does not read commit messages or the text of a pull request.
+
 ## Getting into the path
 
 himem uses `PATH` shims and never rewrites a command. Rewriting let a denied command run in Claude Code, and broke allow rules in Codex.
@@ -327,6 +348,7 @@ internal/caller     announce, listen, exec, and the table of managed commands
 internal/daemon     event loop, state, history, and message text
 internal/setup      install, uninstall, doctor, hooks
 internal/top        dashboard, status, and report, drawn from the files of the daemon
+tools/reports       takes in the reports of testers. Not part of the himem binary.
 ```
 
 himem has one dependency, `golang.org/x/sys`, and builds without cgo.
