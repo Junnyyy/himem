@@ -78,8 +78,8 @@ func Family(argv []string) string {
 	return family
 }
 
-// Serves reports whether a command is a server whose memory soon shows. The name of a script proves
-// nothing, because `npm start` can build first. A dev server compiles when a page is opened.
+// Serves reports whether a command is a server that soon reaches its usual memory. A script name does
+// not show that, because `npm start` can build first. A dev server compiles when someone opens a page.
 func Serves(argv []string) bool {
 	_, serves := classify(argv)
 	return serves
