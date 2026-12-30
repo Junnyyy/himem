@@ -9,4 +9,4 @@
 - The caller's ancestor can be above a new shell and a new process session. The live shell test uses copies of the Go test binary for agent processes and checks their kernel names. A copied system shell may fail to launch on Apple silicon.
 - Keep calibration separate from decisions. The writer accepts value copies through a bounded channel. It keeps 2,000 rows after compaction, with up to 63 extra between compactions. Run durations and waits are nanoseconds and memory is bytes. Rows with Incomplete set span a missed sample or daemon restart and do not train the model.
 - For the installer to recognise an interrupted replacement, append `.himem-<digits>` to the destination name, including private FIFOs.
-- `TestCommands` stops each command after two minutes. himem learns from a stopped server only after the server has settled, which takes at least one minute.
+- `TestCommands` stops every program, its daemon included, after five minutes. himem learns from a stopped server only after the server has settled, which takes at least one minute, and learns nothing if a sample came more than 1 s late. A test of a server therefore needs time to try again.

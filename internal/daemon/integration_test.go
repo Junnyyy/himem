@@ -108,7 +108,7 @@ func must(t *testing.T, err error) {
 }
 
 func (l *lab) cmd(tool string, args ...string) *exec.Cmd {
-	ctx, cancel := context.WithTimeout(l.t.Context(), 2*time.Minute)
+	ctx, cancel := context.WithTimeout(l.t.Context(), 5*time.Minute)
 	l.t.Cleanup(cancel)
 	c := exec.CommandContext(ctx, l.dir+"/bin/"+tool, args...)
 	c.Dir = l.dir
@@ -197,20 +197,29 @@ func served(l *lab) {
 		})
 		return c, job
 	}
-	c, before := serve()
-	for jobs := l.state().Jobs; len(jobs) == 1 && !jobs[0].Settled(time.Now()); jobs = l.state().Jobs {
-		time.Sleep(50 * time.Millisecond)
+	var before state.Job
+	var row state.Run
+	// A busy Mac can delay a sample, and himem learns nothing from such a run.
+	for try := 1; try == 1 || row.Incomplete && try <= 3; try++ {
+		var c *exec.Cmd
+		c, before = serve()
+		// The daemon measures the minute with another clock.
+		settled := func(j state.Job) bool { return j.Settled(time.Now().Add(-time.Second)) }
+		for jobs := l.state().Jobs; len(jobs) == 1 && !settled(jobs[0]); jobs = l.state().Jobs {
+			time.Sleep(50 * time.Millisecond)
+		}
+		must(l.t, c.Process.Signal(unix.SIGTERM))
+		c.Wait()
+		eventually(l.t, "a line in the log", func() bool { return strings.Count(l.read("runs.jsonl"), "\n") == try })
+		lines := strings.Split(strings.TrimSpace(l.read("runs.jsonl")), "\n")
+		row = state.Run{}
+		must(l.t, json.Unmarshal([]byte(lines[len(lines)-1]), &row))
 	}
-	must(l.t, c.Process.Signal(unix.SIGTERM))
-	c.Wait()
-	l.waitFor("runs.jsonl", `"Exit":143`)
+	if !row.Served || row.Incomplete || row.Exit != 143 || row.Free == 0 || row.LowestFree == 0 || row.LowestFree > row.Free {
+		l.t.Fatalf("%+v", row)
+	}
 	if _, after := serve(); before.Estimate.Memory < sched.GiB || after.Estimate.Memory > 64*sched.MiB {
 		l.t.Fatal("expected", before.Estimate.Memory, "and after someone stopped it", after.Estimate.Memory)
-	}
-	var row state.Run
-	must(l.t, json.Unmarshal([]byte(l.read("runs.jsonl")), &row))
-	if !row.Served || row.Free == 0 || row.LowestFree == 0 || row.LowestFree > row.Free {
-		l.t.Fatalf("%+v", row)
 	}
 }
 
