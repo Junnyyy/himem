@@ -270,3 +270,17 @@ func TestAWaitingCommandLearnsFromOneThatEnds(t *testing.T) {
 		t.Error("a command that has yet to ring again lost its estimate", restored.Estimate)
 	}
 }
+
+func TestARetryRemembersTheFailedFirstRun(t *testing.T) {
+	now := time.Now()
+	m := sched.Machine{RAM: 16 * sched.GiB, CPUs: 10}
+	h := loadHistory("")
+	for _, name := range []string{"a", "b", "c"} {
+		h.learn(h.identify(1, "/new", []string{"pytest", name}), sched.Run{Peak: 128 * sched.MiB, Cores: 1, Duration: time.Second, Clean: true}, m, now)
+	}
+	large := []string{"pytest", "large"}
+	h.learn(h.identify(1, "/new", large), sched.Run{Peak: 7 * sched.GiB, Cores: 1, Duration: time.Minute}, m, now)
+	if e, _ := h.estimate(h.identify(1, "/new", large), m, now); e.Memory != 7*sched.GiB {
+		t.Errorf("%d MiB", e.Memory/sched.MiB)
+	}
+}
