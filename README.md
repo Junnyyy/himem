@@ -8,6 +8,8 @@ Four agents that each start an Xcode build can use more memory than a Mac has. m
 
 himem is for Apple silicon Macs. It works with Claude Code and Codex, and with OpenCode when its shell is zsh.
 
+<img src="assets/top.svg" alt="The screen of himem top, with example data. A bar shows that apps have 7.7 GB of memory, agents 3.0 GB, and that 2.7 GB is free. Three commands run, and two wait.">
+
 ## Install
 
 You need Go 1.27.5 or later.
