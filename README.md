@@ -94,7 +94,7 @@ On a Mac whose memory is nearly full, commands that himem has never seen run one
 ## Development
 
 ```sh
-go test -race -short ./... && go test ./...
+go run ./tools/check
 ```
 
 himem uses one module outside the standard library, `golang.org/x/sys`. A test fails when another one appears.

@@ -16,6 +16,7 @@ import (
 	"github.com/Junnyyy/himem/internal/sched"
 	"github.com/Junnyyy/himem/internal/state"
 	"github.com/Junnyyy/himem/internal/top"
+	"github.com/Junnyyy/himem/internal/words"
 )
 
 var (
@@ -280,6 +281,18 @@ func TestKnownWordsStay(t *testing.T) {
 	}
 	if want := "FAIL  no shim for cargo, word1. Run `himem install`."; r.Failed[0] != want {
 		t.Errorf("%q, want %q", r.Failed[0], want)
+	}
+}
+
+func TestComplaintNeverLooksLikeADenial(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "closed.txt")
+	write(t, file, "")
+	if err := os.Chmod(file, 0); err != nil {
+		t.Fatal(err)
+	}
+	err := add(io.Discard, clone(t), t.TempDir(), file)
+	if err == nil || words.Denial.MatchString(complaint(err)) || !strings.Contains(complaint(err), "macOS refuses access") {
+		t.Errorf("%v became %q", err, complaint(err))
 	}
 }
 

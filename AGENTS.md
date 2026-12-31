@@ -11,7 +11,7 @@ Before you commit, run `go run ./tools/check`. It takes about 90 s. In a new clo
 | Put only totals from a report in a commit message or a pull request. | Nothing. The guard does not read them. |
 | Do not add a module. | `deps_test.go` |
 | Format the code, and keep `go vet` and all tests free of failures. | `go run ./tools/check`, also in CI |
-| Text that an agent can read must not match `words.Denial`. Codex takes those phrases for a sandbox denial and runs the command again. | Tests in `internal/daemon`, `internal/setup`, and `internal/top` for the texts that they list. Add a new text to them. |
+| Text that an agent can read must not match `words.Denial`. Codex takes those phrases for a sandbox denial and runs the command again. | Tests in `internal/daemon`, `internal/setup`, `internal/top`, and `tools/reports` for the texts that they list. Add a new text to them. |
 | Add an agent to `state.Agents` and a wait reason to `sched.Reasons`. Do not list them again elsewhere. | `TestReasonsAreComplete` for the reasons |
 | Give a test the Mac, the time, and the folders that it needs. Do not let it read those of its host. | CI, which runs on another model of Mac |
 | Never test against the real `~/.himem`, `~/.claude`, `~/.codex`, or zsh files. Every command takes its folders from `setup.Config`. A test that needs launchd uses a label that starts with `dev.himem.lab.` and removes it. | Nothing |

@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/Junnyyy/himem/internal/state"
+	"github.com/Junnyyy/himem/internal/words"
 )
 
 const usage = `use one of these:
@@ -37,9 +38,15 @@ type Report struct {
 
 func main() {
 	if err := run(os.Args[1:]); err != nil {
-		fmt.Fprintln(os.Stderr, "reports:", err)
+		fmt.Fprintln(os.Stderr, "reports:", complaint(err))
 		os.Exit(1)
 	}
+}
+
+// complaint replaces the words that macOS has for a closed file, because Codex takes them for a
+// sandbox denial and runs the command again.
+func complaint(err error) string {
+	return words.Denial.ReplaceAllString(err.Error(), "macOS refuses access")
 }
 
 func run(args []string) error {
