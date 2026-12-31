@@ -178,8 +178,8 @@ func TestALineIsWrittenInFullBeforeTheCommandExits(t *testing.T) {
 		t.Fatal(err)
 	}
 	const slow = 200 * time.Millisecond
-	time.AfterFunc(slow, func() { _, _ = io.Copy(io.Discard, r) })
 	start := time.Now()
+	time.AfterFunc(slow, func() { _, _ = io.Copy(io.Discard, r) })
 	writeLine(fd, strings.Repeat("x", 4*pipeBuf), 5*time.Second)
 	if d := time.Since(start); d < slow {
 		t.Errorf("gave up after %v on a line that took %v to write", d, slow)

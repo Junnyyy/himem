@@ -70,7 +70,7 @@ func TestCommands(t *testing.T) {
 	}
 	for name, check := range map[string]func(*lab){
 		"restart": restart, "order": order, "signals": signals, "crash": crash, "nested": nested, "orphan": orphan,
-		"pipe": pipeline, "head": head, "burst": burst, "exec": execution, "stderr": stderr, "bypass": bypass, "unchanged": unchanged, "limits": limits, "late": lateReader,
+		"pipe": pipeline, "head": head, "burst": burst, "exec": execution, "stderr": stderr, "bypass": bypass, "unchanged": unchanged, "limits": limits, "late": lateReader, "stop and grant": stopAndGrant, "stop and crash": stopAndCrash,
 		"cancel": cancel, "retry": retried, "leftover": leftover, "delegate": delegated, "log": logged, "server": served,
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -626,7 +626,6 @@ func limits(l *lab) {
 	}
 }
 
-// lateReader empties a full stderr only after the shim has tried to write its last line.
 func lateReader(l *lab) {
 	_, release := l.block()
 	must(l.t, os.Remove(l.dir+"/real/npx"))
@@ -655,6 +654,56 @@ func lateReader(l *lab) {
 		}
 	}
 	release()
+}
+
+func stopAndGrant(l *lab) {
+	_, release := l.block()
+	pid := l.stopSlowly(release)
+	eventually(l.t, "the stopped command", func() bool {
+		for _, p := range l.state().Recent {
+			if p.PID == pid {
+				if !p.Started.IsZero() {
+					l.t.Error("never ran, but is listed as started", p)
+				}
+				return true
+			}
+		}
+		return false
+	})
+}
+
+func stopAndCrash(l *lab) {
+	_, release := l.block()
+	l.stopSlowly(func() {
+		must(l.t, l.daemon.Process.Kill())
+		l.daemon.Wait()
+	})
+	release()
+}
+
+// stopSlowly stops a queued command while its stderr is full, and calls meanwhile before it reads.
+func (l *lab) stopSlowly(meanwhile func()) int {
+	r, w, err := os.Pipe()
+	must(l.t, err)
+	defer r.Close()
+	l.fill(w)
+	c := l.cmd("make", "victim")
+	c.Stderr = w
+	l.launch(c)
+	must(l.t, w.Close())
+	l.queued(c.Process.Pid)
+	must(l.t, c.Process.Signal(unix.SIGTERM))
+	time.Sleep(50 * time.Millisecond)
+	meanwhile()
+	time.Sleep(150 * time.Millisecond)
+	text, err := io.ReadAll(r)
+	must(l.t, err)
+	c.Wait()
+	got := strings.TrimLeft(string(text), "\x00")
+	if c.ProcessState.ExitCode() != 143 || strings.Count(got, "\n") != 1 || !strings.Contains(got, "never started") {
+		l.t.Errorf("%v, stderr %q", c.ProcessState, got)
+	}
+	return c.Process.Pid
 }
 
 // cancel stops several waiting commands at once, as an agent does. A dying process loses its lock
