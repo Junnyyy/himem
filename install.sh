@@ -157,8 +157,7 @@ download() {
 	row ok "himem $tag, and its checksum matches"
 }
 
-# himem names itself by its path in what it prints, and the unpacked one is about to go.
-rename() {
+show_installed_path() {
 	if [ -z "$tmp" ]; then
 		cat
 		return
@@ -178,27 +177,31 @@ install_rows() {
 	done
 }
 
+drop_what_later_rows_say() {
+	sed -e '/^Left /d' -e '/^Not working yet/d' -e '/^himem is /d' -e '/^$/d' |
+		if [ "$state" = fresh ]; then
+			sed -e '/^Created ~\/\.himem\/bin\/himem$/b' -e '/^Created ~\/\.himem/d'
+		else
+			cat
+		fi
+}
+
 set_up() {
 	section 'Set up'
 	status=0
-	# Under curl | bash, stdin is the rest of this script.
 	said=$("$1" install </dev/null 2>&1) || status=$?
 	if [ "$status" != 0 ]; then
-		printf '%s\n' "$said" | rename | install_rows
+		printf '%s\n' "$said" | show_installed_path | install_rows
 		printf '\n'
 		block "$red" 'Not ready' 'Correct that, then run the same command again.'
 		printf '\n'
 		exit 1
 	fi
-	# Doctor and the closing words say these better.
-	kept=$(printf '%s\n' "$said" | sed -e '/^Left /d' -e '/^Not working yet/d' -e '/^himem is /d' -e '/^$/d')
-	if [ "$state" = fresh ]; then
-		kept=$(printf '%s\n' "$kept" | sed -e '/^Created ~\/\.himem\/bin\/himem$/b' -e '/^Created ~\/\.himem/d')
-	fi
+	kept=$(printf '%s\n' "$said" | drop_what_later_rows_say)
 	if [ -z "$kept" ]; then
 		row ok 'Nothing to change'
 	else
-		printf '%s\n' "$kept" | rename | install_rows
+		printf '%s\n' "$kept" | show_installed_path | install_rows
 	fi
 }
 

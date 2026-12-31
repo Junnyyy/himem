@@ -21,16 +21,14 @@ import (
 	"github.com/Junnyyy/himem/internal/words"
 )
 
-// github answers as github.com does for the releases of himem.
 type github struct {
-	latest   string // empty when there is no release
+	latest   string
 	himem    []byte
 	sum      string
 	requests []string
 	address  string
 }
 
-// serve starts a GitHub that has the release tag, with nothing in it yet.
 func serve(t *testing.T, tag string) *github {
 	g := &github{latest: tag}
 	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -40,7 +38,7 @@ func serve(t *testing.T, tag string) *github {
 		switch r.URL.Path {
 		case releases + "/latest":
 			to := releases
-			if g.latest != "" {
+			if g.released() {
 				to += "/tag/" + g.latest
 			}
 			http.Redirect(w, r, "https://github.com"+to, http.StatusFound)
@@ -58,7 +56,6 @@ func serve(t *testing.T, tag string) *github {
 	return g
 }
 
-// publish puts a himem in the release, packed as the release workflow packs it.
 func (g *github) publish(t *testing.T, himem []byte) {
 	var archive bytes.Buffer
 	zipped := gzip.NewWriter(&archive)
@@ -71,6 +68,8 @@ func (g *github) publish(t *testing.T, himem []byte) {
 	g.himem, g.sum = archive.Bytes(), fmt.Sprintf("%x", sha256.Sum256(archive.Bytes()))
 }
 
+func (g *github) released() bool { return g.latest != "" }
+
 func (g *github) downloads() (paths []string) {
 	for _, path := range g.requests {
 		if strings.Contains(path, "/download/") {
@@ -80,7 +79,6 @@ func (g *github) downloads() (paths []string) {
 	return paths
 }
 
-// person is a home folder, and a PATH whose curl reaches the server in place of GitHub.
 type person struct {
 	t                      *testing.T
 	home, tools, stand     string
@@ -123,8 +121,7 @@ type ran struct {
 	exit           int
 }
 
-// run gives the script to the shell on its stdin, as curl | bash does.
-func (p *person) run(shell, script string) ran {
+func (p *person) pipeInto(shell, script string) ran {
 	cmd := exec.Command(shell)
 	cmd.Stdin = strings.NewReader(script)
 	return p.finish(cmd)
@@ -152,7 +149,6 @@ func (p *person) finish(cmd *exec.Cmd) ran {
 	return r
 }
 
-// standIn is a himem whose replies the test chooses. It writes down how it was called.
 func (p *person) standIn() string {
 	p.reply("install", `Created ~/.himem
 Created ~/.himem/bin/himem
@@ -198,7 +194,6 @@ func (p *person) reply(command, out string, exit int) {
 	p.write(p.stand+"/"+command+".exit", fmt.Sprint(exit))
 }
 
-// calls names each run of a stand-in by where that himem was.
 func (p *person) calls() (calls []string) {
 	for line := range strings.Lines(p.read(p.stand + "/calls")) {
 		path, command, _ := strings.Cut(strings.TrimSpace(line), " ")
@@ -214,7 +209,6 @@ func (p *person) calls() (calls []string) {
 	return calls
 }
 
-// scripted is a release of the stand-in, and a person who can install it.
 func scripted(t *testing.T) (*github, *person, string) {
 	g := serve(t, "v0.2.0")
 	p := newPerson(t, g)
@@ -277,7 +271,7 @@ func TestScriptInstallsOnAMacWithoutHimem(t *testing.T) {
 	for _, shell := range []string{"/bin/bash", "/bin/sh", "/bin/dash"} {
 		t.Run(filepath.Base(shell), func(t *testing.T) {
 			_, p, script := scripted(t)
-			r := p.run(shell, script)
+			r := p.pipeInto(shell, script)
 			if r.exit != 0 || r.stdout != want || r.stderr != "" {
 				t.Errorf("exit %d\n%s%s", r.exit, r.stdout, r.stderr)
 			}
@@ -300,7 +294,7 @@ func TestScriptUpdatesAnotherHimem(t *testing.T) {
 			_, p, script := scripted(t)
 			p.installOld(p.standIn(), version)
 			p.reply("install", "Updated ~/.himem/bin/himem\nCreated ~/.himem/bell\nhimem is installed.\n", 0)
-			r := p.run("/bin/bash", script)
+			r := p.pipeInto("/bin/bash", script)
 			if r.exit != 0 {
 				t.Fatalf("exit %d\n%s%s", r.exit, r.stdout, r.stderr)
 			}
@@ -317,7 +311,7 @@ func TestScriptChecksTheLatestHimemWithoutADownload(t *testing.T) {
 	g, p, script := scripted(t)
 	p.installOld(p.standIn(), "v0.2.0")
 	p.reply("install", "himem is already installed. Nothing changed.\n", 0)
-	r := p.run("/bin/bash", script)
+	r := p.pipeInto("/bin/bash", script)
 	if r.exit != 0 {
 		t.Fatalf("exit %d\n%s%s", r.exit, r.stdout, r.stderr)
 	}
@@ -337,7 +331,7 @@ func TestScriptChecksTheLatestHimemWithoutADownload(t *testing.T) {
 func TestScriptRunsNothingWithAWrongChecksum(t *testing.T) {
 	g, p, script := scripted(t)
 	g.sum = strings.Repeat("0", 64)
-	r := p.run("/bin/bash", script)
+	r := p.pipeInto("/bin/bash", script)
 	says(t, r.stderr, "  Stopped  The checksum of himem v0.2.0 does not match", "Nothing was changed.")
 	if r.exit != 1 || len(p.calls()) > 0 {
 		t.Errorf("exit %d, calls %q", r.exit, p.calls())
@@ -368,7 +362,7 @@ func TestScriptShowsTheCureOfDoctor(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			_, p, script := scripted(t)
 			p.reply("doctor", c.doctor, c.exit)
-			r := p.run("/bin/bash", script)
+			r := p.pipeInto("/bin/bash", script)
 			if r.exit != 1 {
 				t.Errorf("exit %d", r.exit)
 			}
@@ -383,7 +377,7 @@ func TestScriptShowsTheCureOfDoctor(t *testing.T) {
 func TestScriptDoesNotCallAMacWithoutAnAgentReady(t *testing.T) {
 	_, p, script := scripted(t)
 	p.reply("doctor", "ok    the files in ~/.himem are intact\nok    2 tools have a shim\n", 0)
-	r := p.run("/bin/bash", script)
+	r := p.pipeInto("/bin/bash", script)
 	says(t, r.stdout, "  Installed  himem found no agent on this Mac. Install Claude Code, Codex, or OpenCode, then run this again.\n")
 	if r.exit != 0 || strings.Contains(r.stdout, "  Ready") {
 		t.Errorf("exit %d\n%s", r.exit, r.stdout)
@@ -393,7 +387,7 @@ func TestScriptDoesNotCallAMacWithoutAnAgentReady(t *testing.T) {
 func TestScriptShowsWhyInstallFailedWithAPathThatStays(t *testing.T) {
 	_, p, script := scripted(t)
 	p.reply("install", "Created ~/.himem\nhimem: no room. Install stopped at the shims. `SELF install` continues, and `SELF uninstall` takes everything out\n", 1)
-	r := p.run("/bin/bash", script)
+	r := p.pipeInto("/bin/bash", script)
 	says(t, r.stdout,
 		"  ok    Created ~/.himem\n",
 		"  FAIL  himem: no room. Install stopped at the shims. `~/.himem/bin/himem install` continues, and `~/.himem/bin/himem uninstall` takes everything out\n",
@@ -409,7 +403,7 @@ func TestScriptShowsWhyInstallFailedWithAPathThatStays(t *testing.T) {
 func TestScriptRemovesItsFolderWhenItIsToldToEnd(t *testing.T) {
 	_, p, script := scripted(t)
 	p.write(p.stand+"/interrupt", "")
-	r := p.run("/bin/bash", script)
+	r := p.pipeInto("/bin/bash", script)
 	if r.exit == 0 || len(p.temporary) != 1 {
 		t.Errorf("exit %d, temporary folders %q\n%s", r.exit, p.temporary, r.stdout)
 	}
@@ -419,7 +413,7 @@ func TestScriptSaysWhyItCannotBegin(t *testing.T) {
 	t.Run("no release", func(t *testing.T) {
 		g, p, script := scripted(t)
 		g.latest = ""
-		r := p.run("/bin/bash", script)
+		r := p.pipeInto("/bin/bash", script)
 		says(t, r.stderr, "  Stopped  himem has no release yet.", "Nothing was changed.")
 		if r.exit != 1 || r.stdout != "" {
 			t.Errorf("exit %d\n%s", r.exit, r.stdout)
@@ -429,7 +423,7 @@ func TestScriptSaysWhyItCannotBegin(t *testing.T) {
 		closed := httptest.NewServer(nil)
 		closed.Close()
 		p := newPerson(t, &github{address: closed.Listener.Addr().String()})
-		r := p.run("/bin/bash", installScript(t))
+		r := p.pipeInto("/bin/bash", installScript(t))
 		says(t, r.stderr, "  Stopped  Could not find the latest himem on GitHub.", "Nothing was changed.")
 		if r.exit != 1 || r.stdout != "" {
 			t.Errorf("exit %d\n%s", r.exit, r.stdout)
@@ -441,7 +435,7 @@ func TestScriptThatIsCutOffDoesNothing(t *testing.T) {
 	g, p, script := scripted(t)
 	lines := strings.SplitAfter(strings.TrimSuffix(script, "\n"), "\n")
 	for _, part := range []string{strings.Join(lines[:len(lines)-1], ""), script[:len(script)/2]} {
-		r := p.run("/bin/bash", part)
+		r := p.pipeInto("/bin/bash", part)
 		if r.stdout != "" || len(g.requests) > 0 || len(p.calls()) > 0 || len(p.temporary) > 0 {
 			t.Errorf("requests %q, calls %q\n%s", g.requests, p.calls(), r.stdout)
 		}
@@ -473,7 +467,6 @@ func TestScriptColoursATerminal(t *testing.T) {
 	}
 }
 
-// The stand-in above repeats what himem prints. This holds the script to what himem does print.
 func TestScriptInstallsTheRealHimem(t *testing.T) {
 	label := fmt.Sprintf("dev.himem.lab.script-%d", os.Getpid())
 	bin := filepath.Join(t.TempDir(), "himem")
@@ -513,7 +506,7 @@ func TestScriptInstallsTheRealHimem(t *testing.T) {
 		}
 	})
 
-	first := p.run("/bin/bash", script)
+	first := p.pipeInto("/bin/bash", script)
 	if first.exit != 0 || strings.Contains(first.stdout, "FAIL") {
 		t.Fatalf("exit %d\n%s%s", first.exit, first.stdout, first.stderr)
 	}
@@ -524,7 +517,7 @@ func TestScriptInstallsTheRealHimem(t *testing.T) {
 		"  Ready  Start a new agent session.")
 
 	downloaded := len(g.downloads())
-	second := p.run("/bin/bash", script)
+	second := p.pipeInto("/bin/bash", script)
 	if second.exit != 0 || len(g.downloads()) != downloaded {
 		t.Errorf("exit %d, downloads %q\n%s%s", second.exit, g.downloads(), second.stdout, second.stderr)
 	}
