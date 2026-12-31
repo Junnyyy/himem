@@ -281,10 +281,10 @@ A report can hold a password that someone typed as a plain word. No pattern find
 - The copy keeps the numbers. It keeps a word of a command only if a list of tools, subcommands, and common script names holds that word. Every other word becomes a label such as `word3`, and the same word gets the same label in the whole report.
 - Only a space or a colon ends a word. If a hyphen did too, `dev` could stay from a password such as `my-dev-pass`.
 - A text field without a rule is saved empty. A field that someone adds to `state.Run` therefore shows nothing until it has a rule.
-- Times keep what the tester's clock showed. The time zone goes, because it tells where the tester lives.
+- Times keep what the tester's clock showed when the report was made. The time zone goes, because it tells where the tester lives. A time from before a change to or from summer time is therefore an hour off that clock, but each wait and run keeps its length.
 - `add` prints none of the words that it replaced. It does not change the file that the tester sent, and that file still holds everything.
 
-`go run ./tools/reports show NAME` prints the summary, the failed checks, and the five longest waits. For each wait it names the commands that ran meanwhile, also those that had not ended when the report was made. With a time, such as `"29 Dec 15:00"`, it prints each command that waited or ran within 15 minutes of that time.
+`go run ./tools/reports show NAME` prints the summary, the failed checks, and the five longest waits. For each wait it names the commands that ran meanwhile, also those that had not ended when the report was made. With a time, such as `"29 Dec 15:00"`, it prints each command that waited or ran within 15 minutes of that time. An older himem logged less, and `show` prints `-` for what it did not log.
 
 The copy stays out of git too, because its times and sizes still describe one person's day. `.githooks/guard` refuses a file that holds text of a report or of `show`. It also refuses every kind of file that is not on its list. A log was once pushed as a `.tsv`, and no search for the text of a report would have found it. The made-up report among the tests of `internal/top` is allowed by its content, not by its name. When you change it, add its `git hash-object` to the guard.
 

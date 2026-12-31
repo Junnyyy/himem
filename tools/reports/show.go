@@ -87,6 +87,13 @@ func unfinishedAtReport(s state.State) (jobs []entry) {
 	return jobs
 }
 
+func (e entry) highest() string {
+	if e.Peak == 0 {
+		return "highest not measured"
+	}
+	return "highest " + gb(e.Peak) + " GB"
+}
+
 func (e entry) expected() string {
 	if e.Unscheduled {
 		return "not scheduled by himem"
@@ -94,17 +101,39 @@ func (e entry) expected() string {
 	return "expected " + gb(e.Estimate.Memory) + " GB"
 }
 
+// readMemory tells whether himem logged free memory. It began to log swap and slowdown at the same time.
+func readMemory(r state.Run) bool { return r.Free > 0 }
+
 func why(r sched.Reason) string { return cmp.Or(words.Why(r), "The reason is not known.") }
 
 func overview(out io.Writer, r Report) {
 	unknown := func(s string) string { return cmp.Or(s, "unknown") }
-	fmt.Fprintf(out, "himem %s on %s, %d cores, %g GB, macOS %s. Report made %s.\n",
-		unknown(r.Himem), unknown(r.Mac), r.Cores, r.GB, unknown(r.MacOS), r.Made.Format("2 Jan 2006 15:04"))
+	cores, memory := "cores unknown", "memory unknown"
+	if r.Cores > 0 {
+		cores = fmt.Sprintf("%d cores", r.Cores)
+	}
+	if r.GB > 0 {
+		memory = fmt.Sprintf("%g GB", r.GB)
+	}
+	fmt.Fprintf(out, "himem %s on %s, %s, %s, macOS %s. Report made %s.\n",
+		unknown(r.Himem), unknown(r.Mac), cores, memory, unknown(r.MacOS), r.Made.Format("2 Jan 2006 15:04"))
 	fmt.Fprintln(out, "\nSUMMARY")
 	if len(r.Runs) == 0 {
 		fmt.Fprintln(out, "The report holds no commands.")
 	} else {
 		top.Digest(out, r.Runs, r.Himem)
+		ran, unread := 0, 0
+		for _, run := range r.Runs {
+			if !run.Stopped {
+				ran++
+				if !readMemory(run) {
+					unread++
+				}
+			}
+		}
+		if unread > 0 {
+			fmt.Fprintf(out, "%d of the %d commands that ran have no record of free memory, swap, or slowdown. The counts above leave them out.\n", unread, ran)
+		}
 	}
 	if r.Damaged > 0 {
 		fmt.Fprintf(out, "Damaged lines in the report: %d\n", r.Damaged)
@@ -158,7 +187,7 @@ func longestWaits(out io.Writer, runs []entry) {
 			fmt.Fprintln(out, "  No command in the report ran meanwhile.")
 		}
 		for _, r := range during {
-			fmt.Fprintf(out, "  meanwhile: %s, %s, highest %s GB\n", r.Command, r.expected(), gb(r.Peak))
+			fmt.Fprintf(out, "  meanwhile: %s, %s, %s\n", r.Command, r.expected(), r.highest())
 		}
 	}
 }
@@ -211,11 +240,20 @@ func (e entry) row() []string {
 	if e.Unscheduled {
 		expected = "unscheduled"
 	}
+	if e.Peak == 0 {
+		peak = "-"
+	}
+	if !readMemory(e.Run) {
+		free, swap, slowed = "-", "-", "-"
+	}
+	if e.Pressure == 0 {
+		thermal = ""
+	}
 	if e.Stopped {
 		ran, exit, peak, free, swap = "never", "-", "-", "-", "-"
 	}
 	if e.unfinished {
-		exit, free, swap, pressure, thermal = "-", "-", "-", "", ""
+		exit, slowed = "-", "no"
 		if ran += " so far"; e.Stopped {
 			ran = "not yet"
 		}

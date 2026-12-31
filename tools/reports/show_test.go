@@ -1,6 +1,7 @@
 package main
 
 import (
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -54,8 +55,8 @@ func TestShowCountsWhatStillRan(t *testing.T) {
 
 func TestShowNamesACommandThatStillWaits(t *testing.T) {
 	now := &state.State{
-		Version: state.Version, Updated: made.Add(-time.Hour), Machine: sched.Machine{CPUs: 8, RAM: 16 * sched.GiB},
-		Jobs: []state.Job{{Command: "pnpm test", Decision: sched.Decision{Reason: sched.NeedsMemory}, Job: sched.Job{Submitted: made.Add(-3 * time.Hour)}}},
+		Version: state.Version, Updated: afternoon.Add(2 * time.Hour), Machine: sched.Machine{CPUs: 8, RAM: 16 * sched.GiB},
+		Jobs: []state.Job{{Command: "pnpm test", Decision: sched.Decision{Reason: sched.NeedsMemory}, Job: sched.Job{Submitted: afternoon}}},
 	}
 	unscheduled := at(-10*time.Minute, "gradle build", 0, time.Hour)
 	unscheduled.Unscheduled, unscheduled.Estimate = true, sched.Estimate{}
@@ -71,6 +72,49 @@ func TestShowNamesACommandThatStillWaits(t *testing.T) {
 		}
 	}
 	if got := shown(t, store, name, "29 Dec 16:30"); !strings.Contains(got, "not yet") || !strings.Contains(got, "pnpm test") {
+		t.Error(got)
+	}
+}
+
+func TestShowMeasuresAcrossAClockChange(t *testing.T) {
+	summer, winter := time.FixedZone("", -5*3600), time.FixedZone("", -6*3600)
+	now := &state.State{
+		Version: state.Version, Updated: time.Date(2026, 11, 1, 1, 10, 0, 0, winter), Machine: sched.Machine{CPUs: 8, RAM: 16 * sched.GiB},
+		Jobs: []state.Job{{Command: "cargo test", Decision: sched.Decision{Reason: sched.NeedsMemory}, Job: sched.Job{
+			Submitted: time.Date(2026, 11, 1, 1, 20, 0, 0, summer),
+		}}},
+	}
+	_, _, store, name := added(t, reportText(t, time.Date(2026, 11, 1, 1, 10, 0, 0, time.UTC), now, ""))
+	if got := shown(t, store, name, ""); !strings.Contains(got, "1 Nov 00:20:00  cargo test still waited after 50m0s") {
+		t.Error(got)
+	}
+	if got := shown(t, store, name, "1 Nov 01:10"); !strings.Contains(got, "1 Nov 00:20:00  50m0s") {
+		t.Error(got)
+	}
+}
+
+func TestShowSaysWhatAnOlderHimemDidNotLog(t *testing.T) {
+	old := at(0, "make", 0, time.Minute)
+	old.Pressure, old.Peak = 1, 0
+	blank := at(time.Second, "go vet", 0, time.Minute)
+	full := at(2*time.Second, "go build", 0, time.Minute)
+	full.Pressure, full.Free, full.LowestFree = 1, 3*sched.GiB, 2*sched.GiB
+	_, _, store, name := added(t, reportText(t, made, nil, "", old, blank, full))
+
+	var got []string
+	for _, line := range strings.Split(strings.TrimSpace(shown(t, store, name, "29 Dec 15:00")), "\n")[1:] {
+		got = append(got, strings.Join(strings.Fields(line)[7:13], " "))
+	}
+	want := []string{"- - - normal nominal -", "6.0 - - - - -", "6.0 2.0 0.0 normal nominal no"}
+	if !slices.Equal(got, want) {
+		t.Errorf("got %q, want %q", got, want)
+	}
+	if got := shown(t, store, name, ""); !strings.Contains(got, "2 of the 3 commands that ran have no record of free memory, swap, or slowdown") {
+		t.Error(got)
+	}
+
+	_, _, store, name = added(t, "himem report, "+"29 December 2026, 15:00\nRUNS, x\n")
+	if got := shown(t, store, name, ""); !strings.HasPrefix(got, "himem unknown on unknown, cores unknown, memory unknown, macOS unknown.") {
 		t.Error(got)
 	}
 }

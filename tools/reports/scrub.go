@@ -58,17 +58,21 @@ func matching(pattern string) rule {
 	return func(_ *scrubber, text string) string { return whole.FindString(text) }
 }
 
-type scrubber struct{ labels map[string]string }
+type scrubber struct {
+	labels map[string]string
+	clock  *time.Location
+}
 
 func scrub(r *Report) (replaced int) {
-	s := &scrubber{map[string]string{}}
+	s := &scrubber{map[string]string{}, testersClock(*r)}
+	r.Made = readAs(r.Made, s.clock)
 	s.walk(reflect.ValueOf(r).Elem(), "")
 	return len(s.labels)
 }
 
 func (s *scrubber) walk(v reflect.Value, field string) {
 	if v.Type() == reflect.TypeFor[time.Time]() {
-		v.Set(reflect.ValueOf(wallClock(v.Interface().(time.Time))))
+		v.Set(reflect.ValueOf(s.wallClock(v.Interface().(time.Time))))
 		return
 	}
 	switch v.Kind() {
@@ -123,13 +127,33 @@ func (s *scrubber) walkMap(v reflect.Value, field string) {
 	v.Set(clean)
 }
 
-func wallClock(t time.Time) time.Time {
+// testersClock is one clock for the whole report, so that a change to or from summer time does not
+// change how long something took.
+func testersClock(r Report) *time.Location {
+	var latest time.Time
+	if r.State != nil {
+		latest = r.State.Updated
+	}
+	for _, run := range r.Runs {
+		if run.Submitted.After(latest) {
+			latest = run.Submitted
+		}
+	}
+	_, offset := latest.Zone()
+	return time.FixedZone("", offset)
+}
+
+func (s *scrubber) wallClock(t time.Time) time.Time {
 	if t.IsZero() {
 		return time.Time{}
 	}
+	return readAs(t.In(s.clock), time.UTC)
+}
+
+func readAs(t time.Time, clock *time.Location) time.Time {
 	year, month, day := t.Date()
 	hour, minute, second := t.Clock()
-	return time.Date(year, month, day, hour, minute, second, t.Nanosecond(), time.UTC)
+	return time.Date(year, month, day, hour, minute, second, t.Nanosecond(), clock)
 }
 
 var (
