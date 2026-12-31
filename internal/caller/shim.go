@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"golang.org/x/sys/unix"
@@ -70,7 +71,7 @@ func Shim(exe, name, root, label string, notices Notices) int {
 	path := os.Getenv("PATH")
 	tool := cmp.Or(realTool(exe, name, path), realTool(exe, name, installPath(root, path)))
 	if tool == "" {
-		writeLine(2, notices.Missing, patience)
+		writeLine(2, notices.Missing, lastPatience)
 		return 127
 	}
 	absent := missingInterpreter(tool)
@@ -89,7 +90,7 @@ func Shim(exe, name, root, label string, notices Notices) int {
 	if absent != "" {
 		why = absent + ": bad interpreter: " + why
 	}
-	writeLine(2, notices.Failed+" "+words.Name(tool+": "+why), patience)
+	writeLine(2, notices.Failed+" "+words.Name(tool+": "+why), lastPatience)
 	return 126
 }
 
@@ -144,10 +145,19 @@ func wait(root, label string, n Notices) bool {
 			signal.Notify(stop, sig)
 		}
 	}
+	queue, entered := enter(root)
+	var stopped atomic.Bool
+	say := func(line string, patience time.Duration) {
+		if !stopped.Load() {
+			printLine(line, patience)
+		}
+	}
 	done := make(chan struct{})
 	go func() {
 		if sig, ok := <-stop; ok {
-			printLine(n.Stopped, patience)
+			stopped.Store(true)
+			unix.Close(queue) // without the lock, the daemon grants nothing
+			printLine(n.Stopped, lastPatience)
 			os.Exit(128 + int(sig.(unix.Signal)))
 		}
 		close(done)
@@ -159,22 +169,22 @@ func wait(root, label string, n Notices) bool {
 		<-done
 	}()
 	queued, starting := false, false
-	if admit(root, label, func(line string) {
+	if entered && admit(root, label, func(line string) {
 		queued = true
 		starting = strings.HasPrefix(line, "himem: starting ")
 		if starting {
-			printLine(line, patience)
+			say(line, patience)
 		} else {
-			printLine(line, 0)
+			say(line, 0)
 		}
 	}) {
 		// The replacement daemon may have lost the state file, too.
 		if queued && !starting {
-			printLine(n.Starting, patience)
+			say(n.Starting, patience)
 		}
 		return true
 	}
-	printLine(n.Unscheduled, patience)
+	say(n.Unscheduled, patience)
 	return false
 }
 
@@ -187,10 +197,12 @@ func merged(out, err int) bool {
 	return (kind == unix.S_IFIFO || kind == unix.S_IFSOCK) && a.Dev == b.Dev && a.Ino == b.Ino
 }
 
-// patience is how long a command waits for stderr to take the line that says it starts, or the last
-// line before it exits. An agent has read that without the first line the command did nothing. The
-// second line says why it did nothing, and macOS drops a write that is still going on at the exit.
-const patience = time.Second
+const (
+	patience = time.Second
+	// macOS drops a write that is still going on at an exit. The daemon takes a command for one that
+	// runs when it has been without its lock for 1 s.
+	lastPatience = 500 * time.Millisecond
+)
 
 // printLine is for a line beside the output of the tool, which it must not mix with.
 func printLine(line string, patience time.Duration) {
@@ -199,7 +211,6 @@ func printLine(line string, patience time.Duration) {
 	}
 }
 
-// writeLine gives up on the line if the file does not take it in time.
 func writeLine(file int, line string, patience time.Duration) {
 	// Changing O_NONBLOCK here would also change the shell's open file.
 	// Bound even a write that races another writer for the last space.

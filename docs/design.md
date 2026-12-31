@@ -243,7 +243,8 @@ Rules for every message:
 - himem gives a time only when each running job it depends on has a history. Otherwise it says that the time is not known. It never names a cause that `Decide` did not find.
 - No message holds a phrase that Codex reads as a sandbox denial. A test checks this.
 - After any queue message, a line with the word "starting" comes before the command runs. If stderr is full, the command waits up to 1 s for a reader to take that line, and then runs without it.
-- When the shim exits without running the command, it waits up to 1 s for stderr to take its last line: stopped while queued, command not found, or could not execute. A write to a file on a busy disk can take longer than 20 ms, and an exit drops it.
+- When a command does not run, the shim waits up to 0.5 s for stderr to take its last line. That line says that the command was stopped while queued, was not found, or could not execute. An exit drops a write that has not ended, and a write to a busy disk can take 40 ms.
+- When a signal stops a queued command, the shim releases its lock before it writes that line, and it writes nothing else. The daemon therefore cannot start the command during the wait. The wait is shorter than 1 s, because the daemon takes a command that has been without its lock for 1 s for one that runs.
 - himem shows the tool and the plain words before the first flag or URL, and nothing after. Other agents can read this text, and flags and URLs can hold secrets.
 - A closed or full stderr never stops a command. The shim ignores `SIGPIPE` while it waits and restores it before exec. Agents often add `2>&1 | head -n 20`.
 - himem never exits by itself while a command waits, and never invents an exit code. A shim stopped by signal *n* exits with 128 + *n*. `SIGALRM` stops it too, because `perl -e 'alarm 60; exec @ARGV'` is how macOS users set a time limit. A signal that the parent ignores, as `nohup` does, does not.
