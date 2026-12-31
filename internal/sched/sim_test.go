@@ -143,6 +143,7 @@ func runTimesOff(factor float64) func(Snapshot, *Job) {
 func simulateAll(arms []arm, scenarios []scenario, seeds int) [][][]outcome {
 	all := make([][][]outcome, len(arms))
 	defer debug.SetGCPercent(debug.SetGCPercent(5000)) // the heap is tiny, so the default collects all the time
+	defer debug.SetMemoryLimit(debug.SetMemoryLimit(1 << 30))
 	var wg sync.WaitGroup
 	defer wg.Wait()
 	slots := make(chan struct{}, runtime.GOMAXPROCS(0))
