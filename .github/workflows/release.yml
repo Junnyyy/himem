@@ -43,9 +43,16 @@ jobs:
           cache: false # a release never reads a cache that another run wrote
       - name: Give this commit the version, on this runner only
         run: |
-          [[ $VERSION =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
+          if ! [[ $VERSION =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
+            echo "::error::A version looks like v0.2.0."
+            exit 1
+          fi
           git tag "$VERSION"
-          test "$(git tag --list 'v*' --sort=-version:refname | head -n 1)" = "$VERSION"
+          newest=$(git tag --list 'v*' --sort=-version:refname | head -n 1)
+          if [ "$newest" != "$VERSION" ]; then
+            echo "::error::$newest is out already, and $VERSION is older."
+            exit 1
+          fi
       - name: Build
         env:
           CGO_ENABLED: "0"
