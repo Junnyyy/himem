@@ -78,7 +78,7 @@ Each run is a numbered folder under `~/Library/Caches/himem-lab/evidence/NAME-TI
 | `screens`, `screens.ansi` | for `top`, the screens as text, and the bytes with the colours. These runs have no `exit` |
 | `process` | the number and the start time of the process that acted as the agent |
 
-`down.txt`, beside the numbered folders, holds what the last uninstall said. A run that `down` had to stop has no `exit`.
+`down.txt`, beside the numbered folders, holds what the last uninstall said. A run that a signal ended, also when `down` sent it, has `signal N` in `exit`.
 
 A proof has to meet these rules:
 

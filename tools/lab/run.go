@@ -1,13 +1,14 @@
 package main
 
 import (
-	"cmp"
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
 	"os"
 	"os/exec"
+	"os/signal"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -90,6 +91,9 @@ func (l lab) start(who, command string) (runRecord, error) {
 	if out, err := exec.Command(l.at("agents", who), detach, l.root, r.dir).CombinedOutput(); err != nil {
 		return r, fmt.Errorf("start %s: %w %s", who, err, out)
 	}
+	if !eventually(10*time.Second, func() bool { return r.read("process") != "" || r.ended() }) {
+		return r, fmt.Errorf("run %s did not begin", r.number())
+	}
 	return r, nil
 }
 
@@ -100,6 +104,8 @@ func leaveCaller(exe string, args []string) error {
 }
 
 func actAs(root, dir string) error {
+	signalsThatEndTheShellToo := make(chan os.Signal, 1)
+	signal.Notify(signalsThatEndTheShellToo, unix.SIGHUP, unix.SIGINT, unix.SIGTERM)
 	waitUntilOutsideTheCallersSession()
 	r := runRecord{dir}
 	self, err := mac.ReadUsage(os.Getpid())
@@ -136,7 +142,7 @@ func leadGroupUntilOthersEnd() {
 		if len(strings.Fields(string(members))) <= 1 {
 			return
 		}
-		time.Sleep(time.Second)
+		time.Sleep(200 * time.Millisecond)
 	}
 }
 
@@ -226,15 +232,18 @@ func (l lab) wait(number string) error {
 func (r runRecord) ended() bool { return r.read("exit") != "" }
 
 func (r runRecord) finish() error {
-	begun := eventually(10*time.Second, func() bool { return r.read("process") != "" || r.ended() })
 	for !r.ended() {
-		if _, on := r.groupIfStillOurs(); !on && !r.ended() || !begun {
-			r.print("no exit status, because the run was stopped from outside")
+		if _, on := r.groupIfStillOurs(); !on && !r.ended() {
+			r.print("no exit status, because the process that acts as the agent was killed too")
 			return errors.New("the run did not end by itself")
 		}
 		time.Sleep(50 * time.Millisecond)
 	}
-	r.print("exit " + r.read("exit") + " after " + cmp.Or(r.read("took"), "0s"))
+	end := "exit " + r.read("exit")
+	if took := r.read("took"); took != "" {
+		end += " after " + took
+	}
+	r.print(end)
 	return nil
 }
 
@@ -249,8 +258,13 @@ func (r runRecord) glance() error {
 func (r runRecord) print(end string) {
 	fmt.Printf("run %s, %s: %s\n", r.number(), r.read("agent"), r.read("command"))
 	for _, stream := range []string{"stdout", "stderr"} {
-		if text := r.read(stream); text != "" {
-			fmt.Printf("--- %s\n%s\n", stream, text)
+		text, _ := os.ReadFile(filepath.Join(r.dir, stream))
+		if len(text) == 0 {
+			continue
+		}
+		fmt.Printf("--- %s\n%s", stream, text)
+		if !bytes.HasSuffix(text, []byte("\n")) {
+			fmt.Println()
 		}
 	}
 	fmt.Println("--- " + end)
