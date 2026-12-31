@@ -17,6 +17,7 @@ const (
 // Expect predicts a command from its own record, then from its family's, then from the machine.
 func Expect(m Machine, command, family Record, now time.Time) Estimate {
 	command.Runs = command.Runs[max(0, len(command.Runs)-keptRuns):] // a file can hold more
+	family.Runs = family.Runs[max(0, len(family.Runs)-keptRuns):]
 	if len(command.Runs) > 0 {
 		e := Estimate{
 			Memory: command.withElsewhere(max(command.recent(), command.high(now)*3/4), m),
@@ -33,11 +34,15 @@ func Expect(m Machine, command, family Record, now time.Time) Estimate {
 	}
 	e := unknown(m)
 	if len(family.Runs) >= familyRuns {
-		e.Memory = family.Highest(m, now)
-		e.Cores = usual(family.Runs, func(r Run) float64 { return r.Cores })
+		recent := family.withElsewhere(family.recent(), m)
+		e.Most = family.Highest(m, now)
+		if leftBehind := e.Most > e.Memory && recent <= e.Memory; !leftBehind {
+			e.Memory = max(recent, min(e.Most, e.Memory))
+			e.Cores = usual(family.Runs, func(r Run) float64 { return r.Cores })
+		}
 	}
 	e.Memory = max(e.Memory, command.high(now)) // left by failed runs, which only raise
-	e.Most = e.Memory
+	e.Most = max(e.Most, e.Memory)
 	return e
 }
 

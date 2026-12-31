@@ -411,8 +411,7 @@ func (s *server) arrive(pid int, project int64, now time.Time, members map[mac.I
 	}
 	j.log.First = strings.HasPrefix(k.Command, "first/")
 	j.Agent = state.AgentOf(p.Env)
-	j.Estimate, j.High = s.history.estimate(k, s.machine.Machine, now)
-	j.log.Estimate = j.Estimate
+	s.expect(j, now)
 	s.jobs[pid] = j
 	return true
 }

@@ -107,13 +107,10 @@ func (h history) estimate(k keys, m sched.Machine, now time.Time) (sched.Estimat
 func (h history) withFirstRuns(key string, now time.Time) sched.Record {
 	r := h.Records[key]
 	first := h.Records[firstRuns(key)]
-	switch {
-	case len(r.Runs) > 0:
-		return r.Raised(first, now)
-	case len(first.Runs) > 0:
+	if len(r.Runs) == 0 && len(first.Runs) > 0 {
 		return first.Raised(r, now)
 	}
-	return r
+	return r.Raised(first, now)
 }
 
 func firstRuns(key string) string {

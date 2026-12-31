@@ -28,9 +28,12 @@ const dockerValues = "-f --file --env-file --profile --log-level -l --project-na
 const gradleValues = "-x --exclude-task --configuration --dependency --tests --console --max-workers " +
 	"-b --build-file --project-dir -g --gradle-user-home -I --init-script -P --project-prop -D --system-prop"
 
+const goRunValues = "-asmflags -buildmode -compiler -covermode -coverpkg -exec -gccgoflags -gcflags -installsuffix " +
+	"-ldflags -mod -modfile -overlay -pgo -pkgdir -tags --tags -toolexec"
+
 var tools = map[string]tool{
 	"cargo":      {match: cargo, verbs: "build b test t run r check c bench clippy doc install rustc rustdoc fix nextest llvm-cov tarpaulin expand watch", values: "-Z"},
-	"go":         {match: subcommands, verbs: "build test run install vet generate tool"},
+	"go":         {match: golang, verbs: "build test run install vet generate tool", values: goRunValues},
 	"swift":      {match: swift, verbs: "build test run package", queries: "--show-bin-path"},
 	"xcodebuild": {match: build, queries: "-list -showsdks -showBuildSettings -showdestinations -version -help"},
 	"make":       {match: build, queries: "-n --dry-run --just-print --recon -q --question"},
@@ -192,6 +195,17 @@ func cargo(t tool, args []string) (string, bool) {
 		return "", false
 	}
 	return subcommands(t, args)
+}
+
+func golang(t tool, args []string) (string, bool) {
+	family, heavy := subcommands(t, args)
+	if family == "run" {
+		_, rest := t.verb(args)
+		if program, _ := t.verb(rest); program != "" {
+			family += " " + program
+		}
+	}
+	return family, heavy
 }
 
 func swift(t tool, args []string) (string, bool) {

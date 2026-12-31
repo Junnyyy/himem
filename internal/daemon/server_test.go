@@ -247,3 +247,40 @@ func TestAnUnwatchedRunOnlyRaises(t *testing.T) {
 		t.Error("it did not raise the peak", r)
 	}
 }
+
+func TestAWaitingCommandLearnsFromOneThatEnds(t *testing.T) {
+	now := time.Now()
+	s := server{jobs: map[int]*job{}, history: loadHistory("")}
+	s.machine.Machine = sched.Machine{RAM: 16 * sched.GiB, CPUs: 10}
+	add := func(pid int, k keys) *job {
+		j := &job{keys: k}
+		j.PID, j.Submitted, j.Estimate.Memory = pid, now, 3*sched.GiB
+		s.jobs[pid] = j
+		return j
+	}
+	k := keys{Command: "first/x", Family: "first/family/x"}
+	waiting, restored := add(8, k), add(9, keys{})
+	running := add(7, k)
+	running.Started, running.Highest, running.samples.last = now.Add(-time.Minute), 7*sched.GiB, now
+	s.finish(running, now)
+	if waiting.Estimate.Memory != 7*sched.GiB || waiting.High != 7*sched.GiB || waiting.log.Estimate != waiting.Estimate {
+		t.Error("it keeps the estimate from its arrival", waiting.Estimate)
+	}
+	if restored.Estimate.Memory != 3*sched.GiB {
+		t.Error("a command that has yet to ring again lost its estimate", restored.Estimate)
+	}
+}
+
+func TestARetryRemembersTheFailedFirstRun(t *testing.T) {
+	now := time.Now()
+	m := sched.Machine{RAM: 16 * sched.GiB, CPUs: 10}
+	h := loadHistory("")
+	for _, name := range []string{"a", "b", "c"} {
+		h.learn(h.identify(1, "/new", []string{"pytest", name}), sched.Run{Peak: 128 * sched.MiB, Cores: 1, Duration: time.Second, Clean: true}, m, now)
+	}
+	large := []string{"pytest", "large"}
+	h.learn(h.identify(1, "/new", large), sched.Run{Peak: 7 * sched.GiB, Cores: 1, Duration: time.Minute}, m, now)
+	if e, _ := h.estimate(h.identify(1, "/new", large), m, now); e.Memory != 7*sched.GiB {
+		t.Errorf("%d MiB", e.Memory/sched.MiB)
+	}
+}
