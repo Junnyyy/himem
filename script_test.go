@@ -92,7 +92,7 @@ func newPerson(t *testing.T, g *github) *person {
 	}
 	p := &person{t: t, home: root + "/home", tools: root + "/tools", stand: root + "/stand"}
 	p.write(p.tools+"/curl", "#!/bin/sh\nexec /usr/bin/curl --insecure --connect-to ::"+g.address+" \"$@\"\n")
-	p.write(p.tools+"/mktemp", "#!/bin/sh\nmade=$(/usr/bin/mktemp \"$@\") || exit\necho \"$made\" >>"+root+"/made\necho \"$made\"\n")
+	p.write(p.tools+"/mktemp", "#!/bin/sh\nmade=$(/usr/bin/mktemp \"$@\") || exit\necho \"$made\" >>'"+root+"/made'\necho \"$made\"\n")
 	if err := os.MkdirAll(p.home, 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -140,7 +140,7 @@ func (p *person) finish(cmd *exec.Cmd) ran {
 	if found := words.Denial.FindString(r.stdout + r.stderr); found != "" {
 		p.t.Errorf("Codex would take %q for a denial:\n%s%s", found, r.stdout, r.stderr)
 	}
-	p.temporary = strings.Fields(p.read(filepath.Dir(p.home) + "/made"))
+	p.temporary = strings.FieldsFunc(p.read(filepath.Dir(p.home)+"/made"), func(r rune) bool { return r == '\n' })
 	for _, dir := range p.temporary {
 		if _, err := os.Lstat(dir); !errors.Is(err, fs.ErrNotExist) {
 			p.t.Errorf("%s is left", dir)
@@ -185,6 +185,7 @@ install)
 	;;
 esac
 sed "s|SELF|$self|g" "$stand/$1"
+[ ! -f "$stand/$1.err" ] || sed "s|SELF|$self|g" "$stand/$1.err" >&2
 exit "$(cat "$stand/$1.exit")"
 `
 }
@@ -194,9 +195,13 @@ func (p *person) reply(command, out string, exit int) {
 	p.write(p.stand+"/"+command+".exit", fmt.Sprint(exit))
 }
 
+func (p *person) complain(command, text string) { p.write(p.stand+"/"+command+".err", text) }
+
 func (p *person) calls() (calls []string) {
 	for line := range strings.Lines(p.read(p.stand + "/calls")) {
-		path, command, _ := strings.Cut(strings.TrimSpace(line), " ")
+		line = strings.TrimSpace(line)
+		space := strings.LastIndexByte(line, ' ')
+		path, command := line[:space], line[space+1:]
 		switch {
 		case path == p.home+"/.himem/bin/himem":
 			calls = append(calls, "installed "+command)
@@ -315,7 +320,7 @@ func TestScriptChecksTheLatestHimemWithoutADownload(t *testing.T) {
 	if r.exit != 0 {
 		t.Fatalf("exit %d\n%s%s", r.exit, r.stdout, r.stderr)
 	}
-	says(t, r.stdout, "  himem  v0.2.0 is the latest version\n\n  Set up\n  ok    Nothing to change\n\n  Check\n",
+	says(t, r.stdout, "  himem  v0.2.0 is the latest version\n\n  Set up\n  ok    Nothing changed\n\n  Check\n",
 		"  Ready  You have the latest himem.\n")
 	if strings.Contains(r.stdout, "uninstall") {
 		t.Errorf("it lists commands again:\n%s", r.stdout)
@@ -343,25 +348,28 @@ func TestScriptRunsNothingWithAWrongChecksum(t *testing.T) {
 
 func TestScriptShowsTheCureOfDoctor(t *testing.T) {
 	for _, c := range []struct {
-		name, doctor, closing string
-		exit                  int
-		rows                  []string
+		name, doctor, stderr, closing string
+		exit                          int
+		rows                          []string
 	}{
-		{"one", "ok    2 tools have a shim\nFAIL  no shim for make. Run `himem install`.\nhimem: failed checks: 1\n",
+		{"one", "ok    2 tools have a shim\nFAIL  no shim for make. Run `himem install`.\n", "himem: failed checks: 1\n",
 			"  Not ready  Do what the FAIL line says, then check again:", 1,
 			[]string{"  FAIL  no shim for make. Run `himem install`.\n"}},
-		{"two", "FAIL  a. Do b.\nFAIL  c. Do d.\nhimem: failed checks: 2\n",
+		{"two", "FAIL  a. Do b.\nFAIL  c. Do d.\n", "himem: failed checks: 2\n",
 			"  Not ready  Do what the FAIL lines say, then check again:", 1,
 			[]string{"  FAIL  a. Do b.\n  FAIL  c. Do d.\n"}},
-		{"an unknown line", "ok    2 tools have a shim\npanic: oh\n",
-			"  Not ready  Do what the FAIL line says", 0, []string{"  FAIL  panic: oh\n"}},
-		{"no line", "", "  Not ready  Do what the FAIL line says", 0, []string{"  FAIL  doctor stopped before it finished"}},
-		{"ended early", "ok    a Claude Code command finds the shims\n",
+		{"an unknown line", "ok    2 tools have a shim\nwhat is this\n", "",
+			"  Not ready  Do what the FAIL line says", 0, []string{"  FAIL  what is this\n"}},
+		{"a crash", "ok    2 tools have a shim\n", "a notice of macOS\npanic: oh\n",
+			"  Not ready  Do what the FAIL line says", 2, []string{"  FAIL  doctor stopped before it finished, with exit status 2. panic: oh\n"}},
+		{"no line", "", "", "  Not ready  Do what the FAIL line says", 0, []string{"  FAIL  doctor stopped before it finished"}},
+		{"ended early", "ok    a Claude Code command finds the shims\n", "",
 			"  Not ready  Do what the FAIL line says", 137, []string{"  FAIL  doctor stopped before it finished, with exit status 137."}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			_, p, script := scripted(t)
 			p.reply("doctor", c.doctor, c.exit)
+			p.complain("doctor", c.stderr)
 			r := p.pipeInto("/bin/bash", script)
 			if r.exit != 1 {
 				t.Errorf("exit %d", r.exit)
@@ -386,7 +394,10 @@ func TestScriptDoesNotCallAMacWithoutAnAgentReady(t *testing.T) {
 
 func TestScriptShowsWhyInstallFailedWithAPathThatStays(t *testing.T) {
 	_, p, script := scripted(t)
-	p.reply("install", "Created ~/.himem\nhimem: no room. Install stopped at the shims. `SELF install` continues, and `SELF uninstall` takes everything out\n", 1)
+	p.reply("install", "Created ~/.himem\n", 1)
+	p.complain("install", "himem: no room. Install stopped at the shims. `SELF install` continues, and `SELF uninstall` takes everything out\n")
+	p.installOld(p.standIn(), "v0.1.0")
+	p.reply("install", "Created ~/.himem\n", 1)
 	r := p.pipeInto("/bin/bash", script)
 	says(t, r.stdout,
 		"  ok    Created ~/.himem\n",
@@ -395,8 +406,49 @@ func TestScriptShowsWhyInstallFailedWithAPathThatStays(t *testing.T) {
 	if r.exit != 1 || strings.Contains(r.stdout+r.stderr, "/tmp/himem.") {
 		t.Errorf("exit %d\n%s%s", r.exit, r.stdout, r.stderr)
 	}
-	if want := []string{"downloaded install"}; !slices.Equal(p.calls(), want) {
+	if want := []string{"installed version", "downloaded install"}; !slices.Equal(p.calls(), want) {
 		t.Errorf("calls %q, want %q", p.calls(), want)
+	}
+}
+
+func TestScriptDoesNotAdviseAHimemThatIsNotThere(t *testing.T) {
+	_, p, script := scripted(t)
+	p.reply("install", "", 1)
+	p.complain("install", "himem: ~/.himem/bin/himem is not what himem made. Install stopped at ~/.himem. Done before that: nothing. `SELF install` continues, and `SELF uninstall` takes everything out\n")
+	r := p.pipeInto("/bin/bash", script)
+	says(t, r.stdout, "Done before that: nothing.\n", "  Not ready  Correct that, then run the same command again.\n")
+	if r.exit != 1 || strings.Contains(r.stdout, "continues") {
+		t.Errorf("exit %d\n%s", r.exit, r.stdout)
+	}
+}
+
+func TestScriptIgnoresWhatOthersPrintOnStderr(t *testing.T) {
+	_, p, script := scripted(t)
+	for _, command := range []string{"install", "doctor"} {
+		p.complain(command, "himem(811) MallocStackLogging: a notice of macOS\n")
+	}
+	r := p.pipeInto("/bin/bash", script)
+	says(t, r.stdout, "  Ready  Start a new agent session.")
+	if r.exit != 0 || strings.Contains(r.stdout, "MallocStackLogging") {
+		t.Errorf("exit %d\n%s", r.exit, r.stdout)
+	}
+}
+
+func TestScriptStopsAtALink(t *testing.T) {
+	for _, link := range []string{"/.himem", "/.himem/bin", "/.himem/bin/himem"} {
+		t.Run(link, func(t *testing.T) {
+			_, p, script := scripted(t)
+			p.installOld(p.standIn(), "v0.2.0")
+			elsewhere := filepath.Dir(p.home) + "/elsewhere"
+			if err := errors.Join(os.Rename(p.home+link, elsewhere), os.Symlink(elsewhere, p.home+link)); err != nil {
+				t.Fatal(err)
+			}
+			r := p.pipeInto("/bin/bash", script)
+			says(t, r.stderr, "  Stopped  "+p.home+link+" is a link", "Nothing was changed.")
+			if r.exit != 1 || len(p.calls()) > 0 {
+				t.Errorf("exit %d, calls %q", r.exit, p.calls())
+			}
+		})
 	}
 }
 
@@ -445,7 +497,7 @@ func TestScriptThatIsCutOffDoesNothing(t *testing.T) {
 func TestScriptColoursATerminal(t *testing.T) {
 	_, p, script := scripted(t)
 	p.write(p.stand+"/install.sh", script)
-	p.reply("doctor", "ok    2 tools have a shim\nskip  the rest\nFAIL  no shim for make. Run `himem install`.\n", 1)
+	p.reply("doctor", "ok    2 tools have a shim\nskip  the rest\nFAIL  no shim for make. Run `himem install`.\nFAIL  ~/.zlogin is read-only. Run `chmod u+w '/Users/a  b/.zlogin'`, then `himem install`.\n", 1)
 	p.environment = append(p.environment, "COLORTERM=truecolor")
 	terminal := func() string {
 		r := p.finish(exec.Command("/usr/bin/script", "-q", "/dev/null", "/bin/sh", "-c", `stty cols 60 </dev/tty && exec /bin/bash <"$1"`, "sh", p.stand+"/install.sh"))
@@ -459,7 +511,8 @@ func TestScriptColoursATerminal(t *testing.T) {
 		"  "+yellow+"  "+off+"  2 tools have a shim\n",
 		"  \x1b[2mskip  the rest"+off+"\n",
 		"  "+red+"  "+off+"  FAIL  no shim for make. Run `himem install`.\n",
-		"  \x1b[1m"+red+" Not ready "+off+"  Do what the FAIL line says, then check again:\n")
+		"  "+red+"  "+off+"  FAIL  ~/.zlogin is read-only. Run\n  "+red+"  "+off+"        `chmod u+w '/Users/a  b/.zlogin'`, then\n  "+red+"  "+off+"        `himem install`.\n",
+		"  \x1b[1m"+red+" Not ready "+off+"  Do what the FAIL lines say, then check again:\n")
 
 	p.environment = append(p.environment, "NO_COLOR=1")
 	if got := terminal(); strings.Contains(got, "\x1b") {
@@ -492,6 +545,11 @@ func TestScriptInstallsTheRealHimem(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	linked := p.home + "-link"
+	if err := os.Symlink(p.home, linked); err != nil {
+		t.Fatal(err)
+	}
+	p.environment = append(p.environment, "HOME="+linked)
 	t.Cleanup(func() {
 		uninstall := exec.Command(p.home+"/.himem/bin/himem", "uninstall")
 		uninstall.Env = p.environment
@@ -521,7 +579,7 @@ func TestScriptInstallsTheRealHimem(t *testing.T) {
 	if second.exit != 0 || len(g.downloads()) != downloaded {
 		t.Errorf("exit %d, downloads %q\n%s%s", second.exit, g.downloads(), second.stdout, second.stderr)
 	}
-	says(t, second.stdout, "  himem  "+tag+" is the latest version\n", "  ok    Nothing to change\n",
+	says(t, second.stdout, "  himem  "+tag+" is the latest version\n", "  ok    Nothing changed\n",
 		"  Ready  You have the latest himem.\n")
 	t.Logf("first run:\n%ssecond run:\n%s", first.stdout, second.stdout)
 }

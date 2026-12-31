@@ -2,8 +2,8 @@
 set -eu
 
 repo=https://github.com/Junnyyy/himem
-installed=$HOME/.himem/bin/himem
 typed='~/.himem/bin/himem'
+installed=
 tmp=
 
 styles() {
@@ -37,16 +37,16 @@ wrap() {
 	printf '%s\n' "$1" | awk -v width="$width" -v column="$2" -v margin="${3:-}" '{
 		if (margin == "") margin = sprintf("%" column "s", "")
 		at = column
-		for (i = 1; i <= NF; i++) {
-			if (at > column && at + 1 + length($i) > width) {
+		while (match($0, /[^ `]*`[^`]*`[^ ]*|[^ ]+/)) {
+			gap = RSTART - 1
+			if (at > column && at + gap + RLENGTH > width) {
 				printf "\n%s", margin
 				at = column
-			} else if (at > column) {
-				printf " "
-				at++
+				gap = 0
 			}
-			printf "%s", $i
-			at += length($i)
+			printf "%s%s", substr($0, 1, gap), substr($0, RSTART, RLENGTH)
+			at += gap + RLENGTH
+			$0 = substr($0, RSTART + RLENGTH)
 		}
 		print ""
 	}'
@@ -95,6 +95,24 @@ on_this_mac() {
 		stop 'himem needs a Mac with Apple silicon.'
 }
 
+find_home() {
+	HOME=$(cd "$HOME" && pwd -P) || stop 'Your home folder cannot be opened.'
+	export HOME
+	installed=$HOME/.himem/bin/himem
+	for own in "$HOME/.himem" "$HOME/.himem/bin" "$installed"; do
+		if [ -L "$own" ]; then
+			stop "$own is a link, and himem cannot work through one. Move it away, then run this again."
+		fi
+	done
+}
+
+make_folder() {
+	tmp=$(mktemp -d /tmp/himem.XXXXXX) ||
+		stop 'Could not make a folder in /tmp. Free some disk space, then run this again.'
+}
+
+has_himem() { [ -f "$installed" ] && [ -x "$installed" ]; }
+
 fetch() {
 	curl -fsSL --proto '=https' --proto-redir '=https' --connect-timeout 10 --retry 2 "$@"
 }
@@ -110,7 +128,7 @@ find_latest() {
 
 compare() {
 	state=fresh had=
-	if [ -f "$installed" ] && [ -x "$installed" ]; then
+	if has_himem; then
 		state=old
 		had=$("$installed" version </dev/null 2>/dev/null) || had=
 		if [ "$had" = "$tag" ]; then state=current; fi
@@ -138,8 +156,6 @@ give_up() {
 }
 
 download() {
-	tmp=$(mktemp -d /tmp/himem.XXXXXX) ||
-		stop 'Could not make a folder in /tmp. Free some disk space, then run this again.'
 	archive=himem_${tag}_darwin_arm64.tar.gz
 	section Download
 	if [ -n "$colour" ]; then printf '  %sDownloading…%s' "$dim" "$off"; fi
@@ -158,10 +174,6 @@ download() {
 }
 
 show_installed_path() {
-	if [ -z "$tmp" ]; then
-		cat
-		return
-	fi
 	real=$(cd "$tmp" && pwd -P)
 	sed -e "s|$real/himem|$typed|g" -e "s|$tmp/himem|$typed|g"
 }
@@ -186,12 +198,21 @@ drop_what_later_rows_say() {
 		fi
 }
 
+drop_advice_that_needs_himem() {
+	if has_himem; then
+		cat
+	else
+		sed -e 's/\. `[^`]*` continues, and `[^`]*` takes everything out$/./'
+	fi
+}
+
 set_up() {
 	section 'Set up'
 	status=0
-	said=$("$1" install </dev/null 2>&1) || status=$?
+	said=$("$1" install </dev/null 2>"$tmp/err") || status=$?
 	if [ "$status" != 0 ]; then
-		printf '%s\n' "$said" | show_installed_path | install_rows
+		printf '%s\n' "$said" | cat - "$tmp/err" | sed -e '/^$/d' |
+			drop_advice_that_needs_himem | show_installed_path | install_rows
 		printf '\n'
 		block "$red" 'Not ready' 'Correct that, then run the same command again.'
 		printf '\n'
@@ -199,7 +220,7 @@ set_up() {
 	fi
 	kept=$(printf '%s\n' "$said" | drop_what_later_rows_say)
 	if [ -z "$kept" ]; then
-		row ok 'Nothing to change'
+		row ok 'Nothing changed'
 	else
 		printf '%s\n' "$kept" | show_installed_path | install_rows
 	fi
@@ -207,7 +228,7 @@ set_up() {
 
 check() {
 	section Check
-	{ "$installed" doctor </dev/null 2>&1 || echo "doctor-exit $?"; } | judge
+	{ "$installed" doctor </dev/null 2>"$tmp/err" || echo "doctor-exit $?"; } | judge
 }
 
 judge() {
@@ -225,7 +246,6 @@ judge() {
 			row ok "$line"
 			;;
 		'skip  '*) row skip "${line#skip  }" ;;
-		'himem: failed checks: '*) ;;
 		'doctor-exit '*) ended=${line#doctor-exit } ;;
 		'') ;;
 		*)
@@ -236,7 +256,8 @@ judge() {
 	done
 	if [ "$failed" = 0 ] && { [ -n "$ended" ] || [ "$passed" = 0 ]; }; then
 		failed=1
-		row fail "doctor stopped before it finished, with exit status ${ended:-0}."
+		why=$(grep -m 1 -e '^himem: ' -e '^panic: ' "$tmp/err") || why=
+		row fail "doctor stopped before it finished, with exit status ${ended:-0}. $why"
 	fi
 	printf '\n'
 	if [ "$failed" != 0 ]; then
@@ -275,6 +296,8 @@ main() {
 	trap 'exit 130' INT
 	trap 'exit 143' TERM
 	on_this_mac
+	find_home
+	make_folder
 	find_latest
 	compare
 	title
@@ -288,4 +311,4 @@ main() {
 }
 
 # This stays the last line, so that a download that is cut off runs nothing.
-main "$@"
+main

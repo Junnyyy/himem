@@ -12,7 +12,7 @@
 - `uninstall-edited`: a file that the person edited since keeps the edit.
 - `uninstall-waiting`: a waiting command runs when a person uninstalls himem.
 - `version`: `himem version` and `himem --version` say which himem it is.
-- `install-script`: `install.sh` installs, updates, and checks, in colour on a terminal and in plain words elsewhere.
+- `install-script`: `install.sh` installs himem, updates it, and checks the setup. It uses colour only on a terminal.
 
 ## How to get to it (user POV)
 
@@ -41,10 +41,10 @@ Preconditions: a new lab. The build that `up` installed is at `~/../himem` of th
 
 ## Driving the install script
 
-Do not run `install.sh` yourself. It installs into the real `~/.himem`. The lab does not run it, so use its tests, which give it a home folder of their own and serve a release from this Mac.
+Do not run `install.sh` yourself, because it installs into the real `~/.himem`. The lab cannot serve a release. Use the tests of the script instead. They give it a home folder of its own and a release from a server on this Mac.
 
-- **Both runs.** Run `go test -count=1 -v -run TestScriptInstallsTheRealHimem .`. The log holds the first run, which ends with `Ready  Start a new agent session.`, and the second, which says `is the latest version` and `Nothing to change`.
-- **Other cases.** Run `go test -count=1 -run Script .`. It covers an update, a wrong checksum, a failed install, a failed check, and the colours.
+- **Both runs.** Run `go test -count=1 -v -run TestScriptInstallsTheRealHimem .`. The log shows two runs. The first one says `Ready  Start a new agent session.` The second one says `is the latest version` and `Nothing changed`.
+- **Other cases.** Run `go test -count=1 -run Script .`. The tests cover an update, a wrong checksum, a failed install, a failed check, a link in place of `~/.himem`, and the colours.
 
 ## Gotchas
 
