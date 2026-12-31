@@ -396,11 +396,33 @@ These rules cover a person or a tool that changes files between two runs, or sav
 
 In every state, the script then runs `himem install` and `himem doctor`. Install repairs what is wrong and adds shims for tools that are new on this Mac. The script says Ready only when doctor finds no fault and at least one agent finds the shims.
 
-- **The checksum has to match before the download runs.** The script compares the archive with `checksums.txt` of the same release. The comparison finds a damaged download. It does not stop someone who can change the release, because that person can change both files.
+- **The checksum has to match before the download runs.** The script compares the archive with `checksums.txt` of the same release. The comparison finds a damaged download. It does not prove who made the release. The attestation does, and [How a release is made](#how-a-release-is-made) explains it. The script does not check the attestation, because that needs `gh` and an account.
 - **A script that arrives in part changes nothing.** Everything before the last line only sets variables and defines functions.
 - **The script stops at a link.** himem finds its home folder by the real path of its own file. If `~/.himem` led to another folder, install and doctor would work on that folder, and the agents of this home would miss the shims.
 - **Only the script has colours.** Agents and logs read the output of `himem install` and `himem doctor`, so that output stays plain. The script reads it too, from stdout only, because macOS can print notices of its own on stderr.
 - **himem has no network code.** `curl` does the download, so the himem that runs beside every build never connects to anything.
+
+### How a release is made
+
+Only the `release` workflow makes a release. A person starts it on GitHub with a version, and another click approves the result. [Release himem](release.md) lists the steps and the settings of the repository that the rules below need.
+
+| Job | What it does | What it can reach |
+|---|---|---|
+| `test` | Runs the `ci` workflow on the commit | Reads the code |
+| `build` | Builds himem on macOS and again on Linux | Reads the code |
+| `package` | Stops unless both builds have the same bytes, then makes the archive and `checksums.txt` | Nothing |
+| `tag` | Waits for approval, then pushes the tag | The key that can push a tag |
+| `publish` | Signs the checksums, then creates the release | Creates releases and attestations |
+
+- **Code from this repository never runs beside a credential.** The jobs that run it can only read. `tag` and `publish` run only `git`, `gh`, and actions of GitHub.
+- **Tests and `govulncheck` run on another machine than the build.** They execute code that is not in himem, and that code cannot reach the binary.
+- **Two systems have to agree on the binary.** A changed runner image would have to change both in the same way. Both use the Go release that `go.mod` names, so the comparison does not find a fault in Go itself.
+- **Write access to the repository is not enough to release.** Only the key can create a tag, only the `release` environment has the key, and the environment takes only `main` and waits for approval. A change reaches `main` only through a pull request.
+- **A release does not change.** With immutable releases on, GitHub refuses new files and a moved tag. `publish` fails when the setting is off. It can find that only after the release is public.
+- **The attestation covers the binary too.** Install copies the binary without a change, so a person can check the himem that runs on their Mac.
+- **A run on another branch than `main` releases nothing.** It runs `test`, `build`, and `package`, so a change to the workflow can be tried first.
+
+The owner of the repository can turn all of this off. The rules protect against a stolen account with write access and against a changed action or runner. They do not protect against the owner's account.
 
 ## Modules
 

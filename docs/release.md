@@ -1,0 +1,111 @@
+# Release himem
+
+[How a release is made](design.md#how-a-release-is-made) explains why the workflow has these steps.
+
+## Release a version
+
+1. Open [the release workflow](https://github.com/Junnyyy/himem/actions/workflows/release.yml) and select **Run workflow**.
+2. Keep the branch `main`, enter the next version, such as `v0.2.0`, and start the run.
+3. Wait until the run asks for a review. Its summary shows the commit and the checksums.
+4. Select **Review deployments**, and approve `release`. You cannot take back a published version.
+
+To do the same in a terminal, run `gh workflow run release.yml -f version=v0.2.0`.
+
+To try a change to the workflow, run it on your branch. That run builds and packages himem, and releases nothing.
+
+## Repair a run that failed
+
+- **Before the tag exists.** Correct the fault on `main`, then start a new run with the same version.
+- **After the tag exists.** Select **Re-run failed jobs** in the same run. A new run refuses a version that has a tag.
+- **`publish` says that a release exists already.** If it is a draft, a stopped run left it. Delete the draft, then select **Re-run failed jobs**.
+- **`publish` says that the files can still be changed.** The release is public. Turn on immutable releases as below, then release the next version.
+
+## Set up the repository once
+
+The owner of the repository runs these commands, in this order. Merge the workflow into `main` first.
+
+1. Make every new release immutable:
+
+	```sh
+	gh api -X PUT repos/Junnyyy/himem/immutable-releases
+	```
+
+2. Create the `release` environment. It takes only `main`, and you approve each run:
+
+	```sh
+	gh api -X PUT repos/Junnyyy/himem/environments/release --input - <<EOF
+	{
+		"reviewers": [{"type": "User", "id": $(gh api user --jq .id)}],
+		"deployment_branch_policy": {"protected_branches": false, "custom_branch_policies": true}
+	}
+	EOF
+	gh api repos/Junnyyy/himem/environments/release/deployment-branch-policies -f name=main -f type=branch
+	```
+
+3. Make the key that pushes tags. The private half stays only in the environment:
+
+	```sh
+	folder=$(mktemp -d)
+	ssh-keygen -q -t ed25519 -N '' -C 'himem release tags' -f "$folder/key"
+	gh repo deploy-key add "$folder/key.pub" --repo Junnyyy/himem --title 'release tags' --allow-write
+	gh secret set RELEASE_TAG_KEY --repo Junnyyy/himem --env release < "$folder/key"
+	rm -r "$folder"
+	```
+
+4. Let only that key create a tag, and let nobody move or delete one:
+
+	```sh
+	gh api repos/Junnyyy/himem/rulesets --input - <<'EOF'
+	{
+		"name": "tags come from the release workflow",
+		"target": "tag",
+		"enforcement": "active",
+		"conditions": {"ref_name": {"include": ["~ALL"], "exclude": []}},
+		"bypass_actors": [{"actor_id": null, "actor_type": "DeployKey", "bypass_mode": "always"}],
+		"rules": [{"type": "creation"}, {"type": "update"}, {"type": "deletion"}]
+	}
+	EOF
+	```
+
+5. Let a change reach `main` only through a pull request that passed CI and that another person approved. As an administrator, you can merge a pull request without both:
+
+	```sh
+	gh api repos/Junnyyy/himem/rulesets --input - <<'EOF'
+	{
+		"name": "main takes pull requests",
+		"target": "branch",
+		"enforcement": "active",
+		"conditions": {"ref_name": {"include": ["~DEFAULT_BRANCH"], "exclude": []}},
+		"bypass_actors": [{"actor_id": 5, "actor_type": "RepositoryRole", "bypass_mode": "pull_request"}],
+		"rules": [
+			{"type": "deletion"},
+			{"type": "non_fast_forward"},
+			{"type": "pull_request", "parameters": {
+				"required_approving_review_count": 1,
+				"dismiss_stale_reviews_on_push": true,
+				"require_last_push_approval": true,
+				"require_code_owner_review": false,
+				"required_review_thread_resolution": false
+			}},
+			{"type": "required_status_checks", "parameters": {
+				"strict_required_status_checks_policy": false,
+				"required_status_checks": [
+					{"context": "test", "integration_id": 15368},
+					{"context": "guard", "integration_id": 15368}
+				]
+			}}
+		]
+	}
+	EOF
+	```
+
+6. Let workflows use only actions of GitHub, each named by a commit:
+
+	```sh
+	gh api -X PUT repos/Junnyyy/himem/actions/permissions \
+		-F enabled=true -f allowed_actions=selected -F sha_pinning_required=true
+	gh api -X PUT repos/Junnyyy/himem/actions/permissions/selected-actions \
+		-F github_owned_allowed=true -F verified_allowed=false
+	```
+
+To replace the key, delete the deploy key `release tags` in the settings of the repository, then repeat step 3.
