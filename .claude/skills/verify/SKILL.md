@@ -19,7 +19,7 @@ From the root of the checkout, with a name that no other agent would choose:
 go run ./tools/lab up NAME
 ```
 
-It takes a few seconds. The lab is ready when the output ends with `The lab is ready.`, the path `LAB`, and the folder with the evidence. If a step fails, `up` removes the lab again and exits with 1.
+It takes a few seconds. The lab is ready when the output ends with `The lab is ready.`, the path `LAB`, and the folder with the evidence. If a step fails, `up` removes the lab again and exits with 1. If another lab has the name, `up` changes nothing.
 
 Shell variables do not last between your tool calls, so begin each one with:
 
@@ -62,7 +62,7 @@ A command starts in `~/project`, whose Makefile has these targets. `make` is the
 
 To form a queue, start `make hold`, then start a target with a name that this lab has not run before. himem lets a small command that it knows pass at once.
 
-The first `make hold` of a lab holds the others back for several minutes, and a later one for only about one minute.
+The first `make hold` of a lab holds the others back for several minutes, and a later one for about two minutes.
 
 Then open [the feature map](features/README.md) and follow the file of the feature that you changed.
 
@@ -95,7 +95,9 @@ Never commit evidence. It describes this Mac, and the guard refuses some of it. 
 $LAB down
 ```
 
-It stops what your runs left behind, runs `himem uninstall`, and removes the lab. The evidence stays. It works from every state, also after an `up` that was killed, and you can repeat it when it fails.
+It stops what your runs left behind, runs `himem uninstall`, and removes the lab. The evidence stays. It works from every state, also after an `up` that was killed, and you can repeat it when it fails. If `up` was killed so early that `LAB` does not exist, there is no lab to remove.
+
+If a command of yours started a process that left its process group, `down` names it and stops. End that process, and repeat `down`.
 
 Take down only your own labs. `ls ~/Library/Caches/himem-lab` shows what exists besides `evidence`.
 

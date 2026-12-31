@@ -10,3 +10,6 @@
 - The daemon keeps its history in memory and writes over the file, so `makeHoldBlockOthers` stops it before the edit.
 - The process that acts as an agent stays until everything in its process group has ended. While it lives, `down` can tell by its number and start time that the group is still the one of the run.
 - Each lab has its own memory of earlier commands. An early version of the feature map shared one lab, and the second journey then failed: himem had learned that `make hold` takes 6 s.
+- `up` makes the whole lab in the folder of the evidence and then moves it into place. A lab that exists therefore always has the command that removes it.
+- `start` shares a lock on the folder of the lab, and the process that acts as an agent inherits it until it has written `process`. `down` takes the lock alone. Without it, a run that began during `down` outlived the lab.
+- `down` changes modes and flags only of folders and ordinary files. A link in the home folder can lead to a real file of the person.

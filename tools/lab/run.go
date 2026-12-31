@@ -81,6 +81,11 @@ func (l lab) start(who, command string) (runRecord, error) {
 	if _, ok := ways[who]; !ok {
 		return runRecord{}, fmt.Errorf("%q is not an agent of the lab. %s", who, usage)
 	}
+	downWaits, err := l.lock(unix.LOCK_SH)
+	if err != nil {
+		return runRecord{}, err
+	}
+	defer downWaits.Close()
 	r, err := l.record(who)
 	if err != nil {
 		return r, err
@@ -88,7 +93,9 @@ func (l lab) start(who, command string) (runRecord, error) {
 	if err := r.write("command", command+"\n"); err != nil {
 		return r, err
 	}
-	if out, err := exec.Command(l.at("agents", who), detach, l.root, r.dir).CombinedOutput(); err != nil {
+	cmd := exec.Command(l.at("agents", who), detach, l.root, r.dir)
+	cmd.ExtraFiles = []*os.File{downWaits}
+	if out, err := cmd.CombinedOutput(); err != nil {
 		return r, fmt.Errorf("start %s: %w %s", who, err, out)
 	}
 	if !eventually(10*time.Second, func() bool { return r.read("process") != "" || r.ended() }) {
@@ -97,9 +104,15 @@ func (l lab) start(who, command string) (runRecord, error) {
 	return r, nil
 }
 
+func inheritedLock() *os.File {
+	const firstExtraFile = 3
+	return os.NewFile(firstExtraFile, "lock")
+}
+
 func leaveCaller(exe string, args []string) error {
 	cmd := exec.Command(exe, append([]string{act}, args...)...)
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+	cmd.ExtraFiles = []*os.File{inheritedLock()}
 	return cmd.Start()
 }
 
@@ -113,6 +126,9 @@ func actAs(root, dir string) error {
 		return r.write("exit", "never started: "+err.Error())
 	}
 	if err := r.write("process", fmt.Sprintf("%d %d", os.Getpid(), self.Start)); err != nil {
+		return err
+	}
+	if err := inheritedLock().Close(); err != nil {
 		return err
 	}
 	end, err := (lab{root, filepath.Base(root)}).shell(r)

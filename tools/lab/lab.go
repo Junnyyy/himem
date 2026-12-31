@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 
@@ -70,29 +71,30 @@ func up(name string) error {
 	}
 	labs := filepath.Join(cache, "himem-lab")
 	l := lab{filepath.Join(labs, name), name}
-	himem, err := l.build(source)
-	if err != nil {
+	if _, err := os.Lstat(l.root); err == nil {
+		return l.taken()
+	}
+	evidence := filepath.Join(labs, "evidence", name+"-"+time.Now().Format("20060102-150405.000000"))
+	if err := errors.Join(os.MkdirAll(filepath.Dir(evidence), 0o700), os.Mkdir(evidence, 0o700)); err != nil {
 		return err
 	}
-	evidence := filepath.Join(labs, "evidence", name+"-"+time.Now().Format("20060102-150405"))
-	if err := os.MkdirAll(evidence, 0o700); err != nil {
-		return err
+	if err := l.assemble(evidence, source); err != nil {
+		return errors.Join(err, os.RemoveAll(evidence))
 	}
-	if err := os.Mkdir(l.root, 0o700); err != nil {
-		_ = os.Remove(evidence)
-		if errors.Is(err, fs.ErrExist) {
-			return fmt.Errorf("there is a lab %s already. Choose another name, or if it is yours, remove it with %s down", name, l.at("lab"))
-		}
-		return err
-	}
-	if err := l.furnish(evidence, source, himem); err != nil {
+	if err := l.furnish(); err != nil {
 		return errors.Join(err, l.down())
 	}
 	fmt.Printf("\nThe lab is ready.\nLAB=%s\nEvidence: %s\n", l.at("lab"), evidence)
 	return nil
 }
 
-func (l lab) furnish(evidence, source string, himem []byte) error {
+func (l lab) taken() error {
+	return fmt.Errorf("there is a lab %s already. Choose another name, or if it is yours, remove it with %s down", l.name, l.at("lab"))
+}
+
+// assemble moves the lab into place when all its files exist, so down can remove an up that was
+// killed at any moment. Until then everything is with the evidence.
+func (l lab) assemble(evidence, source string) error {
 	exe, err := os.Executable()
 	if err != nil {
 		return err
@@ -101,25 +103,40 @@ func (l lab) furnish(evidence, source string, himem []byte) error {
 	if err != nil {
 		return err
 	}
-	if err := l.makeRemovable(evidence, self); err != nil {
+	himem, err := l.build(source, evidence)
+	if err != nil {
 		return err
 	}
-	if err := errors.Join(
-		os.Symlink(source, l.at("source")),
-		os.WriteFile(l.at("himem"), himem, 0o700),
-		l.copyUnderAgentNames(self),
-	); err != nil {
-		return err
+	draft := lab{filepath.Join(evidence, "draft"), l.name}
+	programs := map[string][]byte{"lab": self, "himem": himem}
+	for name := range ways {
+		programs[filepath.Join("agents", name)] = self
+	}
+	for name, program := range programs {
+		if err := writeFile(draft.at(name), program, 0o700); err != nil {
+			return err
+		}
 	}
 	for name, text := range homeFiles {
-		path := filepath.Join(l.home(), name)
-		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-			return err
-		}
-		if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
+		if err := writeFile(filepath.Join(draft.home(), name), []byte(text), 0o600); err != nil {
 			return err
 		}
 	}
+	if err := errors.Join(os.Symlink(source, draft.at("source")), os.Symlink(evidence, draft.at("evidence"))); err != nil {
+		return err
+	}
+	err = os.Rename(draft.root, l.root)
+	if errors.Is(err, fs.ErrExist) {
+		return l.taken()
+	}
+	return err
+}
+
+func writeFile(path string, data []byte, mode fs.FileMode) error {
+	return errors.Join(os.MkdirAll(filepath.Dir(path), 0o700), os.WriteFile(path, data, mode))
+}
+
+func (l lab) furnish() error {
 	for _, step := range []string{
 		"mkdir -p ~/tmp && git init -q && cd && git init -q && git add -A && git -c user.name=lab -c user.email=lab@localhost commit -qm before",
 		quote(l.at("himem")) + " install",
@@ -134,26 +151,8 @@ func (l lab) furnish(evidence, source string, himem []byte) error {
 	return l.check()
 }
 
-func (l lab) makeRemovable(evidence string, self []byte) error {
-	return errors.Join(os.Symlink(evidence, l.at("evidence")), os.WriteFile(l.at("lab"), self, 0o700))
-}
-
-func (l lab) copyUnderAgentNames(self []byte) error {
-	if err := os.Mkdir(l.at("agents"), 0o700); err != nil {
-		return err
-	}
-	for name := range ways {
-		if err := os.WriteFile(l.at("agents", name), self, 0o700); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-// build works outside the lab, because a compiler that outlives a killed up would make the folder
-// of the lab again after down.
-func (l lab) build(source string) ([]byte, error) {
-	dir, err := os.MkdirTemp("", "himem-lab-")
+func (l lab) build(source, evidence string) ([]byte, error) {
+	dir, err := os.MkdirTemp(evidence, "build-")
 	if err != nil {
 		return nil, err
 	}
@@ -261,7 +260,11 @@ func (l lab) job() string {
 }
 
 func (l lab) check() error {
-	want, err := l.build(l.at("source"))
+	evidence, err := l.evidence()
+	if err != nil {
+		return err
+	}
+	want, err := l.build(l.at("source"), evidence)
 	if err != nil {
 		return err
 	}
@@ -283,30 +286,98 @@ func (l lab) check() error {
 	return errors.Join(problems...)
 }
 
-func (l lab) down() error {
+func (l lab) evidence() (string, error) {
 	evidence, err := os.Readlink(l.at("evidence"))
+	if err != nil {
+		return "", err
+	}
+	return evidence, os.MkdirAll(evidence, 0o700)
+}
+
+func (l lab) down() error {
+	evidence, err := l.evidence()
 	if err != nil {
 		return err
 	}
+	noRunBegins, err := l.lock(unix.LOCK_EX)
+	if err != nil {
+		return err
+	}
+	defer noRunBegins.Close()
 	if err := l.stopRuns(); err != nil {
 		return err
 	}
-	if _, err := os.Stat(l.at("himem")); err == nil {
-		cmd := exec.Command(l.at("himem"), "uninstall")
-		cmd.Env = l.environment()
-		out, err := cmd.CombinedOutput()
-		if err := errors.Join(err, os.WriteFile(filepath.Join(evidence, "down.txt"), out, 0o600)); err != nil {
-			return fmt.Errorf("himem uninstall: %w\n%s", err, out)
-		}
+	if err := unlock(l.home()); err != nil {
+		return err
+	}
+	cmd := exec.Command(l.at("himem"), "uninstall")
+	cmd.Env = l.environment()
+	out, err := cmd.CombinedOutput()
+	if err := errors.Join(err, os.WriteFile(filepath.Join(evidence, "down.txt"), out, 0o600)); err != nil {
+		return fmt.Errorf("himem uninstall: %w\n%s", err, out)
 	}
 	if l.job() != "" {
 		return fmt.Errorf("launchd still knows %s. Run launchctl bootout %s", l.label(), l.service())
 	}
-	if err := os.RemoveAll(l.root); err != nil {
-		return err
+	if left := l.processesInside(); left != "" {
+		return fmt.Errorf("these processes left their run and still use the lab. Stop them, then repeat this command:\n%s", left)
+	}
+	for _, commandLast := range []string{l.home(), l.root} {
+		if err := os.RemoveAll(commandLast); err != nil {
+			return err
+		}
 	}
 	fmt.Printf("The lab %s is gone. Evidence: %s\n", l.name, evidence)
 	return nil
+}
+
+// lock lasts until every process that has the file closes it. A run shares it until it has
+// recorded its process, so that down, which has it alone, finds every run.
+func (l lab) lock(how int) (*os.File, error) {
+	folder, err := os.Open(l.root)
+	if err != nil {
+		return nil, err
+	}
+	for {
+		if err = unix.Flock(int(folder.Fd()), how); err != unix.EINTR {
+			break
+		}
+	}
+	if err != nil {
+		return nil, errors.Join(err, folder.Close())
+	}
+	return folder, nil
+}
+
+func unlock(folder string) error {
+	return filepath.WalkDir(folder, func(path string, entry fs.DirEntry, err error) error {
+		if err == nil && (entry.IsDir() || entry.Type().IsRegular()) {
+			const noFlags = 0
+			var info fs.FileInfo
+			if info, err = entry.Info(); err == nil {
+				err = errors.Join(unix.Chflags(path, noFlags), os.Chmod(path, info.Mode().Perm()|0o700))
+			}
+		}
+		if errors.Is(err, fs.ErrNotExist) {
+			return nil
+		}
+		return err
+	})
+}
+
+func (l lab) processesInside() string {
+	pids, _ := exec.Command("/usr/sbin/lsof", "-t", "+D", l.root).Output()
+	var others []string
+	for _, pid := range strings.Fields(string(pids)) {
+		if pid != strconv.Itoa(os.Getpid()) {
+			others = append(others, pid)
+		}
+	}
+	if len(others) == 0 {
+		return ""
+	}
+	left, _ := exec.Command("/bin/ps", "-o", "pid=,command=", "-p", strings.Join(others, ",")).Output()
+	return strings.TrimSpace(string(left))
 }
 
 func eventually(limit time.Duration, done func() bool) bool {

@@ -1,12 +1,16 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
 	"testing"
+
+	"golang.org/x/sys/unix"
 
 	"github.com/Junnyyy/himem/internal/words"
 )
@@ -87,4 +91,37 @@ func TestAnArrowIsOneKey(t *testing.T) {
 	if !slices.Equal(got, want) {
 		t.Errorf("got %q, want %q", got, want)
 	}
+}
+
+func TestUnlockStaysInTheFolder(t *testing.T) {
+	outside, inside := filepath.Join(t.TempDir(), "outside"), t.TempDir()
+	locked := filepath.Join(inside, "folder", "file")
+	if err := errors.Join(writeFile(outside, nil, 0o400), writeFile(locked, nil, 0o400),
+		os.Symlink(outside, filepath.Join(inside, "link")),
+		unix.Chflags(locked, unix.UF_IMMUTABLE), os.Chmod(filepath.Dir(locked), 0)); err != nil {
+		t.Fatal(err)
+	}
+	if err := errors.Join(unlock(inside), os.RemoveAll(inside)); err != nil {
+		t.Errorf("the folder cannot be removed: %v", err)
+	}
+	if info, err := os.Stat(outside); err != nil || info.Mode().Perm() != 0o400 {
+		t.Errorf("a file behind a link changed: %v, %v", info, err)
+	}
+}
+
+func TestDownWaitsForARunThatHasYetToBegin(t *testing.T) {
+	l := lab{root: t.TempDir()}
+	start, err := l.lock(unix.LOCK_SH)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := l.lock(unix.LOCK_EX | unix.LOCK_NB); !errors.Is(err, unix.EWOULDBLOCK) {
+		t.Errorf("down did not have to wait: %v", err)
+	}
+	start.Close()
+	down, err := l.lock(unix.LOCK_EX | unix.LOCK_NB)
+	if err != nil {
+		t.Fatal(err)
+	}
+	down.Close()
 }
