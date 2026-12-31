@@ -1,7 +1,7 @@
 # Changing the dashboard
 
-Look at a change before you commit it. A golden file shows the text, but not the colours or the weight.
+Look at the screen before you commit a change. The golden files hold the text, but not the colours, the bold text, or the dim text.
 
-- `go run ./internal/top/testdata/look top typical` is the live screen, without a daemon. `Earlier` gets a row of dots every 15 s.
-- `go test ./internal/top -run TestScreens -ansi DIR` writes each screen with its colours to `DIR`. Look at them on a dark and on a white background.
-- A browser draws Braille in a second font that is wider than the first, so everything to the right of a graph moves. A terminal does not do that. Give each Braille character a width of `1ch` before you judge a picture.
+- To see the live screen without a daemon, run `go run ./internal/top/testdata/look top typical`. `Earlier` gets a new row of dots every 15 s.
+- To see the colours of every example, make a folder `DIR` and run `go test ./internal/top -run TestScreens -ansi DIR`. Look at the files on a dark and on a white background.
+- Before you judge a picture from a browser, give each Braille character a width of `1ch`. A browser takes Braille from a wider font, so it moves everything to the right of a graph. A terminal does not.
