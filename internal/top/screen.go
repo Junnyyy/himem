@@ -2,7 +2,6 @@ package top
 
 import (
 	"fmt"
-	"slices"
 	"strings"
 	"time"
 
@@ -11,24 +10,31 @@ import (
 )
 
 const (
-	between                              = 4
-	margin                               = 1
-	blankLinesFrom, blankLinesFromNarrow = 18, 24
+	margin         = 1
+	widest         = 100
+	blankLinesFrom = 14
+	listsFrom      = 7
+	timeWidth      = 7
+
+	screenKeys = "? help   q quit"
+	helpKeys   = "? back   q quit"
 )
 
 // screen draws exactly h lines of fewer than w columns.
-func screen(s view, past trend, fault error, now time.Time, w, h int, k pen) []string {
-	w -= 2 * margin
+func screen(s view, fault error, now time.Time, w, h int, helping bool, k pen) []string {
+	w = min(w-2*margin, widest)
 	var body []string
 	switch {
+	case helping:
+		body = help(w, h, k)
 	case fault != nil && ordinary(fault):
 		body = message("○ No figures yet", fault.Error(), w, k)
 	case fault != nil:
 		body = message(k.wrong("▲ No figures"), fault.Error(), w, k)
 	case s.State.Stale(now):
-		body = asleep(s, now, w, h, k)
+		body = asleep(s, now, w, k)
 	default:
-		body = live(s.State, past, now, w, h, k)
+		body = live(s.State, now, w, h, k)
 	}
 	lines := make([]string, h)
 	for i := range min(h, len(body)) {
@@ -39,89 +45,47 @@ func screen(s view, past trend, fault error, now time.Time, w, h int, k pen) []s
 	return lines
 }
 
+func header(title, keys string, w int, k pen) string {
+	if with := ends(title, k.dim(keys), w); with != title {
+		return with
+	}
+	return ends(title, k.dim("? help"), w)
+}
+
 func message(verdict, text string, w int, k pen) []string {
-	return append(append(header(k.bold(verdict), nil, false, w, k), ""), wrap(text, min(w, 76))...)
+	return append([]string{header(k.bold(verdict), screenKeys, w, k), ""}, wrap(text, min(w, 76))...)
 }
 
-func header(verdict string, counts []string, ownLine bool, w int, k pen) []string {
-	lines := []string{verdict}
-	if len(counts) > 0 {
-		before := verdict + "   "
-		if ownLine {
-			before = ""
-			lines = append(lines, "")
-		}
-		shown := counts[len(counts)-1]
-		if i := slices.IndexFunc(counts, func(text string) bool { return width(before+text) <= w }); i >= 0 {
-			shown = counts[i]
-		}
-		lines[len(lines)-1] = before + shown
-	}
-	for _, aside := range []string{k.dim("himem   q quit"), k.dim("q quit")} {
-		if with := ends(lines[0], aside, w); with != lines[0] {
-			lines[0] = with
-			break
-		}
-	}
-	return lines
-}
-
-func live(s state.State, past trend, now time.Time, w, h int, k pen) []string {
+func live(s state.State, now time.Time, w, h int, k pen) []string {
 	waiting, running := split(s.Jobs)
-	headline := verdict(s, k)
-	_, briefWithLongestAge, _ := counts(s, running, waiting, state.StaleAfter, k)
-	ownLine := width(headline+"   "+briefWithLongestAge) > w
-	full, brief, withoutSlowed := counts(s, running, waiting, since(now, s.Updated), k)
-	lines := header(headline, []string{full, brief, withoutSlowed}, ownLine, w, k)
-	gap := 0
-	if h >= blankLinesFromNarrow || h >= blankLinesFrom && scaleColumnsOf(w).cores > 0 {
-		gap = 1
-		lines = append(lines, "")
+	lines := []string{header(verdict(s, k), screenKeys, w, k)}
+	if h < listsFrom {
+		return append(append(lines, fmt.Sprintf("%d running, %d waiting", len(running), len(waiting))), memoryBar(s, w, k)...)
 	}
-	h -= len(lines)
-
-	commands := func(w int) []section {
-		ended := finishedTable(s.Recent, now, k).past(w, k)
-		if len(s.Jobs) == 0 {
-			nothing := wrap("Nothing is running or waiting. Heavy commands of agents appear here.", min(w, 76))
-			return []section{{linesFrom(runsAndWaits, len(nothing)), 1, func(int) []string { return nothing }}, ended}
-		}
-		return []section{runningTable(s, running, now, k).now(w, k), waitingTable(s, waiting, now, k).now(w, k), ended}
+	var gap []string
+	if h >= blankLinesFrom {
+		gap = []string{""}
 	}
-	mac := w * 2 / 5
-	if w-mac-between < moreCellFrom {
-		all := append([]section{holdings(s, waiting, w, gap == 0, k)}, commands(w)...)
-		return append(lines, stack(h, gap, append(all, earlier(s, past, w, k)))...)
+	lines = append(append(append(lines, gap...), memoryBar(s, w, k)...), gap...)
+	if len(s.Jobs) == 0 {
+		return append(lines, wrap(quiet(s, now), min(w, 76))...)
 	}
-	return append(lines, beside(
-		stack(h, gap, []section{holdings(s, waiting, mac, gap == 0, k), earlier(s, past, mac, k)}),
-		stack(h, gap, commands(w-mac-between)), mac)...)
+	runs, waits := runningList(running, s.Updated, now, w, k), waitingList(waiting, s.Updated, now, w, k)
+	if len(running) == 0 || len(waiting) == 0 {
+		gap = nil
+	}
+	spare := h - len(lines) - len(gap)
+	forRuns := max(spare-waits.height(), min(runs.height(), spare/2))
+	lines = append(append(lines, runs.draw(forRuns, w, k)...), gap...)
+	return append(lines, waits.draw(h-len(lines), w, k)...)
 }
 
-// short is "Claude" for "Claude Code".
-func short(agent string) string {
-	agent, _, _ = strings.Cut(agent, " ")
-	return agent
-}
-
-func (k pen) folder(path string) string { return place{home: k.home}.name(path) }
-
-func counts(s state.State, running, waiting []state.Job, age time.Duration, k pen) (full, brief, withoutSlowed string) {
-	slowed := 0
-	for _, j := range running {
-		if j.Slowed {
-			slowed++
-		}
+func quiet(s state.State, now time.Time) string {
+	text := "Nothing is running or waiting. Heavy commands of agents appear here."
+	if len(s.Recent) > 0 {
+		text += " The last one, " + s.Recent[0].Command + ", ended " + coarse(since(now, s.Recent[0].Ended)) + " ago."
 	}
-	text := fmt.Sprintf("%d running, %d waiting", len(running), len(waiting))
-	if age > sampleLasts {
-		text += ", seen " + span(age) + " ago"
-	}
-	if slowed == 0 {
-		return text, text, text
-	}
-	howMany := fmt.Sprintf("%d slowed", slowed)
-	return text + ", " + k.caution(howMany+" by other work"), text + ", " + k.caution(howMany), text
+	return text
 }
 
 func verdict(s state.State, k pen) string {
@@ -147,24 +111,21 @@ func verdict(s state.State, k pen) string {
 	return k.well("●") + k.bold(" The Mac is fine")
 }
 
-func asleep(s view, now time.Time, w, h int, k pen) []string {
+func asleep(s view, now time.Time, w int, k pen) []string {
 	last := coarse(since(now, s.Updated)) + " ago"
-	var lines []string
 	if len(s.Jobs)+s.ended == 0 {
-		lines = message("○ Idle", "himem last looked "+last+". It starts by itself with the next heavy command of an agent. The memory and processor figures return then.", w, k)
-	} else {
-		lines = message("○ No current figures", "himem last looked "+last+". These commands had not finished then:", w, k)
-		for _, j := range s.Jobs {
-			was := "was running"
-			if j.Waiting() {
-				was = "was waiting"
-			}
-			lines = append(lines, "  "+was+"  "+j.Command+"  "+k.dim(short(j.Agent)+"  "+k.folder(j.Folder)))
-		}
-		if s.ended > 0 {
-			lines = append(lines, wrap(endedSince(s.ended), min(w, 76))...)
-		}
+		return message("○ Idle", "himem last looked "+last+". It starts by itself with the next heavy command of an agent.", w, k)
 	}
-	lines = append(lines, "")
-	return append(lines, finishedTable(s.Recent, now, k).draw(h-len(lines), w, k)...)
+	lines := message("○ No current figures", "himem last looked "+last+". These commands had not finished then:", w, k)
+	for _, j := range s.Jobs {
+		was := "was running"
+		if j.Waiting() {
+			was = "was waiting"
+		}
+		lines = append(lines, "  "+was+"  "+j.Command+"  "+k.dim(k.folder(j.Folder)))
+	}
+	if s.ended > 0 {
+		lines = append(lines, wrap(endedSince(s.ended), min(w, 76))...)
+	}
+	return lines
 }

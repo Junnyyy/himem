@@ -99,8 +99,6 @@ func (j Job) Unscheduled() bool {
 // The daemon writes at least every 30 s while it has a job, and not at all without one. An older
 // state means that it had nothing to do, that it stopped, or that the Mac was asleep. In each
 // case the figures no longer describe the present.
-const StaleAfter = 90 * time.Second
+const staleAfter = 90 * time.Second
 
-const SampledAtRest = 30 * time.Second
-
-func (s State) Stale(now time.Time) bool { return now.Sub(s.Updated) > StaleAfter }
+func (s State) Stale(now time.Time) bool { return now.Sub(s.Updated) > staleAfter }

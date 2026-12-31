@@ -1,24 +1,24 @@
- ● The Mac is fine   7 running, 24 waiting, 3 slowed by other work       q quit
+ ● The Mac is fine                                              ? help   q quit
 
-  Memory  16.0 GB          · room for 0.0 GB more   agents use 9.1 of 10 cores
-     now  ▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓█████████████████▒▒▒▒▒   █████████████████████████··
-    next  go test needs 1.8 GB            ╍╍╍╍╍
-          ▓ apps and macOS  7.0  █ agents  7.0  ▒ agents soon  1.8  ░ kept  0.2
+  Memory  ▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓██████████████████████████████▒▒▒▒▒▒▒▒▒
+          ▓ apps  7.0   █ agents  7.0   ▒ reserved  2.0   · free  0.0 GB
 
- Running  command          state      memory GB    cores  session   folder
-   7m03s  swift test       slow        0.4/1.5       1.3  A Claude  t3-617a81c0
-   6m16s  swift test       working     0.6/1.5       1.3  B Claude  t3-617a81c1
-   5m29s  swift test       working     0.8/1.5       1.3  C Claude  t3-617a81c2
-   4m42s  swift test       slow        1.0/1.5       1.3  D Claude  t3-617a81c3
-   3m55s  swift test       working     1.2/1.5       1.3  E Claude  t3-617a81c4
-   3m08s  swift test       working     1.4/1.5       1.3  F Claude  t3-617a81c5
-   2m21s  swift test       slow        1.6/1.9       1.3  G Claude  t3-617a81c6
+ Running                                                      uses  
+   7m03s  swift test           slowed by other work         0.4 GB  t3-617a81c0
+   6m16s  swift test           working, longer than usual   0.6 GB  t3-617a81c1
+   5m29s  swift test           working, longer than usual   0.8 GB  t3-617a81c2
+   4m42s  swift test           slowed by other work         1.0 GB  t3-617a81c3
+   3m55s  swift test           working, <1m left            1.2 GB  t3-617a81c4
+   3m08s  swift test           working, <1m left            1.4 GB  t3-617a81c5
+   2m21s  swift test           slowed by other work         1.6 GB  t3-617a81c6
 
- Waiting  command          waits for   needs GB   starts  session   folder
-   3m20s  go test          apps            1.8   unknown  H Codex   service-00
-   3m13s  go test          its turn        1.8   unknown  I Codex   service-01
-   3m06s  go test          its turn        1.8   unknown  J Codex   service-02
-   2m59s  go test          its turn        1.8   unknown  K Codex   service-03
-   2m52s  go test          its turn        1.8   unknown  L Codex   service-04
- and 19 more
- First in line: Other apps on this Mac are using the memory it needs.
+ Waiting                                                     needs  
+   3m20s  go test              for apps to free memory      1.8 GB  service-00
+   3m13s  go test              for its turn                 1.8 GB  service-01
+   3m06s  go test              for its turn                 1.8 GB  service-02
+   2m59s  go test              for its turn                 1.8 GB  service-03
+   2m52s  go test              for its turn                 1.8 GB  service-04
+   2m45s  go test              for its turn                 1.8 GB  service-05
+   2m38s  go test              for its turn                 1.8 GB  service-06
+   2m31s  go test              for its turn                 1.8 GB  service-07
+ and 16 more

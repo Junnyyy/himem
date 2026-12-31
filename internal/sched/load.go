@@ -60,7 +60,7 @@ func measure(s Snapshot) load {
 	l := load{
 		now:     s.Now,
 		machine: s.Machine,
-		room:    s.Machine.Free - s.Machine.Floor(),
+		room:    s.Machine.Free - s.Machine.floor(),
 		cores:   s.Machine.coreLimit(),
 	}
 	for _, j := range s.Jobs {
@@ -134,7 +134,7 @@ func (l *load) lack(j Job, spare lane) Reason {
 		return MemoryShort
 	case l.machine.Hot:
 		return TooHot
-	case memory > l.room && j.Estimate.Memory > l.machine.RAM-l.machine.Floor():
+	case memory > l.room && j.Estimate.Memory > l.machine.RAM-l.machine.floor():
 		return NeedsMac
 	case memory > l.room && j.Estimate.Memory > l.room+l.held:
 		return NeedsApps

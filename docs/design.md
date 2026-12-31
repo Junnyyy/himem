@@ -261,41 +261,38 @@ A running command cannot receive a new message, because no himem code remains in
 
 ### What a person can watch
 
-`himem top` shows whether the Mac is fine, what runs, what waits, and where the memory goes. The first column is a time: how long a command has run or waited, or how long ago something happened. The command comes next.
+A person opens `himem top` with one of three questions. Is my agent stuck, and when does its command start? Why is my Mac slow, and who has the memory? What can I do about it? The screen shows what answers them, and nothing else.
 
 ```
-  Memory  16.0 GB                               · room for 2.7 GB more
-     now  ▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓███████████▒▒▒▒▒▒·········░░░░░
-    next  xcodebuild test needs 3.4 GB              ╍╍━━━━━━━━━━
+ ● The Mac is fine                                              ? help   q quit
+
+  Memory  ▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓█████████████▒▒▒▒▒▒▒▒▒▒▒············
+          ▓ apps  7.7   █ agents  3.0   ▒ reserved  2.6   · free  2.7 GB
+
+ Running                                                      uses
+   2m05s  cargo build          working, ~1m left            2.1 GB  …/himem
+
+ Waiting                                                     needs
+   1m12s  xcodebuild test      starts in ~2m                3.4 GB  …/walks/ios
+     20s  cargo test           for its turn                 3.0 GB  …/himem
 ```
 
-- **`now` is all memory of the Mac, to scale.** From left to right, it shows the apps and macOS, what agents hold, what running commands are expected to take, the room for new commands, and what himem keeps free.
-- **`next` is the memory that the first command in line needs, on the same scale.** The line ends where the memory begins that himem keeps free. The solid part is free now. Other commands or apps hold the dashed part, or will need it. A command that does not fit has at least one dash. A command that needs more than the Mac can give has no line, because it runs alone.
-- **`Earlier` is the same scale in the past.** Each line is one minute, and each row of dots is 15 s, newest first.
+- **Memory.** The four parts add up to the memory of the Mac. Reserved memory is what himem expects the running commands to still need, and what it keeps free for macOS. Without that part, a command would seem to wait beside free memory. The free part is the room for the next command.
+- **Running.** Each command says in words how it goes. The time left is the usual time of that command, less the time that it has run.
+- **Waiting.** The commands are in the order of the queue. Each one says when it starts. If himem cannot predict that, it says what the command waits for.
 
-`Earlier` has these limits:
+`?` explains the words and the shapes. A window that is too small for every command says how many it leaves out.
 
-- It holds only what this `himem top` has read since it was opened, for up to an hour.
-- Each row of dots is the last sample of its 15 s, so a short peak can be missing.
-- A sample stands for up to 35 s, because the daemon samples every 30 s while all jobs rest.
-- A time without a sample is blank. One dot means zero.
+These things are not on the screen, because no answer needs them: the use of the processor, the past, commands that ended, and the inner figures of the scheduler. A command that lacks processor time says `slowed by other work`. An agent already has the result of its own command. `himem status` has more figures, and the commands that ended.
 
 | Colour | Meaning | Also shown by |
 |---|---|---|
-| cyan | what agents hold or will hold | `█`, `▒`, `━`, and full dots |
-| green | it goes as it should | `●`, `working`, `exit 0`, and a run within its usual time |
-| yellow | it is slower than it could be, and nothing is wrong | `slow`, the reason that a command waits, `╍`, and a run past its usual time |
-| red | the Mac is in trouble, or a command failed | `▲` and the exit code |
+| cyan | memory for agents | `█` and `▒` |
+| green | it goes as it should | `●` and `working` |
+| yellow | it is slower than it could be, and nothing is wrong | `slowed`, `longer than usual`, and what a command waits for |
+| red | the Mac is in trouble | `▲` |
 
-Headings, idle commands, and the memory of the person's apps are dim. A command that only waits for its turn has no colour. The colours come from the theme of the terminal, and `NO_COLOR` turns them off.
-
-The size of the window decides what it shows:
-
-- **Order.** The memory gets its lines first, then the commands that run and wait, then the last few that ended. `Earlier` gets the rest.
-- **Short windows.** Below 18 lines, or below 24 lines in a window of fewer than 76 columns, there are no blank lines. The commands then come before the legend and `next`.
-- **Short windows of fewer than 76 columns.** The memory takes one line, and `next` is left out.
-- **Wide windows.** From 168 columns, the memory and `Earlier` stand beside the commands. In a narrower window, the tables would lose their last column of figures.
-- **Very small windows.** The verdict and the counts are the last to go.
+A command that only waits for its turn has no colour. The colours come from the theme of the terminal, and `NO_COLOR` turns them off.
 
 ### What a person can send
 

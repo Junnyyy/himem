@@ -231,7 +231,7 @@ func (t *Turns) queue(now time.Time, m Machine, jobs []Job) []Job {
 }
 
 func (m Machine) share(memory Bytes, cores float64) float64 {
-	return max(float64(memory)/float64(m.RAM-m.Floor()), cores/m.coreLimit())
+	return max(float64(memory)/float64(m.RAM-m.floor()), cores/m.coreLimit())
 }
 
 func (m Machine) cost(e Estimate) float64 {

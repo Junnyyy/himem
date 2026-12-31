@@ -12,7 +12,7 @@ import (
 const (
 	window = 15 * time.Second
 	often  = 2 * time.Second
-	seldom = state.SampledAtRest // between samples when every job has been idle for the time of resting
+	seldom = 30 * time.Second // between samples when every job has been idle for the time of resting
 	// A wait for a lock or a download is often shorter than this, and the work after it matters.
 	resting = 2 * time.Minute
 )

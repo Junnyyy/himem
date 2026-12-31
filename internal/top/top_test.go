@@ -22,8 +22,8 @@ func TestDashboardWritesOnlyWhatChanged(t *testing.T) {
 	if again := d.frame(now, 80, 24); again != "" {
 		t.Errorf("nothing changed, and yet: %q", again)
 	}
-	// Three running, two waiting, and the one that ended seconds ago have a clock.
-	if tick := d.frame(now.Add(time.Second), 80, 24); strings.Count(tick, "\x1b[K") != 6 {
+	// Three running and two waiting have a clock.
+	if tick := d.frame(now.Add(time.Second), 80, 24); strings.Count(tick, "\x1b[K") != 5 {
 		t.Errorf("one second later: %q", tick)
 	}
 	if resized := d.frame(now.Add(time.Second), 100, 30); strings.Count(resized, "\x1b[K") != 30 {

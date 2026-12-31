@@ -11,20 +11,6 @@ import (
 	"github.com/Junnyyy/himem/internal/words"
 )
 
-const itsTurn = "its turn"
-
-// waitsFor completes "waits for" in the dashboard.
-var waitsFor = map[sched.Reason]string{
-	sched.NeedsMemory: "agents",
-	sched.NeedsApps:   "apps",
-	sched.NeedsMac:    "an idle Mac",
-	sched.NeedsCores:  "cores",
-	sched.TooHot:      "cooling",
-	sched.MemoryShort: "memory",
-	sched.Behind:      itsTurn,
-	sched.NotItsTurn:  itsTurn,
-}
-
 // since counts whole seconds on the clock's own grid, so that every duration on a screen ticks
 // at the same moment and none skips a second. A clock set back gives zero.
 func since(now, then time.Time) time.Duration {

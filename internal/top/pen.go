@@ -2,9 +2,8 @@ package top
 
 // The ANSI colours follow the theme of the terminal.
 type pen struct {
-	colour   bool
-	home     string
-	sessions sessions
+	colour bool
+	home   string
 }
 
 const reset = "\x1b[m"
@@ -13,8 +12,6 @@ func (pen) bold(s string) string { return "\x1b[1m" + s + reset }
 func (pen) dim(s string) string  { return "\x1b[2m" + s + reset }
 
 func (k pen) agents(s string) string { return k.paint("36", s, s) }
-
-func (k pen) apps(s string) string { return k.dim(s) }
 
 func (k pen) well(s string) string { return k.paint("32", s, s) }
 

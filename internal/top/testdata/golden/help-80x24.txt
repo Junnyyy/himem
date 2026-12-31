@@ -1,0 +1,24 @@
+ What this shows                                                ? back   q quit
+
+ himem starts the heavy commands of your agents when this Mac has room for
+ them. Until then they wait, and nothing is wrong.
+
+  Memory  ▓ apps        macOS, and everything that your agents did not start
+          █ agents      what their commands use now
+          ▒ reserved    what they will still need, and a little for macOS
+          · free        room for the next command
+
+ Running  working       it makes progress. The time left is a guess from
+                        earlier runs.
+          slowed        other work keeps the processor busy
+          idle          it does nothing now, like a server between requests
+          another app   such as Docker. Its memory counts under apps.
+
+ Waiting  starts in     a guess from earlier runs. The top one is usually next.
+          its turn      a command above it goes first
+          commands      running commands hold the memory that it needs
+          apps, memory  memory is short. Quit an app, and it starts sooner.
+
+ `himem status` prints more figures, and the commands that ended.
+
+

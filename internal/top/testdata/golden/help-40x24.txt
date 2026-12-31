@@ -1,0 +1,24 @@
+ What this shows        ? back   q quit
+
+ himem starts the heavy commands of
+ your agents when this Mac has room for
+ them. Until then they wait, and
+ nothing is wrong.
+
+  Memory  ▓ apps        macOS, and
+                        everything that
+                        your agents did
+                        not start
+          █ agents      what their
+                        commands use
+                        now
+          ▒ reserved    what they will
+                        still need, and
+                        a little for
+                        macOS
+          · free        room for the
+                        next command
+
+ Running  working       it makes
+                        progress. The
+                        time left is a

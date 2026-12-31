@@ -1,12 +1,12 @@
- ● The Mac is fine       himem   q quit
- 3 running, 2 waiting, 1 slowed
-  Memory  ▓▓▓▓▓██▒·░  · room for 2.7 GB
-   Cores  █████······  4.6 of 10 cores
- Running  command             state
+ ● The Mac is fine      ? help   q quit
+  Memory  ▓▓▓▓▓▓▓▓▓▓▓▓▓▓█████▒▒▒▒▒·····
+          ▓ apps █ agents · free 2.7
+ Running
   14m02s  npm run dev         idle 9m
    2m05s  cargo build         working
-     48s  pytest              slow
- Waiting  command             waits for
-   1m12s  xcodebuild test     agents
+     48s  pytest              slowed
+ Waiting
+   1m12s  xcodebuild test     in ~2m
      20s  cargo test          its turn
- Ended  4 commands
+
+

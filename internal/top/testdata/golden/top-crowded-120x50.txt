@@ -1,50 +1,50 @@
- ● The Mac is fine   7 running, 24 waiting, 3 slowed by other work                                       himem   q quit
+ ● The Mac is fine                                                                    ? help   q quit
 
-  Memory  16.0 GB                                             · room for 0.0 GB more   agents use 9.1 of 10 cores
-     now  ▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓█████████████████████████████████▒▒▒▒▒▒▒▒░   █████████████████████████████···
-    next  go test needs 1.8 GB                                         ╍╍╍╍╍╍╍╍
-          ▓ apps and macOS  7.0  █ agents  7.0  ▒ agents soon  1.8  ░ kept  0.2
+  Memory  ▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓████████████████████████████████████████▒▒▒▒▒▒▒▒▒▒▒
+          ▓ apps and macOS  7.0   █ agents  7.0   ▒ reserved  2.0   · free  0.0 GB
 
- Running  command                   state      memory GB    cores    usual            session     folder
-   7m03s  swift test                slow        0.4/1.5       1.3    4m00s  ━━━━━━━━  A Claude    …/walks/t3-617a81c0
-   6m16s  swift test                working     0.6/1.5       1.3    4m00s  ━━━━━━━━  B Claude    …/walks/t3-617a81c1
-   5m29s  swift test                working     0.8/1.5       1.3    4m00s  ━━━━━━━━  C Claude    …/walks/t3-617a81c2
-   4m42s  swift test                slow        1.0/1.5       1.3    4m00s  ━━━━━━━━  D Claude    …/walks/t3-617a81c3
-   3m55s  swift test                working     1.2/1.5       1.3    4m00s  ━━━━━━━━  E Claude    …/walks/t3-617a81c4
-   3m08s  swift test                working     1.4/1.5       1.3    4m00s  ━━━━━━··  F Claude    …/walks/t3-617a81c5
-   2m21s  swift test                slow        1.6/1.9       1.3    4m00s  ━━━━━···  G Claude    …/walks/t3-617a81c6
+ Running                                                           uses            
+   7m03s  swift test                slowed by other work         0.4 GB  Claude    …/t3-617a81c0
+   6m16s  swift test                working, longer than usual   0.6 GB  Claude    …/t3-617a81c1
+   5m29s  swift test                working, longer than usual   0.8 GB  Claude    …/t3-617a81c2
+   4m42s  swift test                slowed by other work         1.0 GB  Claude    …/t3-617a81c3
+   3m55s  swift test                working, <1m left            1.2 GB  Claude    …/t3-617a81c4
+   3m08s  swift test                working, <1m left            1.4 GB  Claude    …/t3-617a81c5
+   2m21s  swift test                slowed by other work         1.6 GB  Claude    …/t3-617a81c6
 
- Waiting  command                   waits for   needs GB   starts                     session     folder
-   3m20s  go test                   apps            1.8   unknown                     H Codex     ~/code/service-00
-   3m13s  go test                   its turn        1.8   unknown                     I Codex     ~/code/service-01
-   3m06s  go test                   its turn        1.8   unknown                     J Codex     ~/code/service-02
-   2m59s  go test                   its turn        1.8   unknown                     K Codex     ~/code/service-03
-   2m52s  go test                   its turn        1.8   unknown                     L Codex     ~/code/service-04
-   2m45s  go test                   its turn        1.8   unknown                     M Codex     ~/code/service-05
-   2m38s  go test                   its turn        1.8   unknown                     N Codex     ~/code/service-06
-   2m31s  go test                   its turn        1.8   unknown                     O Codex     ~/code/service-07
-   2m24s  go test                   its turn        1.8   unknown                     P Codex     ~/code/service-08
-   2m17s  go test                   its turn        1.8   unknown                     Q Codex     ~/code/service-09
-   2m10s  go test                   its turn        1.8   unknown                     R Codex     ~/code/service-10
-   2m03s  go test                   its turn        1.8   unknown                     S Codex     ~/code/service-11
-   1m56s  go test                   its turn        1.8   unknown                     T Codex     ~/code/service-12
-   1m49s  go test                   its turn        1.8   unknown                     U Codex     ~/code/service-13
-   1m42s  go test                   its turn        1.8   unknown                     V Codex     ~/code/service-14
-   1m35s  go test                   its turn        1.8   unknown                     W Codex     ~/code/service-15
-   1m28s  go test                   its turn        1.8   unknown                     X Codex     ~/code/service-16
-   1m21s  go test                   its turn        1.8   unknown                     Y Codex     ~/code/service-17
-   1m14s  go test                   its turn        1.8   unknown                     Z Codex     ~/code/service-18
-   1m07s  go test                   its turn        1.8   unknown                       Codex     ~/code/service-19
-   1m00s  go test                   its turn        1.8   unknown                       Codex     ~/code/service-20
-     53s  go test                   its turn        1.8   unknown                       Codex     ~/code/service-21
-     46s  go test                   its turn        1.8   unknown                       Codex     ~/code/service-22
-     39s  go test                   its turn        1.8   unknown                       Codex     ~/code/service-23
- First in line: Other apps on this Mac are using the memory it needs.
+ Waiting                                                          needs            
+   3m20s  go test                   for apps to free memory      1.8 GB  Codex     ~/code/service-00
+   3m13s  go test                   for its turn                 1.8 GB  Codex     ~/code/service-01
+   3m06s  go test                   for its turn                 1.8 GB  Codex     ~/code/service-02
+   2m59s  go test                   for its turn                 1.8 GB  Codex     ~/code/service-03
+   2m52s  go test                   for its turn                 1.8 GB  Codex     ~/code/service-04
+   2m45s  go test                   for its turn                 1.8 GB  Codex     ~/code/service-05
+   2m38s  go test                   for its turn                 1.8 GB  Codex     ~/code/service-06
+   2m31s  go test                   for its turn                 1.8 GB  Codex     ~/code/service-07
+   2m24s  go test                   for its turn                 1.8 GB  Codex     ~/code/service-08
+   2m17s  go test                   for its turn                 1.8 GB  Codex     ~/code/service-09
+   2m10s  go test                   for its turn                 1.8 GB  Codex     ~/code/service-10
+   2m03s  go test                   for its turn                 1.8 GB  Codex     ~/code/service-11
+   1m56s  go test                   for its turn                 1.8 GB  Codex     ~/code/service-12
+   1m49s  go test                   for its turn                 1.8 GB  Codex     ~/code/service-13
+   1m42s  go test                   for its turn                 1.8 GB  Codex     ~/code/service-14
+   1m35s  go test                   for its turn                 1.8 GB  Codex     ~/code/service-15
+   1m28s  go test                   for its turn                 1.8 GB  Codex     ~/code/service-16
+   1m21s  go test                   for its turn                 1.8 GB  Codex     ~/code/service-17
+   1m14s  go test                   for its turn                 1.8 GB  Codex     ~/code/service-18
+   1m07s  go test                   for its turn                 1.8 GB  Codex     ~/code/service-19
+   1m00s  go test                   for its turn                 1.8 GB  Codex     ~/code/service-20
+     53s  go test                   for its turn                 1.8 GB  Codex     ~/code/service-21
+     46s  go test                   for its turn                 1.8 GB  Codex     ~/code/service-22
+     39s  go test                   for its turn                 1.8 GB  Codex     ~/code/service-23
 
-   Ended  command                   result       peak GB   waited      ran            agent       folder
- 12s ago  cargo test                exit 0          2.6     1m05s    2m10s            Claude      ~/code/himem
-  3m ago  cargo clippy              exit 101        0.7        0s      12s            Claude      ~/code/himem
-  6m ago  npm run build             never ran        -      2m00s        -            Codex       …/web
- 25m ago  tsc                       exit 0          1.1        0s    1m00s            OpenCode    ~/code/shop/web
- 59m ago  go vet                    exit 0          <0.1       0s       4s            Codex       ~/code/api
- and 15 more
+
+
+
+
+
+
+
+
+
+

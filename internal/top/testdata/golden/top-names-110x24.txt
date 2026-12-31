@@ -1,24 +1,24 @@
- ● The Mac is fine   3 running, 1 waiting                                                      himem   q quit
+ ● The Mac is fine                                                                    ? help   q quit
 
-  Memory  16.0 GB                                      · room for 2.7 GB more   agents use 4.9 of 10 cores
-     now  ▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓███████▒▒▒▒▒▒▒···········░░░░   ██████████████···············
-    next  make needs 3.0 GB                                 ╍╍━━━━━━━━━━━
-          ▓ apps and macOS  9.1  █ agents  1.6  ▒ agents soon  1.6  ░ kept  1.0
+  Memory  ▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓█████████▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒···············
+          ▓ apps and macOS  9.1   █ agents  1.6   ▒ reserved  2.6   · free  2.7 GB
 
- Running  command                   state      memory GB    cores    usual  session     folder
-     12s  npm run 构建              working     0.6/1.2       2.2      40s  A Claude    …/フロントエンド
-     31s  npm run build             working     0.9/1.2       1.7      40s  B Codex     …/👩💻 side ❤ project
-     33s  make                      working     0.1/0.2       1.0      40s  C           ~/code/café
+ Running                                                           uses            
+     12s  npm run 构建              working, <1m left            0.6 GB  Claude    …/フロントエンド
+     31s  npm run build             working, <1m left            0.9 GB  Codex     …💻 side ❤ project
+     33s  make                      working, <1m left            0.1 GB            ~/code/café
 
- Waiting  command                   waits for   needs GB   starts           session     folder
-      3s  make                      cores           3.0      ~20s           D Codex     …/evil?[2J?[31m?name
- First in line: The running commands are expected to need the processor cores.
+ Waiting                                                          needs            
+      3s  make                      starts in <1m                3.0 GB  Codex     evil?[2J?[31m?name
 
-   Ended  command                   result       peak GB   waited      ran  agent       folder
- 12s ago  cargo test                exit 0          2.6     1m05s    2m10s  Claude      ~/code/himem
-  3m ago  cargo clippy              exit 101        0.7        0s      12s  Claude      ~/code/himem
-  6m ago  npm run build             never ran        -      2m00s        -  Codex       …/web
- 25m ago  tsc                       exit 0          1.1        0s    1m00s  OpenCode    ~/code/shop/web
+
+
+
+
+
+
+
+
 
 
 

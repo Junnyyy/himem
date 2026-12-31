@@ -3,7 +3,6 @@ package examples
 
 import (
 	"fmt"
-	"math"
 	"slices"
 	"time"
 
@@ -100,22 +99,6 @@ func fresh(now time.Time) map[string]state.State {
 		"quiet": quiet, "turns": turns,
 		"empty": {Version: 1, Updated: now, Machine: air, Pressure: mac.PressureNormal, ForAgents: air.Free - gib},
 	}
-}
-
-func MadeUpPast(s state.State, minutes int) (past []state.State) {
-	for ago := time.Duration(minutes) * time.Minute; ago > 0; ago -= 15 * time.Second {
-		at := ago.Minutes()
-		if unseen := at > 11 && at < 13; unseen {
-			continue
-		}
-		busy := math.Abs(math.Sin(at/2.6)) * (1 + 0.3*math.Sin(at*1.9))
-		old := s
-		old.Updated = s.Updated.Add(-ago)
-		old.Machine.Free = min(max(s.Machine.Free+gigabytes(2.5-4.5*busy+0.6*math.Sin(at/7)), 0), s.Machine.RAM)
-		old.Jobs = []state.Job{running(old.Updated, 1, "make", "/", "", old.Updated, 4.5*busy, 5, 0, 9*busy)}
-		past = append(past, old)
-	}
-	return past
 }
 
 func running(now time.Time, pid int, command, folder, agent string, started time.Time, holds, needs float64, usual time.Duration, cores float64) state.Job {

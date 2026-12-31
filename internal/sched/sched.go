@@ -19,7 +19,7 @@ type Machine struct {
 	Hot         bool // so hot that macOS stops work by itself
 }
 
-func (m Machine) Floor() Bytes { return max(GiB, m.RAM/16) }
+func (m Machine) floor() Bytes { return max(GiB, m.RAM/16) }
 
 func (m Machine) coreLimit() float64 { return 1.5 * float64(m.CPUs) }
 

@@ -47,7 +47,7 @@ himem prints nothing when stdout and stderr go to the same pipe, as in `cargo te
 
 ## What you see
 
-`himem top` shows the machine, the running commands, and the queue. `himem status` prints the same as text, and `himem status --json` as JSON.
+`himem top` shows who has the memory, what runs, and what waits. Press `?` for help. `himem status` prints more detail as text, and `himem status --json` as JSON.
 
 ## How it decides
 
