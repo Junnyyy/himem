@@ -32,6 +32,7 @@ func TestExpectedMemory(t *testing.T) {
 	thin := Run{Peak: 20 * MiB, Elsewhere: 2 * GiB, Duration: time.Minute, Clean: true}
 	thinNoApp := thin
 	thinNoApp.Elsewhere = 0
+	huge := clean(12*GiB, 7*time.Minute)
 
 	for _, c := range []struct {
 		name            string
@@ -48,6 +49,9 @@ func TestExpectedMemory(t *testing.T) {
 		{"a long failed run does not lower an unknown command", record(failed(MiB, time.Minute)), Record{}, 3 * GiB},
 		{"a short failed run says nothing about an unknown command", record(failed(4*GiB, 29*time.Second)), Record{}, 3 * GiB},
 		{"new arguments take the family's highest peak", Record{}, record(full, noop, noop), 700 * MiB},
+		{"new arguments after a large run of the family", Record{}, record(noop, noop, huge), 12 * GiB},
+		{"a large run that the family has left behind", Record{}, record(huge, noop, noop, noop, noop, noop), 3 * GiB},
+		{"a large run of the family that someone stopped", Record{}, record(noop, noop, noop, failed(12*GiB, 7*time.Minute)), 3 * GiB},
 		{"a family needs three clean runs", Record{}, record(noop, noop, failed(MiB, time.Hour)), 3 * GiB},
 		{"a command's own record goes before the family's", record(noop), record(full, full, full), 8 * MiB},
 		{"work done elsewhere counts", record(thin, thin, thin), Record{}, 2*GiB + 20*MiB},
@@ -76,6 +80,39 @@ func TestMostRestsOnAllOfTheThirtyDayPeak(t *testing.T) {
 	e := Expect(air, record(clean(700*MiB, time.Minute), noop, noop, noop, noop, noop), Record{}, now)
 	if e.Most != 700*MiB {
 		t.Errorf("%d MiB", e.Most/MiB)
+	}
+	e = Expect(air, Record{}, record(clean(12*GiB, time.Minute), noop, noop, noop, noop, noop), now)
+	if e.Most != 12*GiB {
+		t.Errorf("new arguments: %d MiB", e.Most/MiB)
+	}
+}
+
+func TestAFamilyThatLeftALargeRunBehindSaysNoMoreThanAnUnknownCommand(t *testing.T) {
+	small := Run{Peak: 128 * MiB, Cores: 1, Duration: time.Second, Clean: true}
+	family := record(clean(7*GiB, time.Minute), small, small, small, small, small)
+	starts := func(family Record) (n int) {
+		s := Snapshot{Now: now, Machine: Machine{CPUs: 10, RAM: 16 * GiB, Free: 13 * GiB}}
+		for pid := range 4 {
+			s.Jobs = append(s.Jobs, Job{PID: pid + 2, Submitted: now, Estimate: Expect(s.Machine, Record{}, family, now)})
+		}
+		for _, d := range Decide(s) {
+			if d.Start {
+				n++
+			}
+		}
+		return n
+	}
+	if got, unknown := starts(family), starts(Record{}); got != unknown {
+		t.Errorf("%d commands start together, and %d unknown ones", got, unknown)
+	}
+}
+
+func TestAFileWithMoreRunsCountsTheLastFive(t *testing.T) {
+	noop := clean(8*MiB, time.Second)
+	r := record(clean(12*GiB, time.Minute), noop, noop, noop, noop, noop)
+	r.Runs = append([]Run{clean(12*GiB, time.Minute)}, r.Runs...)
+	if got := Expect(air, Record{}, r, now).Memory; got != 3*GiB {
+		t.Errorf("%d MiB", got/MiB)
 	}
 }
 

@@ -241,6 +241,44 @@ func TestSimulation(t *testing.T) {
 	t.Log("waits in s; over RAM and idle while a command waits in s per hour\n" + b.String())
 }
 
+func TestARareLargeTestDoesNotHoldBackTheOthers(t *testing.T) {
+	if testing.Short() {
+		t.Skip("simulates many hours")
+	}
+	fullPeak := himem.with("full family peak", func(a *arm) {
+		a.expect = func(m Machine, command, family Record, now time.Time) Estimate {
+			e := Expect(m, command, family, now)
+			if len(command.Runs) == 0 {
+				e.Memory = e.Most
+			}
+			return e
+		}
+	})
+	var mixes []scenario
+	for _, share := range []float64{0.02, 0.1} {
+		tests := kind{
+			name: "go test", full: cost{7, 60}, partial: cost{0.1, 6}, fullShare: share,
+			cores: 4, shape: ramp(0.5), weight: 1, newArguments: 0.7,
+		}
+		mixes = append(mixes, scenario{name: fmt.Sprintf("%.0f %% large", 100*share), person: 6, sessions: append(lone(4, tests), lone(3, mixed...)...)})
+	}
+	arms := []arm{twoAtOnce, fullPeak, himem}
+	all := simulateAll(arms, mixes, manySeeds)
+	for k, mix := range mixes {
+		for i, a := range arms {
+			runs := all[i][k]
+			t.Logf("%-12s %-17s %4.0f jobs/h, 95th percentile wait %4.0f s, %4.0f s/h over RAM", mix.name, a.name,
+				perHour(runs, jobs), spreadOf(runs, everyone, waited).at(0.95), perHour(runs, overRAM))
+		}
+		if got, want := perHour(all[2][k], jobs), 1.05*perHour(all[1][k], jobs); got < want {
+			t.Errorf("%s: %.0f jobs/h, want at least %.0f", mix.name, got, want)
+		}
+		if got, limit := perHour(all[2][k], overRAM), 2*perHour(all[1][k], overRAM); got > limit {
+			t.Errorf("%s: %.0f s/h over RAM, want at most %.0f", mix.name, got, limit)
+		}
+	}
+}
+
 // TestAlternatives prints what each uncalibrated value is worth. It asserts nothing,
 // because the model is too rough to prove a value right.
 func TestAlternatives(t *testing.T) {
