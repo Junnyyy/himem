@@ -393,6 +393,7 @@ internal/daemon     event loop, state, history, and message text
 internal/setup      install, uninstall, doctor, hooks
 internal/top        dashboard, status, and report, drawn from the files of the daemon
 tools/reports       takes in the reports of testers. Not part of the himem binary.
+tools/lab           a himem in a home folder of its own, to try a change. Not part of the himem binary.
 tools/check         what a commit has to pass, here and in CI. Not part of the himem binary.
 ```
 

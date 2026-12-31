@@ -1,0 +1,41 @@
+# Install
+
+`himem install` puts himem in the path of the agents, `himem doctor` checks it, and `himem uninstall` gives every file back. The home folder of a lab is a git repository with one commit from before the install, so `git diff` shows every change to the person's files.
+
+## Sub-features
+
+- `install-files`: install adds himem's entries to the person's files and keeps what was there.
+- `install-again`: a second install changes nothing.
+- `doctor-ok` and `doctor-fail`: doctor names each fault and its cure.
+- `install-repair`: install repairs what doctor names.
+- `uninstall-exact`: uninstall gives back every file that nobody changed, byte for byte.
+- `uninstall-edited`: a file that the person edited since keeps the edit.
+- `uninstall-waiting`: a waiting command runs when himem goes.
+
+## How to get to it (user POV)
+
+- `./himem install` from a build, or `~/.himem/bin/himem install` later.
+- `~/.himem/bin/himem doctor`.
+- `~/.himem/bin/himem uninstall`.
+
+## Driving it with the lab
+
+Preconditions: a new lab. The build that `up` installed is at `~/../himem` of the lab.
+
+- **Entries.** `up` ran the install as run 2. Run `$LAB run person 'cd; git status --short; git diff'`. It shows changes in `.claude/settings.json`, `.codex/AGENTS.md`, and `.zshenv`, and new entries `.himem/`, `.zlogin`, and `Library/`. The text that was there before is still there.
+- **Again.** Run `$LAB run person '~/.himem/bin/himem install'`. It says `himem is already installed. Nothing changed.`
+- **Fault.** Run `$LAB run person 'rm ~/.himem/bin/make; ~/.himem/bin/himem doctor'`. One line is `FAIL  no shim for make`, with the command that repairs it, and the exit is 1.
+- **Repair.** Run `$LAB run person '~/.himem/bin/himem install; ~/.himem/bin/himem doctor'`. Install says `Added shims`, every line of doctor starts with `ok`, and the exit is 0.
+- **Queue.** Run `$LAB start codex 'make hold'`, then `$LAB start codex 'make quick-last'`. The second one waits.
+- **Uninstall.** Run `$LAB run person '~/.himem/bin/himem uninstall'`. It names each file, and its last line begins with `himem is removed.`
+- **Waiting command.** Run `$LAB wait RUN` for `make quick-last`. It says `without scheduling` and then `quick-last ran`, with exit 0.
+- **Exact.** Run `$LAB run person 'cd; git status --short; ls -d .himem; launchctl print gui/$(id -u)/dev.himem.lab.NAME; echo "launchctl $?"'`. Stdout is only `launchctl 113`. `git status` found no change, there is no `.himem`, and launchd does not know the job.
+- **New install.** Run `$LAB run person '~/../himem install; ~/.himem/bin/himem doctor'`. Every line of doctor starts with `ok`.
+- **Edited file.** Run `$LAB run person 'echo "# mine, later" >> ~/.zshenv; ~/.himem/bin/himem uninstall; cd; git status --short; git diff'`. The only change is the added line `# mine, later` in `.zshenv`.
+- **Proof.** Quote the output of **Exact** and the diff of **Edited file**.
+
+## Gotchas
+
+- After the first uninstall, `make hold` no longer makes others wait, because himem forgot what it had learned. Take a new lab for a queue.
+- `$LAB check` fails while himem is not installed. That is correct.
+- `make hold` outlives the uninstall. `$LAB down` stops it.
