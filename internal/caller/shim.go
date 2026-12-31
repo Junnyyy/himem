@@ -70,7 +70,7 @@ func Shim(exe, name, root, label string, notices Notices) int {
 	path := os.Getenv("PATH")
 	tool := cmp.Or(realTool(exe, name, path), realTool(exe, name, installPath(root, path)))
 	if tool == "" {
-		writeLine(2, notices.Missing, 0)
+		writeLine(2, notices.Missing, patience)
 		return 127
 	}
 	absent := missingInterpreter(tool)
@@ -89,7 +89,7 @@ func Shim(exe, name, root, label string, notices Notices) int {
 	if absent != "" {
 		why = absent + ": bad interpreter: " + why
 	}
-	writeLine(2, notices.Failed+" "+words.Name(tool+": "+why), 0)
+	writeLine(2, notices.Failed+" "+words.Name(tool+": "+why), patience)
 	return 126
 }
 
@@ -147,7 +147,7 @@ func wait(root, label string, n Notices) bool {
 	done := make(chan struct{})
 	go func() {
 		if sig, ok := <-stop; ok {
-			printLine(n.Stopped, 0)
+			printLine(n.Stopped, patience)
 			os.Exit(128 + int(sig.(unix.Signal)))
 		}
 		close(done)
@@ -187,8 +187,9 @@ func merged(out, err int) bool {
 	return (kind == unix.S_IFIFO || kind == unix.S_IFSOCK) && a.Dev == b.Dev && a.Ino == b.Ino
 }
 
-// patience is how long a command waits for a full stderr before the line that says it starts. An
-// agent has read that without this line the command did nothing.
+// patience is how long a command waits for stderr to take the line that says it starts, or the last
+// line before it exits. An agent has read that without the first line the command did nothing. The
+// second line says why it did nothing, and macOS drops a write that is still going on at the exit.
 const patience = time.Second
 
 // printLine is for a line beside the output of the tool, which it must not mix with.
@@ -198,7 +199,7 @@ func printLine(line string, patience time.Duration) {
 	}
 }
 
-// writeLine drops the line if the file has no room for it in time.
+// writeLine gives up on the line if the file does not take it in time.
 func writeLine(file int, line string, patience time.Duration) {
 	// Changing O_NONBLOCK here would also change the shell's open file.
 	// Bound even a write that races another writer for the last space.
@@ -218,6 +219,6 @@ func writeLine(file int, line string, patience time.Duration) {
 	}()
 	select {
 	case <-done:
-	case <-time.After(20 * time.Millisecond):
+	case <-time.After(max(time.Until(end), 20*time.Millisecond)):
 	}
 }

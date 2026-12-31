@@ -8,3 +8,4 @@
 - argv[0] says nothing sure about which tool is meant, because a parent may set it. `main` goes by the name of the executed file.
 - A tool installed as a script can name an interpreter that is missing. `execve` then reports that the script does not exist, so `missingInterpreter` looks for the cause.
 - A caller rings at most four times. If the daemon dies after the fourth ring, the caller starts its command without scheduling. A test that kills the daemon more than three times must start new commands after every third kill.
+- A write to a regular file can take longer than 20 ms when other processes write and `sync` on the same disk. Load on the processor alone did not show this. An exit drops such a write, but an exec let it finish in every run that was tried. Give a line before an exit `patience`.
