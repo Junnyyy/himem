@@ -20,6 +20,15 @@ curl -fsSL https://raw.githubusercontent.com/Junnyyy/himem/main/install.sh | bas
 
 The script installs the latest release and checks that your agents find himem. To update himem or repeat the checks, run the same command again.
 
+To check that the himem on your Mac came from this repository, use the [GitHub CLI](https://cli.github.com):
+
+```sh
+gh attestation verify ~/.himem/bin/himem --repo Junnyyy/himem --source-ref refs/heads/main \
+  --signer-workflow Junnyyy/himem/.github/workflows/release.yml
+```
+
+[How a release is made](docs/design.md#how-a-release-is-made) says what this proves.
+
 To build from source instead, you need Go 1.27.5 or later:
 
 ```sh
