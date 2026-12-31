@@ -4,7 +4,7 @@ on:
   push:
     branches: [main]
   pull_request:
-  workflow_call: # by the release workflow
+  workflow_call:
   schedule:
     - cron: "17 6 * * 1" # Mondays, so govulncheck sees advisories published without a commit
 
