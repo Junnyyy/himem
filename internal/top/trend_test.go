@@ -63,6 +63,15 @@ func TestEarlierShowsAnIdleProcessorAsSeen(t *testing.T) {
 	}
 }
 
+func TestEarlierShowsMemoryTooSmallForTheScaleAsSeen(t *testing.T) {
+	s := example(t, "quiet")
+	s.Machine.RAM, s.Machine.Free = 512*sched.GiB, 504*sched.GiB
+	states := trendOf(at(s, 45*time.Second), at(s, 30*time.Second), at(s, 15*time.Second), s)
+	if got := strings.TrimSpace(earlierByLabel(t, shown(s, states, 40, 40))["<1m"]); got != "⡇" {
+		t.Errorf("4 samples of 8 of 512 GB are not 4 dots: %q", got)
+	}
+}
+
 func TestEarlierTellsAgentsFromAppsWithoutColour(t *testing.T) {
 	s := example(t, "typical")
 	var states []state.State

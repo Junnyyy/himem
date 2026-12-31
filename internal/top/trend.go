@@ -107,8 +107,8 @@ func graph(ticks []sample, w int, of func(sample) band, k pen) string {
 			apps, all := scale(b.appsEnd, 2*w), max(1, scale(b.agentsEnd, 2*w))
 			for side, dot := range dots[down] {
 				at := 2*x + side
-				ofAgents, everyOther := at >= apps, (at+down)%2 == 0
-				if at < all && (ofAgents || everyOther) {
+				ofAgents, everyOther, onlyDot := at >= apps, (at+down)%2 == 0, all == 1
+				if at < all && (ofAgents || everyOther || onlyDot) {
 					cell = max(cell, blank) | dot
 					agents = agents || ofAgents
 				}
