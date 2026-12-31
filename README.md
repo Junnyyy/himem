@@ -18,7 +18,7 @@ Run this on a Mac with Apple silicon:
 curl -fsSL https://raw.githubusercontent.com/Junnyyy/himem/main/install.sh | bash
 ```
 
-It installs the latest release and checks that the setup works. Run it again to update himem and to check once more.
+The script installs the latest release and checks that your agents find himem. To update himem or repeat the checks, run the same command again.
 
 To build from source instead, you need Go 1.27.5 or later:
 

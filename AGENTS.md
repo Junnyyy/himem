@@ -17,7 +17,7 @@ Before you commit, run `go run ./tools/check`. It takes about 90 s. In a new clo
 | Add an agent to `state.Agents` and a wait reason to `sched.Reasons`. Do not list them again elsewhere. | `TestReasonsAreComplete` for the reasons |
 | Give a test the Mac, the time, and the folders that it needs. Do not let it read those of its host. | CI, which runs on another model of Mac |
 | Never test against the real `~/.himem`, `~/.claude`, `~/.codex`, or zsh files. Every command takes its folders from `setup.Config`. A test that needs launchd uses a label that starts with `dev.himem.lab.` and removes it. | Nothing |
-| `install.sh` comes from `main`, and runs the himem of the latest release. It reads what `himem install` and `himem doctor` print. Make it work with that release, and change it when the start of such a line changes. | `script_test.go` runs it with the himem of this checkout. Nothing runs it with a release. |
+| `install.sh` comes from `main` but runs the himem of the latest release, and it reads what `himem install` and `himem doctor` print. When you change the start of such a line, make `install.sh` read both the old line and the new one. | `script_test.go`, for the himem of this checkout. Nothing for the latest release. |
 | Say that a value is unknown when himem did not record it. Do not print its zero. | Tests of `internal/top` and `tools/reports` for the values that they list |
 | Explain code with names and structure. Write a comment only for a rule that comes from outside this repository, such as one of macOS, git, or Go, or for a reason that the code cannot show. | Nothing |
 | Values marked *uncalibrated* in the design come from a simulation. Do not describe them as measured. | Nothing |
