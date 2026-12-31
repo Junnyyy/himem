@@ -2,6 +2,8 @@ package top
 
 import (
 	"fmt"
+	"os"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"testing"
@@ -22,7 +24,14 @@ func TestScreens(t *testing.T) {
 	} {
 		s := example(t, c.name)
 		lines := screen(view{State: s}, nil, noon, c.w, c.h, pen{home: sam.home, sessions: sessions{}.meet(s.Jobs)})
-		golden(t, fmt.Sprintf("top-%s-%dx%d.txt", c.name, c.w, c.h), uncoded(strings.Join(lines, "\n"))+"\n")
+		name := fmt.Sprintf("top-%s-%dx%d", c.name, c.w, c.h)
+		golden(t, name+".txt", uncoded(strings.Join(lines, "\n"))+"\n")
+		if *ansi != "" {
+			colour := screen(view{State: s}, nil, noon, c.w, c.h, pen{colour: true, home: sam.home, sessions: sessions{}.meet(s.Jobs)})
+			if err := os.WriteFile(filepath.Join(*ansi, name+".ansi"), []byte(strings.Join(colour, "\n")+"\n"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
 	}
 }
 
