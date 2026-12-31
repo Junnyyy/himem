@@ -277,22 +277,31 @@ A running command cannot receive a new message, because no himem code remains in
 
 A report can hold a password that someone typed as a plain word. No pattern finds such a word, so `tools/reports` does not look for secrets. It rebuilds the report from what is known to be harmless.
 
-- `go run ./tools/reports add FILE` reads the report into the types that himem writes, and saves it in `~/himem-reports`. Numbers stay. A word of a command stays only if it is in a list of tools, subcommands, and common script names. Only spaces and colons end a word, or a part of a password such as `dev` could stay. Every other word becomes a label such as `word3`, the same one in the whole report.
-- A string field without a rule is saved empty. A field that is new in `state.Run` therefore shows nothing until someone writes its rule.
-- Times keep what the tester's clock showed and lose the time zone, which tells where the tester lives.
-- `add` prints none of the words that it replaced, and leaves the received file where it is. That file still holds everything.
-- `go run ./tools/reports show NAME` prints the summary, the failed checks, and the longest waits with the commands that ran meanwhile. Commands that had not ended when the report was made are among them. With a time, such as `"29 Dec 15:00"`, it prints each command that waited or ran within 15 minutes of it.
+- `go run ./tools/reports add FILE` reads the report into the types that himem writes, and saves a copy in `~/himem-reports`.
+- The copy keeps the numbers. It keeps a word of a command only if a list of tools, subcommands, and common script names holds that word. Every other word becomes a label such as `word3`, and the same word gets the same label in the whole report.
+- Only a space or a colon ends a word. If a hyphen did too, `dev` could stay from a password such as `my-dev-pass`.
+- A text field without a rule is saved empty. A field that someone adds to `state.Run` therefore shows nothing until it has a rule.
+- Times keep what the tester's clock showed. The time zone goes, because it tells where the tester lives.
+- `add` prints none of the words that it replaced. It does not change the file that the tester sent, and that file still holds everything.
 
-A saved report stays out of git too, because the times and sizes still describe one person's day. `.githooks/guard` looks in each file for the text of a report, and for what `show` prints. It also refuses every kind of file that is not on its list, because a log can be rewritten: one was once pushed as a `.tsv` in which no search would find a report. It cannot know a row that someone copied into Go code, or a report in UTF-16.
+`go run ./tools/reports show NAME` prints the summary, the failed checks, and the five longest waits. For each wait it names the commands that ran meanwhile, also those that had not ended when the report was made. With a time, such as `"29 Dec 15:00"`, it prints each command that waited or ran within 15 minutes of that time.
+
+The copy stays out of git too, because its times and sizes still describe one person's day. `.githooks/guard` refuses a file that holds text of a report or of `show`. It also refuses every kind of file that is not on its list. A log was once pushed as a `.tsv`, and no search for the text of a report would have found it.
 
 | Where | What it checks |
 |---|---|
 | `.gitignore` | keeps `himem-report*`, `runs.jsonl`, `*.tsv`, and `*.csv` out of `git add -A` |
-| before a commit | every file that the commit would hold |
-| before a push | every commit that the remote does not have yet, so also a file that a later commit deletes |
+| Before a commit | every file that the commit would hold |
+| Before a push | every commit that the remote does not have, so also a file that a later commit deletes |
 | CI, on each push to any branch | the whole history of the branch |
 
-`add` puts the hooks into the `hooks` folder of the clone, which all its worktrees share. `core.hooksPath` would name a folder of the branch, and a branch without that folder would have no guard. A hook that you wrote yourself stays as it is, and `add` stops until you move it. `git commit --no-verify` and `git push --no-verify` skip the hooks. CI then fails, but the file is on GitHub by that time. The guard does not read commit messages or the text of a pull request.
+`add` copies the hooks into the `hooks` folder of the clone, which all worktrees share. The setting `core.hooksPath` would name a folder of the branch instead, and an older branch without that folder would have no guard. If you have a hook of your own there, `add` leaves it alone and stops until you move it.
+
+The guard has these limits:
+
+- `--no-verify` skips the hooks. CI then fails, but the file is on GitHub by that time.
+- The guard does not read commit messages or the text of a pull request.
+- It does not recognise a row that someone copied into Go code, or a report in UTF-16.
 
 ## Getting into the path
 

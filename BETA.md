@@ -79,7 +79,7 @@ himem has no network code. Nothing leaves your Mac unless you send it.
 | The model of your Mac, its memory, and its macOS version | The folder that a command ran in |
 | The result of `himem doctor`, which names your settings files | What is in your settings files, except the name of a setting that himem cannot read |
 
-When your report arrives, we run it through a tool that keeps the numbers and the names of common tools, and replaces every other word. We work with that copy, and neither one goes into the repository. The file that you send still holds your words until we delete it.
+When your report arrives, a tool makes a copy of it for us to work with. The copy keeps the numbers and the names of common tools, and every other word is replaced. Neither your file nor the copy goes into this repository. Your file still holds your words until we delete it.
 
 The report is plain text. A password that was typed as a plain word would be in it, so let your agent check it with the prompt above, or read the list under COMMANDS yourself. Do not send the folder `~/.himem` itself. Its file `installed.json` holds copies of your shell and agent settings, and those can hold secrets.
 
