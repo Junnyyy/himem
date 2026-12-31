@@ -21,13 +21,13 @@ const timeWidth = 7
 
 const (
 	timeCell = iota
+	commandCell
+	stateCell
 	memoryCell
 	figureCell
-	stateCell
 	moreCell
 	meterCell
 	agentCell
-	commandCell
 	folderCell
 	cells
 )
@@ -52,7 +52,7 @@ func grid(w int) [cells]int {
 	}
 	g[commandCell] = max(0, rest)
 	if g[agentCell] > 0 {
-		g[commandCell] = min(30, rest*11/20)
+		g[commandCell] = min(24, rest*11/20)
 		g[folderCell] = rest - g[commandCell] - 2
 	}
 	return g
@@ -145,7 +145,7 @@ func (t table) past(w int, k pen) section {
 
 func runningTable(s state.State, jobs []state.Job, now time.Time, k pen) table {
 	heading, agent := k.agent(s.Jobs)
-	t := table{head: []string{"Running", "memory GB", "cores", "state", "usual", "", heading, "command", "folder"}}
+	t := table{head: []string{"Running", "command", "state", "memory GB", "cores", "usual", "", heading, "folder"}}
 	for _, j := range jobs {
 		p, last := paceOf(j, s.Updated)
 		word := string(p)
@@ -164,19 +164,19 @@ func runningTable(s state.State, jobs []state.Job, now time.Time, k pen) table {
 		if j.Estimate.Duration > 0 {
 			usual = span(j.Estimate.Duration)
 			style := k.well
-			if since(now, j.Started) > j.Estimate.Duration {
+			if p == slow || since(now, j.Started) > j.Estimate.Duration {
 				style = k.held
 			}
 			along = bar(float64(since(now, j.Started))/float64(j.Estimate.Duration), 8, "━", style, k)
 		}
-		t.rows = append(t.rows, []string{span(since(now, j.Started)), memory, k.agents(fmt.Sprintf("%.1f", j.Cores)), word, usual, along, agent(j), j.Command, k.folder(j.Folder)})
+		t.rows = append(t.rows, []string{span(since(now, j.Started)), j.Command, word, memory, k.agents(fmt.Sprintf("%.1f", j.Cores)), usual, along, agent(j), k.folder(j.Folder)})
 	}
 	return t
 }
 
 func waitingTable(s state.State, jobs []state.Job, now time.Time, k pen) table {
 	heading, agent := k.agent(s.Jobs)
-	t := table{head: []string{"Waiting", "needs GB", "starts", "waits for", "", "", heading, "command", "folder"}}
+	t := table{head: []string{"Waiting", "command", "waits for", "needs GB", "starts", "", "", heading, "folder"}}
 	for i, j := range jobs {
 		starts, why := k.dim("unknown"), words.Why(j.Decision.Reason)
 		if i == 0 && why != "" {
@@ -191,13 +191,13 @@ func waitingTable(s state.State, jobs []state.Job, now time.Time, k pen) table {
 		if lacks != itsTurn {
 			lacks = k.held(lacks)
 		}
-		t.rows = append(t.rows, []string{span(since(now, j.Submitted)), fmt.Sprintf("%-4s", gb(j.Estimate.Memory)), starts, lacks, "", "", agent(j), j.Command, k.folder(j.Folder)})
+		t.rows = append(t.rows, []string{span(since(now, j.Submitted)), j.Command, lacks, fmt.Sprintf("%-4s", gb(j.Estimate.Memory)), starts, "", "", agent(j), k.folder(j.Folder)})
 	}
 	return t
 }
 
 func finishedTable(past []state.Past, now time.Time, k pen) table {
-	t := table{head: []string{"Ended", "peak GB", "waited", "result", "ran", "", "agent", "command", "folder"}}
+	t := table{head: []string{"Ended", "command", "result", "peak GB", "waited", "ran", "", "agent", "folder"}}
 	for _, p := range past {
 		result, waited, ran := outcome(p)
 		switch {
@@ -211,7 +211,7 @@ func finishedTable(past []state.Past, now time.Time, k pen) table {
 		if p.Peak > 0 {
 			peak = gb(p.Peak)
 		}
-		t.rows = append(t.rows, []string{coarse(since(now, p.Ended)) + " ago", fmt.Sprintf("%-4s", peak), waited, result, ran, "", short(p.Agent), p.Command, k.folder(p.Folder)})
+		t.rows = append(t.rows, []string{coarse(since(now, p.Ended)) + " ago", p.Command, result, fmt.Sprintf("%-4s", peak), waited, ran, "", short(p.Agent), k.folder(p.Folder)})
 	}
 	return t
 }

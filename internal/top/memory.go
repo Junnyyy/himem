@@ -16,20 +16,33 @@ func holdings(s state.State, waiting []state.Job, w, gap int, k pen) section {
 	soon := expected(s)
 	rest := max(0, free(s.Machine)-soon)
 
-	size, room := k.dim(gb(s.Machine.RAM)+" GB"), "room for "+k.bold(gb(max(0, s.ForAgents)))+" GB more"
+	total, room := gb(s.Machine.RAM)+" GB", "room for "+k.bold(gb(max(0, s.ForAgents)))+" GB"
 	title := k.bold("Memory")
-	if l.time == 0 {
-		size = title + "  " + size
-	}
 	used := fmt.Sprintf("%.1f of %d cores", now.cores, s.Machine.CPUs)
 	if width("agents use "+used) <= max(l.cores, l.memory-22) {
 		used = "agents use " + used
 	}
 	cores := func(n int) string { return bar(now.cores/float64(s.Machine.CPUs), n, "█", k.agents, k) }
 
-	strip, taken := memoryStrip(s, now, soon, l.memory, k)
-	rows := []row{{titleRow, l.line(title, ends(size, room, l.memory), k.bold(used))}, {stripRow, l.line(k.bold("now"), strip, cores(l.cores))}}
-	if len(waiting) > 0 {
+	var rows []row
+	taken := 0
+	oneLine := gap == 0 && l.cores == 0 && l.time > 0
+	if oneLine {
+		if l.memory >= 46 {
+			room += k.dim(" of " + total)
+		}
+		strip, _ := memoryStrip(s, now, soon, l.memory-width(room)-2, k)
+		rows = append(rows, row{stripRow, l.line(title, strip+"  "+room, "")})
+	} else {
+		size := k.dim(total)
+		if l.time == 0 {
+			size = title + "  " + size
+		}
+		strip, end := memoryStrip(s, now, soon, l.memory, k)
+		taken = end
+		rows = append(rows, row{titleRow, l.line(title, ends(size, room+" more", l.memory), k.bold(used))}, row{stripRow, l.line(k.bold("now"), strip, cores(l.cores))})
+	}
+	if !oneLine && len(waiting) > 0 {
 		rows = append(rows, row{nextRow, l.line("next", need(s, waiting[0], taken, l.memory, k), "")})
 	}
 	for _, text := range legend(now, soon, rest, w-l.time, k) {
@@ -45,9 +58,9 @@ func holdings(s state.State, waiting []state.Job, w, gap int, k pen) section {
 		rows = append(rows, row{coresRow, l.line(k.bold("Cores"), text, "")})
 	}
 	want := from(theMac, len(rows))
-	if gap == 0 && len(waiting) > 0 { // a short window has better uses for the line of the next command
+	if gap == 0 { // in a short window the commands come before the rest of the figures
 		for round := range thePast {
-			want[round]--
+			want[round] = 2
 		}
 	}
 	return section{want: want, least: 1, draw: func(n int) []string {
@@ -72,8 +85,8 @@ type row struct {
 const (
 	stripRow = iota
 	titleRow
-	legendRow
 	coresRow
+	legendRow
 	nextRow
 )
 

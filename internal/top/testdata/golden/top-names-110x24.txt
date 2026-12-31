@@ -5,20 +5,20 @@
     next  make needs 3.0 GB                                 ╍╍━━━━━━━━━━━
           ▓ apps and macOS  9.1  █ agents  1.6  ▒ agents soon  1.6  · left  3.7
 
- Running  memory GB    cores  state        usual  session     command                    folder
-     12s   0.6/1.2       2.2  working        40s  A Claude    npm run 构建               …/フロントエンド
-     31s   0.9/1.2       1.7  working        40s  B Codex     npm run build              👩💻 side ❤ project
-     33s   0.1/0.2       1.0  working        40s  C           make                       ~/code/café
+ Running  command                   state      memory GB    cores    usual  session     folder
+     12s  npm run 构建              working     0.6/1.2       2.2      40s  A Claude    …/フロントエンド
+     31s  npm run build             working     0.9/1.2       1.7      40s  B Codex     …/👩💻 side ❤ project
+     33s  make                      working     0.1/0.2       1.0      40s  C           ~/code/café
 
- Waiting   needs GB   starts  waits for           session     command                    folder
-      3s       3.0      ~20s  cores               D Codex     make                       …/evil?[2J?[31m?name
+ Waiting  command                   waits for   needs GB   starts           session     folder
+      3s  make                      cores           3.0      ~20s           D Codex     …/evil?[2J?[31m?name
  First in line: The running commands are expected to need the processor cores.
 
-   Ended    peak GB   waited  result         ran  agent       command                    folder
- 12s ago       2.6     1m05s  exit 0       2m10s  Claude      cargo test                 ~/code/himem
-  3m ago       0.7        0s  exit 101       12s  Claude      cargo clippy               ~/code/himem
-  6m ago        -      2m00s  never ran        -  Codex       npm run build              …/web
- 25m ago       1.1        0s  exit 0       1m00s  OpenCode    tsc                        ~/code/shop/web
+   Ended  command                   result       peak GB   waited      ran  agent       folder
+ 12s ago  cargo test                exit 0          2.6     1m05s    2m10s  Claude      ~/code/himem
+  3m ago  cargo clippy              exit 101        0.7        0s      12s  Claude      ~/code/himem
+  6m ago  npm run build             never ran        -      2m00s        -  Codex       …/web
+ 25m ago  tsc                       exit 0          1.1        0s    1m00s  OpenCode    ~/code/shop/web
 
 
 

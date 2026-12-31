@@ -8,22 +8,22 @@
           ▒ agents soon  1.6     · left  3.7
    Cores  ██████████············  4.6 of 10 cores
 
- Running    cores  state      command
-  14m02s      0.0  idle 9m    npm run dev
-   2m05s      4.2  working    cargo build
-     48s      0.4  slow       pytest
+ Running  command              state        cores
+  14m02s  npm run dev          idle 9m        0.0
+   2m05s  cargo build          working        4.2
+     48s  pytest               slow           0.4
 
- Waiting   starts  waits for  command
-   1m12s   ~1m40s  agents     xcodebuild test
-     20s  unknown  its turn   cargo test
+ Waiting  command              waits for   starts
+   1m12s  xcodebuild test      agents      ~1m40s
+     20s  cargo test           its turn   unknown
  First in line: Other agent commands hold the
  memory it needs, or will need it.
 
-   Ended   waited  result     command
- 12s ago    1m05s  exit 0     cargo test
-  3m ago       0s  exit 101   cargo clippy
-  6m ago    2m00s  never ran  npm run build
- 25m ago       0s  exit 0     tsc
+   Ended  command              result      waited
+ 12s ago  cargo test           exit 0       1m05s
+  3m ago  cargo clippy         exit 101        0s
+  6m ago  npm run build        never ran    2m00s
+ 25m ago  tsc                  exit 0          0s
 
  Earlier  memory           since himem top opened
   1m ago  ⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢝⣿⣭⣍⣉⠉⠉

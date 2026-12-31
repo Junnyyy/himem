@@ -12,7 +12,9 @@ import (
 const (
 	sideBySide = 150 // from here, the Mac and the commands each have a side of the screen
 	between    = 4
-	airy       = 18 // from here, a blank line goes above each section
+	// From these heights, a blank line goes above each section. A narrow window needs more lines
+	// for the same facts.
+	airy, airyNarrow = 18, 24
 )
 
 // screen draws exactly h lines of fewer than w columns.
@@ -65,7 +67,7 @@ func live(s state.State, past trend, now time.Time, w, h int, k pen) []string {
 	waiting, running := split(s.Jobs)
 	lines := header(verdict(s, k), counts(s, running, waiting, now, w, k), w, k)
 	gap := 0
-	if h >= airy {
+	if h >= airyNarrow || h >= airy && ledgerOf(w).cores > 0 {
 		gap = 1
 		lines = append(lines, "")
 	}

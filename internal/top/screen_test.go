@@ -134,6 +134,18 @@ func TestSmallWindowsCountWhatTheyHide(t *testing.T) {
 	}
 }
 
+func TestShortWindowsNameEveryCommandBeforeTheRest(t *testing.T) {
+	s := example(t, "typical")
+	for h := 12; h < 24; h++ {
+		text := strings.Join(shown(s, nil, 40, h), "\n")
+		for _, want := range []string{"npm run dev", "cargo build", "pytest", "xcodebuild test", "cargo test", "room for 2.7 GB", "4.6 of 10 cores"} {
+			if !strings.Contains(text, want) {
+				t.Errorf("40x%d hides %q:\n%s", h, want, text)
+			}
+		}
+	}
+}
+
 // Footprints count compressed memory at full size, so together they can exceed the memory in use.
 func TestLegendShowsWhatWasMeasured(t *testing.T) {
 	s := example(t, "typical")

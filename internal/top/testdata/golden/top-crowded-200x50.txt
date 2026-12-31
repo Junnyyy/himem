@@ -1,50 +1,50 @@
  ● The Mac is fine   7 running, 24 waiting, 3 slowed by other work                                                                                                                       himem   q quit
 
-  Memory  16.0 GB             room for 0.0 GB more   agents use 9.1 of 10 cores     Running  memory GB    cores  state        usual            session     command                   folder
-     now  ▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓█████████████████▒▒▒▒·   █████████████████████████··      7m03s   0.4/1.5       1.3  slow         4m00s  ━━━━━━━━  A Claude    swift test                …/t3-617a81c0
-    next  go test needs 1.8 GB             ╍╍╍╍╍                                      6m16s   0.6/1.5       1.3  working      4m00s  ━━━━━━━━  B Claude    swift test                …/t3-617a81c1
-          ▓ apps and macOS  7.0  █ agents  7.0  ▒ agents soon  1.8  · left  0.2       5m29s   0.8/1.5       1.3  working      4m00s  ━━━━━━━━  C Claude    swift test                …/t3-617a81c2
-                                                                                      4m42s   1.0/1.5       1.3  slow         4m00s  ━━━━━━━━  D Claude    swift test                …/t3-617a81c3
- Earlier  memory            since himem top opened   cores                            3m55s   1.2/1.5       1.3  working      4m00s  ━━━━━━━━  E Claude    swift test                …/t3-617a81c4
-  1m ago  ⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢝⢝⢝⢝⢝⢝⢝⢝⢝⢝⢝⢽⣿⣭⣍⡉⠉⠉        ⣿⣿⣯⣭⣭⣭⣉⣉⣉⠉⠉⠉⠉⠉⠉⠉⠉⠉⠉⠉⠉⠉⠉⠉⠁        3m08s   1.4/1.5       1.3  working      4m00s  ━━━━━━··  F Claude    swift test                …/t3-617a81c5
-  2m ago  ⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢽⣿⣿⣿⣿⣿⣶        ⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣷⣶⣦⡄                  2m21s   1.6/1.9       1.3  slow         4m00s  ━━━━━···  G Claude    swift test                …/t3-617a81c6
+  Memory  16.0 GB             room for 0.0 GB more   agents use 9.1 of 10 cores     Running  command                   state      memory GB    cores    usual            session     folder
+     now  ▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓█████████████████▒▒▒▒·   █████████████████████████··      7m03s  swift test                slow        0.4/1.5       1.3    4m00s  ━━━━━━━━  A Claude    …/t3-617a81c0
+    next  go test needs 1.8 GB             ╍╍╍╍╍                                      6m16s  swift test                working     0.6/1.5       1.3    4m00s  ━━━━━━━━  B Claude    …/t3-617a81c1
+          ▓ apps and macOS  7.0  █ agents  7.0  ▒ agents soon  1.8  · left  0.2       5m29s  swift test                working     0.8/1.5       1.3    4m00s  ━━━━━━━━  C Claude    …/t3-617a81c2
+                                                                                      4m42s  swift test                slow        1.0/1.5       1.3    4m00s  ━━━━━━━━  D Claude    …/t3-617a81c3
+ Earlier  memory            since himem top opened   cores                            3m55s  swift test                working     1.2/1.5       1.3    4m00s  ━━━━━━━━  E Claude    …/t3-617a81c4
+  1m ago  ⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢝⢝⢝⢝⢝⢝⢝⢝⢝⢝⢝⢽⣿⣭⣍⡉⠉⠉        ⣿⣿⣯⣭⣭⣭⣉⣉⣉⠉⠉⠉⠉⠉⠉⠉⠉⠉⠉⠉⠉⠉⠉⠉⠁        3m08s  swift test                working     1.4/1.5       1.3    4m00s  ━━━━━━··  F Claude    …/t3-617a81c5
+  2m ago  ⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢽⣿⣿⣿⣿⣿⣶        ⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣷⣶⣦⡄                  2m21s  swift test                slow        1.6/1.9       1.3    4m00s  ━━━━━···  G Claude    …/t3-617a81c6
   3m ago  ⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⣽⣿⣿⣿⣿⣿⣇⡀       ⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣯⣀⡀
-  4m ago  ⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⣕⣿⣿⣿⣿⣿⣿⣿⣿⣷⣶⣦⣤   ⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣷⣶⣶⣶⣦⣤⣤⣤⣀    Waiting   needs GB   starts  waits for                     session     command                   folder
-  5m ago  ⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢝⢿⢿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿   ⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⡿      3m20s       1.8   unknown  apps                          H Codex     go test                   ~/code/service-00
-  6m ago  ⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢵⣿⣿⣿⣿⣿⣿⠿⠛⠋⠉     ⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⡿⠿⠟⠛⠛⠋⠉⠉⠉⠁          3m13s       1.8   unknown  its turn                      I Codex     go test                   ~/code/service-01
-  7m ago  ⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢽⣿⣿⣿⣿⣿⣧         ⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⡄                   3m06s       1.8   unknown  its turn                      J Codex     go test                   ~/code/service-02
-  8m ago  ⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢽⣿⡿⠿⠛⠋⠁         ⣿⣿⣿⣿⣿⠿⠿⠿⠛⠛⠛⠉⠁                    2m59s       1.8   unknown  its turn                      K Codex     go test                   ~/code/service-03
-  9m ago  ⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢭⣄              ⣿⣭⣄⣀                             2m52s       1.8   unknown  its turn                      L Codex     go test                   ~/code/service-04
- 10m ago  ⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢽⣿⣿⣦⣄⣀          ⣿⣿⣿⣿⣿⣷⣶⣤⣤⣄⣀⣀⡀                    2m45s       1.8   unknown  its turn                      M Codex     go test                   ~/code/service-05
- 11m ago  ⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢽⣿⣿⣿⣿⣿⣿⣿⣶⣶⣤⣄⡀   ⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣷⣶⣶⣶⣦⣤⣤⣤⣀⣀⡀      2m38s       1.8   unknown  its turn                      N Codex     go test                   ~/code/service-06
- 12m ago  ⠁⠁⠁⠁⠁⠁⠁⠁⠁⠁⠁⠁⠁⠁⠁⠁⠁⠁⠁⠁⠁⠁⠁⠁⠁⠁⠁⠉⠉⠉⠉⠉⠉⠉⠉⠉⠉⠉⠉⠉   ⠉⠉⠉⠉⠉⠉⠉⠉⠉⠉⠉⠉⠉⠉⠉⠉⠉⠉⠉⠉⠉⠉⠉⠉⠉⠉⠉      2m31s       1.8   unknown  its turn                      O Codex     go test                   ~/code/service-07
- 13m ago  ⢄⢄⢄⢄⢄⢄⢄⢄⢄⢄⢄⢄⢄⢄⢄⢄⢄⢄⢄⢄⢄⢄⢄⢄⢄⢄⢄⢤⣤⣤⣤⣤⣤⣤⣤⣤⡄      ⣤⣤⣤⣤⣤⣤⣤⣤⣤⣤⣤⣤⣤⣤⣤⣤⣤⣤⣤⣤⡄            2m24s       1.8   unknown  its turn                      P Codex     go test                   ~/code/service-08
- 14m ago  ⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢽⣿⣿⣿⣿⣿⣿⣿⣿⣷⣶⣤    ⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣷⣶⣶⣤⣤⡀       2m17s       1.8   unknown  its turn                      Q Codex     go test                   ~/code/service-09
- 15m ago  ⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢽⣿⣿⣿⣿⣿⣿⡿⠿⠛⠛⠉    ⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⠿⠿⠿⠿⠛⠛⠛⠋⠉⠁        2m10s       1.8   unknown  its turn                      R Codex     go test                   ~/code/service-10
- 16m ago  ⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢽⣿⡿⠛⠉⠁          ⣿⣿⣿⣿⠿⠟⠛⠛⠉⠉⠉                      2m03s       1.8   unknown  its turn                      S Codex     go test                   ~/code/service-11
- 17m ago  ⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢽⣅⡀             ⣯⣍⣁⣀⡀                            1m56s       1.8   unknown  its turn                      T Codex     go test                   ~/code/service-12
- 18m ago  ⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⣿⣿⣿⣷⣶⣤⣀        ⣿⣿⣿⣿⣿⣿⣿⣷⣶⣶⣶⣤⣤⣄⣀⡀                 1m49s       1.8   unknown  its turn                      U Codex     go test                   ~/code/service-13
- 19m ago  ⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⣿⣿⣿⣿⣿⣿⡿⠃       ⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⡿⠋                 1m42s       1.8   unknown  its turn                      V Codex     go test                   ~/code/service-14
- 20m ago  ⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢿⣿⣿⣿⣿⣿⣿⣦⣤⣀⡀    ⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣷⣶⣤⣤⣄⣀⣀⣀⡀          1m35s       1.8   unknown  its turn                      W Codex     go test                   ~/code/service-15
- 21m ago  ⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢵⣵⣷⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿   ⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣶      1m28s       1.8   unknown  its turn                      X Codex     go test                   ~/code/service-16
- 22m ago  ⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢝⢝⢿⣿⣿⣿⣿⣿⣿⣿⣿⠿⠿⠛   ⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⠿⠿⠿⠿⠛⠛⠛⠛⠉      1m21s       1.8   unknown  its turn                      Y Codex     go test                   ~/code/service-17
- 23m ago  ⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⣿⣿⣿⣿⣿⡟⠁       ⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⠛⠉⠉                  1m14s       1.8   unknown  its turn                      Z Codex     go test                   ~/code/service-18
- 24m ago  ⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⣿⣿⣿⣿⠿⠃        ⣿⣿⣿⣿⣿⣿⣿⣿⣿⠿⠿⠛                     1m07s       1.8   unknown  its turn                        Codex     go test                   ~/code/service-19
- 25m ago  ⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢟⡋⠉           ⣟⣛⡛⠉⠉⠉                           1m00s       1.8   unknown  its turn                        Codex     go test                   ~/code/service-20
- 26m ago  ⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢽⣿⣷⣄          ⣿⣿⣿⣿⣶⣦⣄⣀                           53s       1.8   unknown  its turn                        Codex     go test                   ~/code/service-21
- 27m ago  ⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢽⣿⣿⣿⣿⣷⣶⣤⣄⣀⡀   ⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣶⣶⣶⣦⣤⣤⣤⣄⣀⣀⣀⡀             46s       1.8   unknown  its turn                        Codex     go test                   ~/code/service-22
- 28m ago  ⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢵⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿   ⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣶⣶        39s       1.8   unknown  its turn                        Codex     go test                   ~/code/service-23
+  4m ago  ⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⣕⣿⣿⣿⣿⣿⣿⣿⣿⣷⣶⣦⣤   ⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣷⣶⣶⣶⣦⣤⣤⣤⣀    Waiting  command                   waits for   needs GB   starts                     session     folder
+  5m ago  ⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢝⢿⢿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿   ⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⡿      3m20s  go test                   apps            1.8   unknown                     H Codex     ~/code/service-00
+  6m ago  ⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢵⣿⣿⣿⣿⣿⣿⠿⠛⠋⠉     ⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⡿⠿⠟⠛⠛⠋⠉⠉⠉⠁          3m13s  go test                   its turn        1.8   unknown                     I Codex     ~/code/service-01
+  7m ago  ⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢽⣿⣿⣿⣿⣿⣧         ⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⡄                   3m06s  go test                   its turn        1.8   unknown                     J Codex     ~/code/service-02
+  8m ago  ⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢽⣿⡿⠿⠛⠋⠁         ⣿⣿⣿⣿⣿⠿⠿⠿⠛⠛⠛⠉⠁                    2m59s  go test                   its turn        1.8   unknown                     K Codex     ~/code/service-03
+  9m ago  ⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢭⣄              ⣿⣭⣄⣀                             2m52s  go test                   its turn        1.8   unknown                     L Codex     ~/code/service-04
+ 10m ago  ⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢽⣿⣿⣦⣄⣀          ⣿⣿⣿⣿⣿⣷⣶⣤⣤⣄⣀⣀⡀                    2m45s  go test                   its turn        1.8   unknown                     M Codex     ~/code/service-05
+ 11m ago  ⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢽⣿⣿⣿⣿⣿⣿⣿⣶⣶⣤⣄⡀   ⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣷⣶⣶⣶⣦⣤⣤⣤⣀⣀⡀      2m38s  go test                   its turn        1.8   unknown                     N Codex     ~/code/service-06
+ 12m ago  ⠁⠁⠁⠁⠁⠁⠁⠁⠁⠁⠁⠁⠁⠁⠁⠁⠁⠁⠁⠁⠁⠁⠁⠁⠁⠁⠁⠉⠉⠉⠉⠉⠉⠉⠉⠉⠉⠉⠉⠉   ⠉⠉⠉⠉⠉⠉⠉⠉⠉⠉⠉⠉⠉⠉⠉⠉⠉⠉⠉⠉⠉⠉⠉⠉⠉⠉⠉      2m31s  go test                   its turn        1.8   unknown                     O Codex     ~/code/service-07
+ 13m ago  ⢄⢄⢄⢄⢄⢄⢄⢄⢄⢄⢄⢄⢄⢄⢄⢄⢄⢄⢄⢄⢄⢄⢄⢄⢄⢄⢄⢤⣤⣤⣤⣤⣤⣤⣤⣤⡄      ⣤⣤⣤⣤⣤⣤⣤⣤⣤⣤⣤⣤⣤⣤⣤⣤⣤⣤⣤⣤⡄            2m24s  go test                   its turn        1.8   unknown                     P Codex     ~/code/service-08
+ 14m ago  ⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢽⣿⣿⣿⣿⣿⣿⣿⣿⣷⣶⣤    ⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣷⣶⣶⣤⣤⡀       2m17s  go test                   its turn        1.8   unknown                     Q Codex     ~/code/service-09
+ 15m ago  ⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢽⣿⣿⣿⣿⣿⣿⡿⠿⠛⠛⠉    ⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⠿⠿⠿⠿⠛⠛⠛⠋⠉⠁        2m10s  go test                   its turn        1.8   unknown                     R Codex     ~/code/service-10
+ 16m ago  ⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢽⣿⡿⠛⠉⠁          ⣿⣿⣿⣿⠿⠟⠛⠛⠉⠉⠉                      2m03s  go test                   its turn        1.8   unknown                     S Codex     ~/code/service-11
+ 17m ago  ⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢽⣅⡀             ⣯⣍⣁⣀⡀                            1m56s  go test                   its turn        1.8   unknown                     T Codex     ~/code/service-12
+ 18m ago  ⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⣿⣿⣿⣷⣶⣤⣀        ⣿⣿⣿⣿⣿⣿⣿⣷⣶⣶⣶⣤⣤⣄⣀⡀                 1m49s  go test                   its turn        1.8   unknown                     U Codex     ~/code/service-13
+ 19m ago  ⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⣿⣿⣿⣿⣿⣿⡿⠃       ⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⡿⠋                 1m42s  go test                   its turn        1.8   unknown                     V Codex     ~/code/service-14
+ 20m ago  ⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢿⣿⣿⣿⣿⣿⣿⣦⣤⣀⡀    ⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣷⣶⣤⣤⣄⣀⣀⣀⡀          1m35s  go test                   its turn        1.8   unknown                     W Codex     ~/code/service-15
+ 21m ago  ⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢵⣵⣷⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿   ⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣶      1m28s  go test                   its turn        1.8   unknown                     X Codex     ~/code/service-16
+ 22m ago  ⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢝⢝⢿⣿⣿⣿⣿⣿⣿⣿⣿⠿⠿⠛   ⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⠿⠿⠿⠿⠛⠛⠛⠛⠉      1m21s  go test                   its turn        1.8   unknown                     Y Codex     ~/code/service-17
+ 23m ago  ⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⣿⣿⣿⣿⣿⡟⠁       ⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⠛⠉⠉                  1m14s  go test                   its turn        1.8   unknown                     Z Codex     ~/code/service-18
+ 24m ago  ⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⣿⣿⣿⣿⠿⠃        ⣿⣿⣿⣿⣿⣿⣿⣿⣿⠿⠿⠛                     1m07s  go test                   its turn        1.8   unknown                       Codex     ~/code/service-19
+ 25m ago  ⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢟⡋⠉           ⣟⣛⡛⠉⠉⠉                           1m00s  go test                   its turn        1.8   unknown                       Codex     ~/code/service-20
+ 26m ago  ⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢽⣿⣷⣄          ⣿⣿⣿⣿⣶⣦⣄⣀                           53s  go test                   its turn        1.8   unknown                       Codex     ~/code/service-21
+ 27m ago  ⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢽⣿⣿⣿⣿⣷⣶⣤⣄⣀⡀   ⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣶⣶⣶⣦⣤⣤⣤⣄⣀⣀⣀⡀             46s  go test                   its turn        1.8   unknown                       Codex     ~/code/service-22
+ 28m ago  ⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢵⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿   ⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣶⣶        39s  go test                   its turn        1.8   unknown                       Codex     ~/code/service-23
  29m ago  ⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢝⢝⣿⣿⣿⣿⣿⣿⣿⣿⠿⠛   ⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⡿⠿⠟⠛⠛⠉⠉⠉      First in line: Other apps on this Mac are using the memory it needs.
  30m ago  ⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⣿⣿⣿⣿⣿⣿⣿⣿⣤⣀   ⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣦⣤⣄⣀⣀
- 31m ago  ⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿   ⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⠿⠿⠗         Ended    peak GB   waited  result         ran            agent       command                   folder
- 32m ago  ⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⣿⣿⣿⡿⠿⠛⠋⠉⠁    ⣿⣿⣿⣿⣿⣿⣿⠿⠿⠿⠛⠛⠛⠛⠉⠉⠉⠁             12s ago       2.6     1m05s  exit 0       2m10s            Claude      cargo test                ~/code/himem
- 33m ago  ⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⡿⠋⠁          ⡿⠛⠛⠉⠁                           3m ago       0.7        0s  exit 101       12s            Claude      cargo clippy              ~/code/himem
- 34m ago  ⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⣿⣷⣶⣤⣄⣀       ⣿⣿⣿⣶⣶⣶⣤⣤⣤⣄⣀⣀⡀                   6m ago        -      2m00s  never ran        -            Codex       npm run build             …/web
- 35m ago  ⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⣿⣿⣿⣿⣿⣿⣿⣷⠄    ⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣷⣶⠄             25m ago       1.1        0s  exit 0       1m00s            OpenCode    tsc                       ~/code/shop/web
- 36m ago  ⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⣿⣿⣿⣿⣿⣿⣿⡁     ⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣉               59m ago       <0.1       0s  exit 0          4s            Codex       go vet                    ~/code/api
- 37m ago  ⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⣕⣵⣵⣿⣿⣿⣿⣿⣿⣿⣿⣿⣶   ⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣷⣶⣶⣶⣤⣤⣤⣤⣀     1h ago       <0.1       0s  exit 0          4s            Codex       go vet                    ~/code/api
- 38m ago  ⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢝⢿⢿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿   ⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⠿     2h ago       <0.1       0s  exit 0          4s            Codex       go vet                    ~/code/api
- 39m ago  ⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⣿⣿⣿⣿⣿⡿⠟⠛⠉⠉   ⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⡿⠿⠟⠛⠛⠛⠉⠉⠉⠉          3h ago       <0.1       0s  exit 0          4s            Codex       go vet                    ~/code/api
- 40m ago  ⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢽⣿⣿⣿⣿⡏        ⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⡿                     4h ago       <0.1       0s  exit 0          4s            Codex       go vet                    ~/code/api
- 41m ago  ⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢽⠿⠟⠋⠁         ⣿⠿⠿⠿⠛⠛⠛⠉⠉                       5h ago       <0.1       0s  exit 0          4s            Codex       go vet                    ~/code/api
+ 31m ago  ⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿   ⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⠿⠿⠗         Ended  command                   result       peak GB   waited      ran            agent       folder
+ 32m ago  ⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⣿⣿⣿⡿⠿⠛⠋⠉⠁    ⣿⣿⣿⣿⣿⣿⣿⠿⠿⠿⠛⠛⠛⠛⠉⠉⠉⠁             12s ago  cargo test                exit 0          2.6     1m05s    2m10s            Claude      ~/code/himem
+ 33m ago  ⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⡿⠋⠁          ⡿⠛⠛⠉⠁                           3m ago  cargo clippy              exit 101        0.7        0s      12s            Claude      ~/code/himem
+ 34m ago  ⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⣿⣷⣶⣤⣄⣀       ⣿⣿⣿⣶⣶⣶⣤⣤⣤⣄⣀⣀⡀                   6m ago  npm run build             never ran        -      2m00s        -            Codex       …/web
+ 35m ago  ⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⣿⣿⣿⣿⣿⣿⣿⣷⠄    ⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣷⣶⠄             25m ago  tsc                       exit 0          1.1        0s    1m00s            OpenCode    ~/code/shop/web
+ 36m ago  ⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⣿⣿⣿⣿⣿⣿⣿⡁     ⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣉               59m ago  go vet                    exit 0          <0.1       0s       4s            Codex       ~/code/api
+ 37m ago  ⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⣕⣵⣵⣿⣿⣿⣿⣿⣿⣿⣿⣿⣶   ⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣷⣶⣶⣶⣤⣤⣤⣤⣀     1h ago  go vet                    exit 0          <0.1       0s       4s            Codex       ~/code/api
+ 38m ago  ⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢝⢿⢿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿   ⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⠿     2h ago  go vet                    exit 0          <0.1       0s       4s            Codex       ~/code/api
+ 39m ago  ⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⣿⣿⣿⣿⣿⡿⠟⠛⠉⠉   ⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⡿⠿⠟⠛⠛⠛⠉⠉⠉⠉          3h ago  go vet                    exit 0          <0.1       0s       4s            Codex       ~/code/api
+ 40m ago  ⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢽⣿⣿⣿⣿⡏        ⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⡿                     4h ago  go vet                    exit 0          <0.1       0s       4s            Codex       ~/code/api
+ 41m ago  ⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢽⠿⠟⠋⠁         ⣿⠿⠿⠿⠛⠛⠛⠉⠉                       5h ago  go vet                    exit 0          <0.1       0s       4s            Codex       ~/code/api
  42m ago  ⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⣽⣶⣤⡀          ⣿⣿⣶⣶⣤⣄⡀                        and 10 more

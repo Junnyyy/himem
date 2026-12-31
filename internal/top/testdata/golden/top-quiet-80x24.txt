@@ -6,11 +6,11 @@
 
  Nothing is running or waiting. Heavy commands of agents appear here.
 
-   Ended    peak GB   waited  result     agent     command          folder
- 12s ago       2.6     1m05s  exit 0     Claude    cargo test       …/himem
-  3m ago       0.7        0s  exit 101   Claude    cargo clippy     …/himem
-  6m ago        -      2m00s  never ran  Codex     npm run build    …/web
- 25m ago       1.1        0s  exit 0     OpenCode  tsc              …/shop/web
+   Ended  command          result       peak GB   waited  agent     folder
+ 12s ago  cargo test       exit 0          2.6     1m05s  Claude    …/himem
+  3m ago  cargo clippy     exit 101        0.7        0s  Claude    …/himem
+  6m ago  npm run build    never ran        -      2m00s  Codex     …/web
+ 25m ago  tsc              exit 0          1.1        0s  OpenCode  …/shop/web
 
  Earlier  memory           since himem top opened   cores
   1m ago  ⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⣷⣥⣅⣁⠁⠁                ⣷⣶⣦⣤⣤⣤⣀⣀⣀

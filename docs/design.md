@@ -261,7 +261,7 @@ A running command cannot receive a new message, because no himem code remains in
 
 ### What a person can watch
 
-`himem top` shows whether the Mac is fine, what runs and waits, and where the memory goes. Its first column is always a time: how long a command has run or waited, how long ago it ended, and how long ago the memory was as drawn.
+`himem top` shows whether the Mac is fine, what runs and waits, and where the memory goes. Its first column is always a time: how long a command has run or waited, how long ago it ended, and how long ago the memory was as drawn. The command comes right after it.
 
 ```
   Memory  16.0 GB                                room for 2.7 GB more
@@ -277,12 +277,12 @@ A running command cannot receive a new message, because no himem code remains in
 |---|---|---|
 | cyan | what agents hold, or will hold | `█`, `▒`, `━`, and full dots |
 | green | it goes as it should | `●`, `working`, `exit 0`, and a run within its usual time |
-| yellow | slower than it could be, and nothing is wrong | `slow`, what the first in line waits for, `╍`, and a run past its usual time |
+| yellow | slower than it could be, and nothing is wrong | `slow`, what a command waits for other than its turn, `╍`, and a run past its usual time |
 | red | the Mac is in trouble, or a command failed | `▲`, and the exit code |
 
 Everything that is not current or not himem's is dim. The colours are those of the person's own terminal theme, and `NO_COLOR` turns them off. A command that waits its turn has no colour.
 
-The lines of the window are dealt out in one order: the memory, what runs and waits, the last few that ended, and then the past. From 150 columns, the Mac and the commands stand side by side. Below 18 lines, the blank lines and `next` go first. The verdict and the counts are the last to go.
+The lines of the window are dealt out in one order: the memory, what runs and waits, the last few that ended, and then the past. From 150 columns, the Mac and the commands stand side by side. A window below 18 lines, or below 24 when it is narrow, has no blank lines. There the commands come before the legend and `next`, and a narrow one draws the memory in one line, without `next`. The verdict and the counts are the last to go.
 
 ### What a person can send
 
