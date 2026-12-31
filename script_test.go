@@ -46,7 +46,7 @@ func serve(t *testing.T, tag string) *github {
 		case releases + "/download/" + g.latest + "/" + name:
 			w.Write(g.himem)
 		case releases + "/download/" + g.latest + "/checksums.txt":
-			fmt.Fprintf(w, "%s  %s\n", g.sum, name)
+			fmt.Fprintf(w, "%064d  himem\n%s  %s\n", 0, g.sum, name)
 		default:
 			http.NotFound(w, r)
 		}
