@@ -33,7 +33,7 @@ func runsFile(t *testing.T, dir string, runs ...state.Run) {
 func report(t *testing.T, dir, home string) string {
 	t.Helper()
 	var b strings.Builder
-	if err := Report(&b, dir, home, "ok    all is well\n"); err != nil {
+	if err := Report(&b, Mac{Model: "Mac16,12", System: "27.2", CPUs: 10, RAM: 16 * sched.GiB}, dir, home, "ok    all is well\n"); err != nil {
 		t.Fatal(err)
 	}
 	return b.String()
@@ -90,6 +90,9 @@ func TestReport(t *testing.T) {
 	}
 	if !strings.Contains(text, "ok    all is well") || strings.Count(text, `"Command":"cargo test","Family"`) != 6 {
 		t.Error("something is missing in", text)
+	}
+	if !strings.Contains(text, " on Mac16,12, 10 cores, 16.0 GB, macOS 27.2\n") {
+		t.Error("the Mac is missing in", text)
 	}
 	if s := part(text, "STATE"); !json.Valid([]byte(s)) {
 		t.Error("not JSON: ", s)

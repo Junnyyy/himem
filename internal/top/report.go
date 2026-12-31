@@ -28,11 +28,11 @@ import (
 // Report writes what a person can send to the authors of himem: how this Mac is set up, what
 // himem did with the last commands, and the runs themselves. It leaves out folders, and says
 // what else it holds. dir is ~/.himem, and checks is what doctor printed.
-func Report(out io.Writer, dir, home, checks string) error {
+func Report(out io.Writer, m Mac, dir, home, checks string) error {
 	var b bytes.Buffer
 	now := time.Now()
 	fmt.Fprintf(&b, "himem report, %s\n", now.Format("2 January 2006, 15:04"))
-	fmt.Fprintf(&b, "himem %s on %s\n\n", state.Build(), thisMac())
+	fmt.Fprintf(&b, "himem %s on %s\n\n", state.Build(), m)
 	b.WriteString("It holds the first words of each command, which can name projects and scripts.\n" +
 		"A secret that someone typed as a plain word is among them, so read the commands before you send this.\n" +
 		"It holds no flags, no URLs, no output, and no folder that a command ran in.\n")
@@ -89,11 +89,21 @@ func Digest(b io.Writer, runs []state.Run, build string) {
 	commands(b, runs)
 }
 
-func thisMac() string {
-	model, _ := unix.Sysctl("hw.model")
-	system, _ := unix.Sysctl("kern.osproductversion")
-	cpus, ram, _ := mac.Capacity()
-	return fmt.Sprintf("%s, %d cores, %s GB, macOS %s", model, cpus, gb(ram), system)
+type Mac struct {
+	Model, System string
+	CPUs          int
+	RAM           sched.Bytes
+}
+
+func ThisMac() (m Mac) {
+	m.Model, _ = unix.Sysctl("hw.model")
+	m.System, _ = unix.Sysctl("kern.osproductversion")
+	m.CPUs, m.RAM, _ = mac.Capacity()
+	return m
+}
+
+func (m Mac) String() string {
+	return fmt.Sprintf("%s, %d cores, %s GB, macOS %s", m.Model, m.CPUs, gb(m.RAM), m.System)
 }
 
 // history returns the runs that can be read, each with its line.

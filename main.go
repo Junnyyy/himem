@@ -130,7 +130,7 @@ func run() error {
 		if err := c.Doctor(); err != nil {
 			fmt.Fprintln(&checks, err)
 		}
-		return top.Report(os.Stdout, filepath.Join(home, ".himem"), home, checks.String())
+		return top.Report(os.Stdout, top.ThisMac(), filepath.Join(home, ".himem"), home, checks.String())
 	default:
 		return fmt.Errorf("unknown command %q. Run himem help", args[0])
 	}

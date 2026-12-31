@@ -19,6 +19,7 @@ import (
 )
 
 var (
+	testerMac = top.Mac{Model: "Mac16,12", System: "27.2.1", CPUs: 10, RAM: 16 * sched.GiB}
 	paris     = time.FixedZone("", 3600)
 	made      = time.Date(2026, 12, 29, 18, 0, 0, 0, time.UTC)
 	afternoon = time.Date(2026, 12, 29, 15, 0, 0, 0, paris)
@@ -91,7 +92,7 @@ func reportText(t *testing.T, when time.Time, now *state.State, checks string, r
 		write(t, filepath.Join(dir, "state.json"), string(data))
 	}
 	var b strings.Builder
-	if err := top.Report(&b, dir, "/Users/sam", checks); err != nil {
+	if err := top.Report(&b, testerMac, dir, "/Users/sam", checks); err != nil {
 		t.Fatal(err)
 	}
 	first, rest, _ := strings.Cut(b.String(), "\n")
@@ -258,8 +259,8 @@ func TestNumbersSurvive(t *testing.T) {
 	if !slices.Equal(got.Runs, []state.Run{want}) || !got.Made.Equal(made) {
 		t.Errorf("got %+v, made %v", got.Runs, got.Made)
 	}
-	if got.Cores == 0 || got.GB == 0 || got.Mac == "" || got.MacOS == "" {
-		t.Errorf("the Mac is lost: %+v", got)
+	if got := (top.Mac{Model: got.Mac, System: got.MacOS, CPUs: got.Cores, RAM: sched.Bytes(got.GB) * sched.GiB}); got != testerMac {
+		t.Errorf("the Mac is %v, want %v", got, testerMac)
 	}
 }
 
