@@ -1,4 +1,4 @@
- himem  ○ No current figures
+ ○ No current figures                                            himem   q quit
 
  himem last looked 12m ago. These commands had not finished then:
    was running  npm run dev  Claude  ~/code/shop/web
@@ -21,4 +21,4 @@
 
 
 
- q  quit
+

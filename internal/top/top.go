@@ -105,6 +105,7 @@ type dashboard struct {
 	pen  pen
 	data []byte
 	last state.State
+	past trend
 	err  error
 
 	lines []string
@@ -116,7 +117,7 @@ func (d *dashboard) frame(now time.Time, w, h int) string {
 	d.read(now)
 	s := see(d.last, now)
 	d.pen.sessions = d.pen.sessions.meet(s.Jobs)
-	lines := screen(s, d.err, now, w, h, d.pen)
+	lines := screen(s, d.past, d.err, now, w, h, d.pen)
 	redraw := w != d.w || h != d.h
 	var b strings.Builder
 	for i, line := range lines {
@@ -136,6 +137,8 @@ func (d *dashboard) read(now time.Time) {
 	}
 	if d.data == nil || !bytes.Equal(data, d.data) {
 		d.data = data
-		d.last, d.err = parse(data)
+		if d.last, d.err = parse(data); d.err == nil {
+			d.past = d.past.with(sampleOf(d.last))
+		}
 	}
 }

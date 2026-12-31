@@ -11,6 +11,8 @@ import (
 	"github.com/Junnyyy/himem/internal/words"
 )
 
+const itsTurn = "its turn"
+
 // waitsFor completes "waits for" in the dashboard.
 var waitsFor = map[sched.Reason]string{
 	sched.NeedsMemory: "agents",
@@ -19,8 +21,8 @@ var waitsFor = map[sched.Reason]string{
 	sched.NeedsCores:  "cores",
 	sched.TooHot:      "cooling",
 	sched.MemoryShort: "memory",
-	sched.Behind:      "its turn",
-	sched.NotItsTurn:  "its turn",
+	sched.Behind:      itsTurn,
+	sched.NotItsTurn:  itsTurn,
 }
 
 // since counts whole seconds on the clock's own grid, so that every duration on a screen ticks

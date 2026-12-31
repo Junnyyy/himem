@@ -1,0 +1,60 @@
+ ● The Mac is fine                 himem   q quit
+ 3 running, 2 waiting, 1 slowed by other work
+
+  Memory  16.0 GB            room for 2.7 GB more
+     now  ▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓███████▒▒▒▒·········
+    next  xcodebuild test 3.4 GB      ╍╍━━━━━━━
+          ▓ apps and macOS  7.7  █ agents  3.0
+          ▒ agents soon  1.6     · left  3.7
+   Cores  ██████████············  4.6 of 10 cores
+
+ Running    cores  state      command
+  14m02s      0.0  idle 9m    npm run dev
+   2m05s      4.2  working    cargo build
+     48s      0.4  slow       pytest
+
+ Waiting   starts  waits for  command
+   1m12s   ~1m40s  agents     xcodebuild test
+     20s  unknown  its turn   cargo test
+ First in line: Other agent commands hold the
+ memory it needs, or will need it.
+
+   Ended   waited  result     command
+ 12s ago    1m05s  exit 0     cargo test
+  3m ago       0s  exit 101   cargo clippy
+  6m ago    2m00s  never ran  npm run build
+ 25m ago       0s  exit 0     tsc
+
+ Earlier  memory           since himem top opened
+  1m ago  ⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢝⣿⣭⣍⣉⠉⠉
+  2m ago  ⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢵⣿⣿⣿⣿⣿⣶
+  3m ago  ⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢽⣿⣿⣿⣿⣿⣯⡀
+  4m ago  ⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢽⣿⣿⣿⣿⣿⣿⣿⣿⣶⣦⣤⣀⡀
+  5m ago  ⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⠿⠟⠃
+  6m ago  ⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⣿⣿⣿⣿⣿⣿⠿⠛⠋⠉
+  7m ago  ⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⣿⣿⣿⣿⣿⣿
+  8m ago  ⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢵⣿⣿⠿⠟⠋⠁
+  9m ago  ⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢽⣥⡀
+ 10m ago  ⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢽⣿⣿⣦⣤⣀
+ 11m ago  ⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢽⣿⣿⣿⣿⣿⣿⣿⣶⣶⣤⣄⡀
+ 12m ago  ⠁⠁⠁⠁⠁⠁⠁⠁⠁⠁⠁⠁⠁⠁⠁⠁⠁⠁⠉⠉⠉⠉⠉⠉⠉⠉⠉⠉⠉⠉⠉
+ 13m ago  ⢄⢄⢄⢄⢄⢄⢄⢄⢄⢄⢄⢄⢄⢄⢄⢄⢄⢄⢤⣤⣤⣤⣤⣤⣤⣤⣤⣤
+ 14m ago  ⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢽⣿⣿⣿⣿⣿⣿⣿⣿⣿⣶⣤
+ 15m ago  ⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢽⣿⣿⣿⣿⣿⣿⡿⠿⠟⠛⠉
+ 16m ago  ⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⣿⡿⠟⠋⠉
+ 17m ago  ⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⣍⣀
+ 18m ago  ⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⣿⣿⣿⣷⣶⣤⣄
+ 19m ago  ⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢽⣿⣿⣿⣿⣿⣿⠃
+ 20m ago  ⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢽⣿⣿⣿⣿⣿⣿⣦⣤⣀⡀
+ 21m ago  ⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢽⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣷⣶⣤
+ 22m ago  ⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⣿⣿⣿⣿⣿⣿⣿⣿⠿⠿⠛⠋⠉
+ 23m ago  ⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⣿⣿⣿⣿⣿⡟⠉
+ 24m ago  ⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢽⣿⣿⣿⡿⠃
+ 25m ago  ⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢝⡛⠉
+ 26m ago  ⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢽⣿⣷⣄⡀
+ 27m ago  ⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⣿⣿⣿⣿⣷⣶⣤⣄⣀⡀
+ 28m ago  ⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣷⡦
+ 29m ago  ⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⣿⣿⣿⣿⣿⣿⣿⣿⠿⠛⠉⠁
+ 30m ago  ⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢽⣿⣿⣿⣿⣿⣿⣿⣤⣀
+ 31m ago  ⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢽⣿⣿⣿⣿⣿⣿⣿⣿⣿⠿⠂
+ 32m ago  ⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢕⢽⣿⣿⡿⠿⠛⠋⠉⠁

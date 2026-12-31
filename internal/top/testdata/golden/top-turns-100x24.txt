@@ -1,10 +1,9 @@
- himem  ● The Mac is fine, if hot and tight on memory                          1 running, 3 waiting
+ ● The Mac is fine, if hot and tight on memory   1 running, 3 waiting                himem   q quit
 
- Memory  16.0 GB                                                       room for new commands 2.7 GB
- ▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓█████████████▒▒▒▒▒▒▒▒▒·······················
- ▓ apps and macOS  8.6   █ agents now  2.1   ▒ agents soon  1.6   · left  3.7
-
- Processor  ████████············  agents use  4.2 of 10 cores
+  Memory  16.0 GB                                room for 2.7 GB more   agents use 4.2 of 10 cores
+     now  ▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓███████▒▒▒▒▒▒··············   ███████████················
+    next  npm run build needs 3.4 GB                 ╍╍━━━━━━━━━━
+          ▓ apps and macOS  8.6  █ agents  2.1  ▒ agents soon  1.6  · left  3.7
 
  Running  memory GB    cores  state        usual  session     command               folder
    2m05s   2.1/3.0       4.2  working      3m10s  A Codex     cargo build           ~/code/himem
@@ -21,4 +20,5 @@
   3m ago       0.7        0s  exit 101       12s  Claude      cargo clippy          ~/code/himem
   6m ago        -      2m00s  never ran        -  Codex       npm run build         …/web
  25m ago       1.1        0s  exit 0       1m00s  OpenCode    tsc                   ~/code/shop/web
- q  quit
+
+

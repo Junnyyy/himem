@@ -1,4 +1,4 @@
- himem  ○ Idle
+ ○ Idle                                                          himem   q quit
 
  himem last looked 2h ago. It starts by itself with the next heavy command of
  an agent. The memory and processor figures return then.
@@ -21,4 +21,4 @@
 
 
 
- q  quit
+

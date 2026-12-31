@@ -1,12 +1,12 @@
- himem  ● The Mac is fine
- Memory  16.0 GB
- ▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓███████▒▒▒▒·········
- ▓ apps  7.7   █ agents now  3.0
- · left  3.7   ▒ agents soon  1.6
- Processor  █████·····   4.6 of 10 cor…
+ ● The Mac is fine       himem   q quit
+ 3 running, 2 waiting, 1 slowed
+  Memory  16.0 GB  room for 2.7 GB more
+     now  ▓▓▓▓▓▓▓▓▓▓▓▓▓▓█████▒▒▒·······
+          ▓ apps  7.7  █ agents  3.0
+          ▒ soon  1.6  · left  3.7
+   Cores  ██████······  4.6 of 10 cores
  Running  state      command
   14m02s  idle 9m    npm run dev
  and 2 more
  Waiting  2 commands
  Ended  4 commands
- q  quit
