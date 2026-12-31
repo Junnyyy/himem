@@ -29,7 +29,8 @@ Preconditions: a new lab.
 
 ## Gotchas
 
-- The first line says `Running commands may need N GB more than is free`, in red, while `make hold` runs. The lab causes that, not a fault.
+- The first line says `Running commands may need N GB more than is free`, in yellow, while `make hold` runs. The lab causes that, not a fault.
 - The lab draws each character one cell wide. For wide characters, such as Chinese, use a real terminal.
 - `$LAB top` reports a control code that it does not know and exits with 1. If you added one to `internal/top`, teach it to `screen` in `tools/lab/top.go`.
+- An arrow, such as `\x1b[A`, is one key. Escape and then `[` is therefore not possible.
 - If the keys do not end `himem top`, the lab closes it and says so.

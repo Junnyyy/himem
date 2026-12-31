@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os/exec"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -15,6 +16,8 @@ import (
 )
 
 const longestRedraw = 700 * time.Millisecond
+
+var oneKey = regexp.MustCompile(`(?s)\x1b\[[0-?]*[ -/]*[@-~]|\x1bO.|.`)
 
 // top shows himem top on a terminal that script(1) makes, because the lab itself has none.
 func (l lab) top(size, keys string) error {
@@ -62,20 +65,22 @@ exit $status`
 		return err
 	}
 	problem := show("at the start")
-	for _, key := range keys {
-		_, _ = keyboard.Write([]byte(string(key)))
+	for _, key := range oneKey.FindAllString(keys, -1) {
+		_, _ = keyboard.Write([]byte(key))
 		problem = errors.Join(problem, show(fmt.Sprintf("after %q", key)))
 	}
+	end := "closed by the lab"
 	select {
 	case <-ended:
-		fmt.Fprintf(&shown, "--- himem top ended, exit %d\n", cmd.ProcessState.ExitCode())
+		end = strconv.Itoa(cmd.ProcessState.ExitCode())
+		fmt.Fprintf(&shown, "--- himem top ended, exit %s\n", end)
 	default:
 		_ = unix.Kill(-cmd.Process.Pid, unix.SIGTERM)
 		<-ended
 		fmt.Fprintln(&shown, "--- himem top was still open after the last key, so the lab closed it")
 	}
 	fmt.Printf("run %s: %s\n%s", r.number(), r.read("command"), shown.String())
-	return errors.Join(problem, r.write("screens", shown.String()), r.write("screens.ansi", string(output.bytes())))
+	return errors.Join(problem, r.write("screens", shown.String()), r.write("screens.ansi", string(output.bytes())), r.write("exit", end))
 }
 
 type recording struct {
@@ -125,8 +130,8 @@ func screen(output []byte, columns, rows int) (string, error) {
 			code := string(text[i+1 : end+1])
 			i = end
 			var toRow, toColumn int
-			switch at, _ := fmt.Sscanf(code, "[%d;%dH", &toRow, &toColumn); {
-			case at == 2:
+			switch _, notAMove := fmt.Sscanf(code, "[%d;%dH", &toRow, &toColumn); {
+			case notAMove == nil:
 				row, column = min(toRow, rows)-1, min(toColumn, columns)-1
 			case code == "[K":
 				for ; column < columns; column++ {

@@ -75,7 +75,7 @@ Each run is a numbered folder under `~/Library/Caches/himem-lab/evidence/NAME-TI
 | `agent`, `command` | who ran what |
 | `stdout`, `stderr`, `exit`, `took` | how it went |
 | `session-text`, `claude-env` | for `claude`, what the session hook said and what it put in the path |
-| `screens`, `screens.ansi` | for `top`, the screens as text, and the bytes with the colours. These runs have no `exit` |
+| `screens`, `screens.ansi` | for `top`, the screens as text, and the bytes with the colours |
 | `process` | the number and the start time of the process that acted as the agent |
 
 `down.txt`, beside the numbered folders, holds what the last uninstall said. A run that a signal ended, also when `down` sent it, has `signal N` in `exit`.

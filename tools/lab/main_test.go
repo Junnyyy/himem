@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -66,6 +67,7 @@ func TestScreen(t *testing.T) {
 	for name, c := range map[string]struct{ output, want string }{
 		"a line is longestRedraw again": {"\x1b[1;1Hlong line\x1b[K\x1b[1;1Hnew\x1b[K", "new"},
 		"colours do not show":           {"\x1b[2;3H\x1b[32m▓ ok\x1b[m", "\n  ▓ ok"},
+		"bold red is not a move":        {"\x1b[2;1Hab \x1b[1;31mred\x1b[m c", "\nab red c"},
 		"nothing wraps":                 {"\x1b[1;1H1234567890abc", "1234567890"},
 		"a code that has yet to end":    {"ok\x1b[1;", "ok"},
 		"the other screen comes back":   {"$ top\r\n\x1b[?1049h\x1b[3;1Hdashboard\x1b[?1049ldone", "$ top\ndone"},
@@ -76,5 +78,13 @@ func TestScreen(t *testing.T) {
 	}
 	if _, err := screen([]byte("\x1b[5A"), 10, 3); err == nil || !strings.Contains(err.Error(), "[5A") {
 		t.Errorf("a code that it does not know: %v", err)
+	}
+}
+
+func TestAnArrowIsOneKey(t *testing.T) {
+	got := oneKey.FindAllString("?\x1b[A\x1b[1;5C\x1bOP\x1bqé\n", -1)
+	want := []string{"?", "\x1b[A", "\x1b[1;5C", "\x1bOP", "\x1b", "q", "é", "\n"}
+	if !slices.Equal(got, want) {
+		t.Errorf("got %q, want %q", got, want)
 	}
 }
