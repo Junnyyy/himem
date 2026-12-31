@@ -4,6 +4,7 @@ import (
 	"errors"
 	"io"
 	"os"
+	"strings"
 	"testing"
 	"time"
 
@@ -152,5 +153,35 @@ func TestTheStartLineWaitsForAFullPipe(t *testing.T) {
 			}
 		}
 		_, _ = r.Close(), w.Close()
+	}
+}
+
+func TestALineIsWrittenInFullBeforeTheCommandExits(t *testing.T) {
+	const pipeBuf = 512 // poll on macOS calls a pipe writable with this much room, and a longer write then blocks
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Close()
+	defer w.Close()
+	fd := int(w.Fd())
+	if err := unix.SetNonblock(fd, true); err != nil {
+		t.Fatal(err)
+	}
+	for {
+		if _, err := unix.Write(fd, make([]byte, pipeBuf)); err != nil {
+			break
+		}
+	}
+	_ = unix.SetNonblock(fd, false)
+	if _, err := io.ReadFull(r, make([]byte, pipeBuf)); err != nil {
+		t.Fatal(err)
+	}
+	const slow = 200 * time.Millisecond
+	time.AfterFunc(slow, func() { _, _ = io.Copy(io.Discard, r) })
+	start := time.Now()
+	writeLine(fd, strings.Repeat("x", 4*pipeBuf), 5*time.Second)
+	if d := time.Since(start); d < slow {
+		t.Errorf("gave up after %v on a line that took %v to write", d, slow)
 	}
 }
