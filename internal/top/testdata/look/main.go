@@ -12,12 +12,14 @@ import (
 	"encoding/json"
 	"fmt"
 	"maps"
+	"math"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"time"
 
+	"github.com/Junnyyy/himem/internal/sched"
 	"github.com/Junnyyy/himem/internal/top"
 	"github.com/Junnyyy/himem/internal/top/testdata/examples"
 )
@@ -75,7 +77,11 @@ func write(dir, name string, began, now time.Time) error {
 		j := &s.Jobs[i]
 		if !j.Waiting() && began.Sub(j.ProgressAt) < time.Second {
 			j.ProgressAt = now
-			j.Cores += float64(now.Unix()/2%5) / 10
+			wave := math.Sin(since.Seconds() / 25)
+			grown := sched.Bytes(wave * float64(j.Footprint) / 2)
+			j.Cores *= 1 + wave/2
+			j.Footprint += grown
+			s.Machine.Free -= grown
 		}
 		if j.Decision.Wait > 0 {
 			j.Decision.Wait = max(1, j.Decision.Wait-since)
