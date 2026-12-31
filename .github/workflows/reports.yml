@@ -1,6 +1,6 @@
 name: reports
 
-on: [push, pull_request] # a branch without a pull request can hold a report too
+on: [push, pull_request]
 
 permissions: {}
 

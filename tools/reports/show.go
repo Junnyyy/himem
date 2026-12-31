@@ -57,32 +57,34 @@ func load(store, name string) (Report, error) {
 	return r, nil
 }
 
-// entry is a command that ended, or one that had not when the report was made.
 type entry struct {
 	state.Run
-	open bool
+	unfinished bool
 }
 
-// entries adds what RUNS lacks. A command that still waits is often what the tester asks about,
-// and one that still runs can hold the memory.
-func entries(r Report) (all []entry) {
+func entries(r Report) []entry {
+	var all []entry
 	for _, run := range r.Runs {
-		all = append(all, entry{run, false})
+		all = append(all, entry{Run: run})
 	}
-	if r.State == nil {
-		return all
-	}
-	for _, j := range r.State.Jobs {
-		run := state.Run{Command: j.Command, Submitted: j.Submitted, Reason: j.Decision.Reason, Estimate: j.Estimate, Slowed: j.Slowed}
-		if j.Waiting() {
-			run.Wait, run.Stopped = r.State.Updated.Sub(j.Submitted), true
-		} else {
-			run.Wait, run.Duration, run.Peak = j.Started.Sub(j.Submitted), r.State.Updated.Sub(j.Started), j.Highest
-			run.Unscheduled = j.Estimate.Memory == 0 && !j.Decision.Start
-		}
-		all = append(all, entry{run, true})
+	if r.State != nil {
+		all = append(all, unfinishedAtReport(*r.State)...)
 	}
 	return all
+}
+
+func unfinishedAtReport(s state.State) (jobs []entry) {
+	for _, j := range s.Jobs {
+		run := state.Run{Command: j.Command, Submitted: j.Submitted, Reason: j.Decision.Reason, Estimate: j.Estimate, Slowed: j.Slowed}
+		if j.Waiting() {
+			run.Wait, run.Stopped = s.Updated.Sub(j.Submitted), true
+		} else {
+			run.Wait, run.Duration, run.Peak = j.Started.Sub(j.Submitted), s.Updated.Sub(j.Started), j.Highest
+			run.Unscheduled = j.Estimate.Memory == 0 && !j.Decision.Start
+		}
+		jobs = append(jobs, entry{run, true})
+	}
+	return jobs
 }
 
 func (e entry) expected() string {
@@ -147,7 +149,7 @@ func longestWaits(out io.Writer, runs []entry) {
 	}
 	for _, w := range waits[:min(5, len(waits))] {
 		verb := "waited"
-		if w.open && w.Stopped {
+		if w.unfinished && w.Stopped {
 			verb = "still waited after"
 		}
 		fmt.Fprintf(out, "%s  %s %s %s. %s\n", w.Submitted.Format(stamp), w.Command, verb, length(w.Wait), why(w.Reason))
@@ -196,9 +198,15 @@ func timeline(out io.Writer, runs []entry, made time.Time, when string) error {
 	return w.Flush()
 }
 
-// row has a dash for each value that himem did not record.
+func exitCode(exit int) string {
+	if unknown := exit < 0; unknown {
+		return "-"
+	}
+	return fmt.Sprint(exit)
+}
+
 func (e entry) row() []string {
-	expected, ran, exit, peak, free, swap := gb(e.Estimate.Memory), length(e.Duration), fmt.Sprint(e.Exit), gb(e.Peak), gb(e.LowestFree), gb(e.SwapOut)
+	expected, ran, exit, peak, free, swap := gb(e.Estimate.Memory), length(e.Duration), exitCode(e.Exit), gb(e.Peak), gb(e.LowestFree), gb(e.SwapOut)
 	pressure, thermal, slowed, reason := pressures[e.Pressure], thermals[e.Thermal], "no", string(e.Reason)
 	if e.Unscheduled {
 		expected = "unscheduled"
@@ -206,14 +214,11 @@ func (e entry) row() []string {
 	if e.Stopped {
 		ran, exit, peak, free, swap = "never", "-", "-", "-", "-"
 	}
-	if e.open {
+	if e.unfinished {
 		exit, free, swap, pressure, thermal = "-", "-", "-", "", ""
 		if ran += " so far"; e.Stopped {
 			ran = "not yet"
 		}
-	}
-	if e.Exit < 0 {
-		exit = "-"
 	}
 	if e.Slowed {
 		slowed = "yes"

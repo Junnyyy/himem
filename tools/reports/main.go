@@ -97,8 +97,7 @@ func add(out io.Writer, repo, store, file string) error {
 	return nil
 }
 
-// ours is how each file of .githooks starts.
-const ours = "#!/bin/sh\n# himem guard: "
+const guardHeader = "#!/bin/sh\n# himem guard: "
 
 // hooks puts the guard where git looks for hooks. All worktrees share that folder, so the guard
 // also covers a branch that is older than it.
@@ -123,7 +122,7 @@ func hooks(out io.Writer, repo string) error {
 		}
 		path := filepath.Join(dir, name)
 		now, err := os.ReadFile(path)
-		if _, absent := os.Lstat(path); !errors.Is(absent, fs.ErrNotExist) && (err != nil || !bytes.HasPrefix(now, []byte(ours))) {
+		if _, absent := os.Lstat(path); !errors.Is(absent, fs.ErrNotExist) && (err != nil || !bytes.HasPrefix(now, []byte(guardHeader))) {
 			return fmt.Errorf("%s is a hook of your own. Move it away and try again", path)
 		}
 		if !bytes.Equal(now, text) {
