@@ -98,7 +98,7 @@ func (l lab) start(who, command string) (runRecord, error) {
 	if out, err := cmd.CombinedOutput(); err != nil {
 		return r, fmt.Errorf("start %s: %w %s", who, err, out)
 	}
-	if !eventually(10*time.Second, func() bool { return r.read("process") != "" || r.ended() }) {
+	if !r.begins() {
 		return r, fmt.Errorf("run %s did not begin", r.number())
 	}
 	return r, nil
@@ -121,12 +121,8 @@ func actAs(root, dir string) error {
 	signal.Notify(signalsThatEndTheShellToo, unix.SIGHUP, unix.SIGINT, unix.SIGTERM)
 	waitUntilOutsideTheCallersSession()
 	r := runRecord{dir}
-	self, err := mac.ReadUsage(os.Getpid())
-	if err != nil {
-		return r.write("exit", "never started: "+err.Error())
-	}
-	if err := r.write("process", fmt.Sprintf("%d %d", os.Getpid(), self.Start)); err != nil {
-		return err
+	if err := r.recordProcess(); err != nil {
+		return errors.Join(err, r.write("exit", "never started: "+err.Error()))
 	}
 	if err := inheritedLock().Close(); err != nil {
 		return err
@@ -245,12 +241,25 @@ func (l lab) wait(number string) error {
 	return fmt.Errorf("there is no run %s", number)
 }
 
+func (r runRecord) recordProcess() error {
+	self, err := mac.ReadUsage(os.Getpid())
+	if err != nil {
+		return err
+	}
+	return r.write("process", fmt.Sprintf("%d %d", os.Getpid(), self.Start))
+}
+
+func (r runRecord) begins() bool {
+	return eventually(10*time.Second, func() bool { return r.read("process") != "" || r.ended() })
+}
+
 func (r runRecord) ended() bool { return r.read("exit") != "" }
 
 func (r runRecord) finish() error {
+	r.begins()
 	for !r.ended() {
 		if _, on := r.groupIfStillOurs(); !on && !r.ended() {
-			r.print("no exit status, because the process that acts as the agent was killed too")
+			r.print("no exit status, because the process that records it was killed too")
 			return errors.New("the run did not end by itself")
 		}
 		time.Sleep(50 * time.Millisecond)

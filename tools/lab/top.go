@@ -38,6 +38,9 @@ func (l lab) top(size, keys string) error {
 	if err != nil {
 		return err
 	}
+	if err := r.recordProcess(); err != nil {
+		return err
+	}
 	if err := r.write("command", fmt.Sprintf("himem top on %s, keys %q\n", size, keys)); err != nil {
 		return err
 	}
