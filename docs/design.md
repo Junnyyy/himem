@@ -308,6 +308,7 @@ A command that is only in line has no colour. The colours come from the theme of
 - After an update, the old daemon goes on until it has been idle for 5 minutes. Each entry names the version of its daemon.
 - A himem that is broken or missing still gives a report, because that is when one is asked for.
 - Each entry holds what may have slowed the run: the free memory at its start, the lowest free memory until its end, what macOS wrote to swap in that time, and whether other work held the processor.
+- The summary counts commands that used less than half of the memory that himem expected, and at least 1 GB less, because memory held for nothing makes others wait. It counts apart those whose estimate may be right, because free memory fell for another reason, such as work in Docker.
 - The summary counts programs that SIGHUP, SIGINT, or SIGTERM ended apart from errors, because a stopped server is not a failure.
 - Two entries show an agent that misread the queue: a command that was stopped while it waited, and a second copy in the same session of a command that was still waiting.
 

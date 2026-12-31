@@ -1,5 +1,5 @@
 SUMMARY
-7 commands, 29 Dec 13:00 to 29 Dec 18:00
+9 commands, 29 Dec 13:00 to 29 Dec 20:00
 3 waited for 1 s or more: median 30s, longest 1m30s
   2: Other agent commands hold the memory it needs, or will need it.
   1: Another agent has had less of this Mac, so its command goes first.
@@ -15,11 +15,14 @@ How many of the commands:
   1: ran while macOS wrote 256 MB or more to swap
   1: were slowed by other work on the processor
   1: used more memory than himem expected
+  2: used less than half of the memory that himem expected, and at least 1 GB less
+  1: did so while free memory fell for another reason, such as work in Docker
   1: logged by another version of himem
 A command that ran while himem did not answer is not counted anywhere. It said so when it started.
 
 COMMANDS, longest total time first
-TIMES  WAIT, MEDIAN  LONGEST  RUN, MEDIAN  HIGHEST GB  MOST OVER ESTIMATE, GB  COMMAND
-6      10s           1m30s    1m00s        9.0         3.0                     cargo test
-1      0s            0s       1m00s        9.0         0.0                     make ~/code/app
+TIMES  WAIT, MEDIAN  LONGEST  RUN, MEDIAN  HIGHEST GB  MOST OVER ESTIMATE, GB  MOST UNDER, GB  FAR UNDER, TIMES  COMMAND
+6      10s           1m30s    1m00s        9.0         3.0                     1.0             0                 cargo test
+2      0s            0s       1m00s        1.0         0.0                     7.0             2                 pnpm build
+1      0s            0s       1m00s        9.0         -                       -               -                 make ~/code/app
 Lines of runs.jsonl that are damaged: 1

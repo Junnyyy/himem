@@ -4,7 +4,7 @@
 
 ## Sub-features
 
-- `report-summary`: it counts commands, waits, reasons, and failures.
+- `report-summary`: it counts commands, waits, reasons, failures, and commands that used far less memory than himem expected.
 - `report-private`: it leaves out flags, web addresses, output, and folders.
 - `report-broken`: a himem that is damaged still gives a report.
 
