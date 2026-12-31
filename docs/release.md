@@ -9,15 +9,25 @@
 3. Wait until the run asks for a review. Its summary shows the commit and the checksums.
 4. Select **Review deployments**, and approve `release`. You cannot take back a published version.
 
-To do the same in a terminal, run `gh workflow run release.yml -f version=v0.2.0`.
+To do the same in a terminal, run `gh workflow run release.yml -R Junnyyy/himem -f version=v0.2.0`.
 
 To try a change to the workflow, run it on your branch. That run builds and packages himem, and releases nothing.
 
 ## Repair a run that failed
 
 - **Before the tag exists.** Correct the fault on `main`, then start a new run with the same version.
-- **After the tag exists.** Select **Re-run failed jobs** in the same run. A new run refuses a version that has a tag.
-- **`publish` says that a release exists already.** If it is a draft, a stopped run left it. Delete the draft, then select **Re-run failed jobs**.
+- **After the tag exists.** Select **Re-run failed jobs** in the same run. A new run refuses a version that has a tag. GitHub allows a re-run for 30 days. After that, release the next version.
+- **`publish` says that a release exists already, and it is a draft.** A stopped run left it. Delete the draft, then select **Re-run failed jobs**.
+- **`publish` says that a release exists already, and it is public.** Download its archive and check it as below. If both commands pass, the release is good, and only the last check of the run failed. If one fails, delete the release, find out who made it, and release the next version.
+
+	```sh
+	gh release download v0.2.0 -R Junnyyy/himem -p '*.tar.gz'
+	gh release verify-asset v0.2.0 himem_v0.2.0_darwin_arm64.tar.gz -R Junnyyy/himem
+	gh attestation verify himem_v0.2.0_darwin_arm64.tar.gz -R Junnyyy/himem --source-ref refs/heads/main \
+		--signer-workflow Junnyyy/himem/.github/workflows/release.yml
+	```
+
+- **`publish` shows a difference in the files.** Somebody changed the release while it was a draft. Delete the release, find out who did it, and release the next version.
 - **`publish` says that the files can still be changed.** The release is public. Turn on immutable releases as below, then release the next version.
 
 ## Set up the repository once

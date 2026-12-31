@@ -410,15 +410,16 @@ Only the `release` workflow makes a release. A person starts it on GitHub with a
 |---|---|---|
 | `test` | Runs the `ci` workflow on the commit | Reads the code |
 | `build` | Builds himem on macOS and again on Linux | Reads the code |
-| `package` | Stops unless both builds have the same bytes, then makes the archive and `checksums.txt` | Nothing |
+| `package` | Stops unless both builds have the same checksum, then makes the archive and `checksums.txt` | Nothing |
 | `tag` | Waits for approval, then pushes the tag | The key that can push a tag |
 | `publish` | Signs the checksums, then creates the release | Creates releases and attestations |
 
 - **Code from this repository never runs beside a credential.** The jobs that run it can only read. `tag` and `publish` run only `git`, `gh`, and actions of GitHub.
-- **Tests and `govulncheck` run on another machine than the build.** They execute code that is not in himem, and that code cannot reach the binary.
+- **Tests and `govulncheck` run on another machine than the build.** They execute code that is not in himem. If that code took over its machine, it could replace the files that one job leaves for the next. So each job also passes on the checksum as an output, which only that job can set, and the next job compares.
 - **Two systems have to agree on the binary.** A changed runner image would have to change both in the same way. Both use the Go release that `go.mod` names, so the comparison does not find a fault in Go itself.
-- **Write access to the repository is not enough to release.** Only the key can create a tag, only the `release` environment has the key, and the environment takes only `main` and waits for approval. A change reaches `main` only through a pull request.
-- **A release does not change.** With immutable releases on, GitHub refuses new files and a moved tag. `publish` fails when the setting is off. It can find that only after the release is public.
+- **Write access to the repository is not enough to create a tag, and every release needs one.** Only the key can create a tag, only the `release` environment has the key, and the environment takes only `main` and waits for approval. A change reaches `main` only through a pull request.
+- **A release does not change.** With immutable releases on, GitHub refuses new files and a moved tag. At its end, `publish` compares the public files with its own, and checks that the setting is on. It can find a fault only after the release is public.
+- **Write access can still take away.** It is enough to delete a release, or to mark an older one as the latest. The install script then installs that older himem. It is also enough to attach a release to the new tag before `publish` does, in the minute between the two jobs. `publish` then fails.
 - **The attestation covers the binary too.** Install copies the binary without a change, so a person can check the himem that runs on their Mac.
 - **A run on another branch than `main` releases nothing.** It runs `test`, `build`, and `package`, so a change to the workflow can be tried first.
 
