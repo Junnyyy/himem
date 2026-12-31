@@ -1,5 +1,5 @@
  ● The Mac is fine
  3 running, 2 wait…
  Memory  16.0 GB
- ▓▓▓▓▓▓▓▓▓███▒▒····
+ ▓▓▓▓▓▓▓▓▓███▒▒···░
  Running  3 comman…

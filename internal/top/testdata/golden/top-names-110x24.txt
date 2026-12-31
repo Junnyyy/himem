@@ -1,9 +1,9 @@
  ● The Mac is fine   3 running, 1 waiting                                                      himem   q quit
 
-  Memory  16.0 GB                                        room for 2.7 GB more   agents use 4.9 of 10 cores
-     now  ▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓███████▒▒▒▒▒▒▒···············   ██████████████···············
+  Memory  16.0 GB                                      · room for 2.7 GB more   agents use 4.9 of 10 cores
+     now  ▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓███████▒▒▒▒▒▒▒···········░░░░   ██████████████···············
     next  make needs 3.0 GB                                 ╍╍━━━━━━━━━━━
-          ▓ apps and macOS  9.1  █ agents  1.6  ▒ agents soon  1.6  · left  3.7
+          ▓ apps and macOS  9.1  █ agents  1.6  ▒ agents soon  1.6  ░ kept  1.0
 
  Running  command                   state      memory GB    cores    usual  session     folder
      12s  npm run 构建              working     0.6/1.2       2.2      40s  A Claude    …/フロントエンド

@@ -46,12 +46,12 @@ func TestEarlierLeavesOutWhatHimemDidNotSee(t *testing.T) {
 		states = append(states, at(s, ago))
 	}
 	lines := earlierByLabel(t, shown(s, trendOf(states...), 100, 50))
-	for _, minute := range []string{"1m", "2m", "3m", "8m", "9m", "10m"} {
+	for _, minute := range []string{"<1m", "1m", "2m", "7m", "8m", "9m"} {
 		if !strings.Contains(lines[minute], "⣿") {
 			t.Errorf("%s ago has a hole between two samples: %q", minute, lines[minute])
 		}
 	}
-	for _, minute := range []string{"5m", "6m", "12m"} {
+	for _, minute := range []string{"4m", "5m", "11m"} {
 		if line, ok := lines[minute]; ok {
 			t.Errorf("%s ago was not seen, and yet: %q", minute, line)
 		}
@@ -60,7 +60,7 @@ func TestEarlierLeavesOutWhatHimemDidNotSee(t *testing.T) {
 
 func TestEarlierShowsAnIdleProcessorAsSeen(t *testing.T) {
 	s := example(t, "quiet")
-	if got := earlierByLabel(t, shown(s, trendOf(at(s, time.Minute), s), 100, 40))["1m"]; !strings.HasSuffix(got, " ⡅") {
+	if got := earlierByLabel(t, shown(s, trendOf(at(s, time.Minute), s), 100, 40))["<1m"]; !strings.HasSuffix(got, " ⡅") {
 		t.Errorf("no dot for zero cores in %q", got)
 	}
 }
@@ -84,6 +84,20 @@ func TestClockSetBackForgetsThePast(t *testing.T) {
 	s := example(t, "typical")
 	if past := trendOf(at(s, 0), at(s, time.Hour)); len(past) != 1 || !past[0].at.Equal(noon.Add(-time.Hour)) {
 		t.Errorf("it kept a future: %v", past)
+	}
+}
+
+func TestDashboardForgetsAStateThatWasOld(t *testing.T) {
+	now := time.Now()
+	dir := himemDir(t, encode(t, examples.All(now.Add(-20 * time.Minute))["quiet"]))
+	d := dashboard{dir: dir}
+	d.frame(now, 100, 40)
+	if err := os.WriteFile(filepath.Join(dir, "state.json"), encode(t, examples.All(now)["typical"]), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	d.frame(now, 100, 40)
+	if lines := earlierByLabel(t, d.lines); len(lines) != 1 || lines["<1m"] == "" {
+		t.Errorf("it shows times before it was opened: %v", lines)
 	}
 }
 

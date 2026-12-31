@@ -2,6 +2,7 @@ package top
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -10,9 +11,8 @@ import (
 )
 
 const (
-	sideBySideFrom = 150
-	between        = 4
-	margin         = 1
+	between = 4
+	margin  = 1
 	// A narrow window needs more lines for the same facts.
 	blankLinesFrom, blankLinesFromNarrow = 18, 24
 )
@@ -41,17 +41,21 @@ func screen(s view, past trend, fault error, now time.Time, w, h int, k pen) []s
 }
 
 func message(verdict, text string, w int, k pen) []string {
-	return append(append(header(k.bold(verdict), "", w, k), ""), wrap(text, min(w, 76))...)
+	return append(append(header(k.bold(verdict), nil, w, k), ""), wrap(text, min(w, 76))...)
 }
 
-func header(verdict, counts string, w int, k pen) []string {
+// counts holds the same facts in fewer and fewer words. The last one leaves out some, so it only
+// serves a window that has no room for the others on a line of their own.
+func header(verdict string, counts []string, w int, k pen) []string {
 	lines := []string{verdict}
-	switch one := verdict + "   " + counts; {
-	case counts == "":
-	case width(one) <= w:
-		lines = []string{one}
-	default:
-		lines = append(lines, counts)
+	if len(counts) > 0 {
+		one := slices.IndexFunc(counts[:len(counts)-1], func(text string) bool { return width(verdict+"   "+text) <= w })
+		if one >= 0 {
+			lines[0] += "   " + counts[one]
+		} else {
+			own := slices.IndexFunc(counts, func(text string) bool { return width(text) <= w })
+			lines = append(lines, counts[max(own, 0)])
+		}
 	}
 	for _, aside := range []string{k.dim("himem   q quit"), k.dim("q quit")} {
 		if with := ends(lines[0], aside, w); with != lines[0] {
@@ -64,7 +68,7 @@ func header(verdict, counts string, w int, k pen) []string {
 
 func live(s state.State, past trend, now time.Time, w, h int, k pen) []string {
 	waiting, running := split(s.Jobs)
-	lines := header(verdict(s, k), counts(s, running, waiting, now, w, k), w, k)
+	lines := header(verdict(s, k), counts(s, running, waiting, now, k), w, k)
 	gap := 0
 	if h >= blankLinesFromNarrow || h >= blankLinesFrom && ledgerOf(w).cores > 0 {
 		gap = 1
@@ -80,11 +84,11 @@ func live(s state.State, past trend, now time.Time, w, h int, k pen) []string {
 		}
 		return []section{runningTable(s, running, now, k).now(w, k), waitingTable(s, waiting, now, k).now(w, k), ended}
 	}
-	if w < sideBySideFrom {
+	mac := w * 2 / 5
+	if w-mac-between < everyColumn {
 		all := append([]section{holdings(s, waiting, w, gap == 0, k)}, commands(w)...)
 		return append(lines, stack(h, gap, append(all, earlier(s, past, w, k)))...)
 	}
-	mac := w * 2 / 5
 	return append(lines, beside(
 		stack(h, gap, []section{holdings(s, waiting, mac, gap == 0, k), earlier(s, past, mac, k)}),
 		stack(h, gap, commands(w-mac-between)), mac)...)
@@ -98,7 +102,7 @@ func short(agent string) string {
 
 func (k pen) folder(path string) string { return place{home: k.home}.name(path) }
 
-func counts(s state.State, running, waiting []state.Job, now time.Time, w int, k pen) string {
+func counts(s state.State, running, waiting []state.Job, now time.Time, k pen) []string {
 	slowed := 0
 	for _, j := range running {
 		if j.Slowed {
@@ -106,17 +110,14 @@ func counts(s state.State, running, waiting []state.Job, now time.Time, w int, k
 		}
 	}
 	text := fmt.Sprintf("%d running, %d waiting", len(running), len(waiting))
-	if slowed > 0 {
-		aside := fmt.Sprintf("%d slowed", slowed)
-		if long := aside + " by other work"; width(text+", "+long) <= w {
-			aside = long
-		}
-		text += ", " + k.caution(aside)
-	}
 	if age := since(now, s.Updated); age > holds {
-		text += ", last looked " + span(age) + " ago"
+		text += ", seen " + span(age) + " ago"
 	}
-	return text
+	if slowed == 0 {
+		return []string{text, text}
+	}
+	brief := fmt.Sprintf("%d slowed", slowed)
+	return []string{text + ", " + k.caution(brief+" by other work"), text + ", " + k.caution(brief), text}
 }
 
 func verdict(s state.State, k pen) string {

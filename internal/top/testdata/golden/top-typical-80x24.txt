@@ -1,9 +1,9 @@
  ● The Mac is fine   3 running, 2 waiting, 1 slowed by other work        q quit
 
-  Memory  16.0 GB            room for 2.7 GB more   agents use 4.6 of 10 cores
-     now  ▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓███████▒▒▒▒·········   ████████████···············
+  Memory  16.0 GB          · room for 2.7 GB more   agents use 4.6 of 10 cores
+     now  ▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓███████▒▒▒▒·······░░   ████████████···············
     next  xcodebuild test 3.4 GB      ╍╍━━━━━━━
-          ▓ apps and macOS  7.7  █ agents  3.0  ▒ agents soon  1.6  · left  3.7
+          ▓ apps and macOS  7.7  █ agents  3.0  ▒ agents soon  1.6  ░ kept  1.0
 
  Running  command          state      memory GB    cores  session   folder
   14m02s  npm run dev      idle 9m     0.3/0.4       0.0  A Claude  …/shop/web

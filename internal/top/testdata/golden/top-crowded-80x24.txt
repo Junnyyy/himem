@@ -1,9 +1,9 @@
  ● The Mac is fine   7 running, 24 waiting, 3 slowed by other work       q quit
 
-  Memory  16.0 GB            room for 0.0 GB more   agents use 9.1 of 10 cores
+  Memory  16.0 GB          · room for 0.0 GB more   agents use 9.1 of 10 cores
      now  ▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓█████████████████▒▒▒▒▒   █████████████████████████··
     next  go test needs 1.8 GB            ╍╍╍╍╍
-          ▓ apps and macOS  7.0  █ agents  7.0  ▒ agents soon  1.8  · left  0.2
+          ▓ apps and macOS  7.0  █ agents  7.0  ▒ agents soon  1.8  ░ kept  0.2
 
  Running  command          state      memory GB    cores  session   folder
    7m03s  swift test       slow        0.4/1.5       1.3  A Claude  t3-617a81c0

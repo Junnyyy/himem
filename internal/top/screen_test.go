@@ -5,8 +5,10 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Junnyyy/himem/internal/sched"
 	"github.com/Junnyyy/himem/internal/state"
@@ -150,7 +152,7 @@ func TestLegendShowsWhatWasMeasured(t *testing.T) {
 	s.Jobs = s.Jobs[:1]
 	s.Jobs[0].Footprint = 14 * sched.GiB
 	text := uncoded(strings.Join(screen(view{State: s}, nil, nil, noon, 100, 24, pen{}), "\n"))
-	if want := "apps and macOS    -  █ agents 14.0  ▒ agents soon  3.0  · left  1.0"; !strings.Contains(text, want) {
+	if want := "apps and macOS    -  █ agents 14.0  ▒ agents soon  3.0  ░ kept  1.0"; !strings.Contains(text, want) {
 		t.Errorf("no %q in\n%s", want, text)
 	}
 }
@@ -206,7 +208,7 @@ func TestNextCommandAgainstTheRoom(t *testing.T) {
 	for _, c := range []struct {
 		needs       float64
 		fits, lacks bool
-	}{{1, true, false}, {2.6, true, false}, {5, true, true}, {15, true, true}, {40, true, true}} {
+	}{{1, true, false}, {2.6, true, false}, {5, true, true}, {10, true, true}} {
 		first.Estimate.Memory = sched.Bytes(c.needs * float64(sched.GiB))
 		lines := shown(s, nil, 120, 40)
 		next, now := []rune(lineWith(t, lines, "   next  ")), []rune(lineWith(t, lines, "    now  "))
@@ -221,10 +223,69 @@ func TestNextCommandAgainstTheRoom(t *testing.T) {
 		}
 	}
 
+	first.Estimate.Memory = s.ForAgents + 100*sched.MiB
+	if next := lineWith(t, shown(s, nil, 80, 24), "   next  "); !strings.ContainsRune(next, '╍') {
+		t.Errorf("a command that is short of 0.1 GB seems to fit in %q", next)
+	}
+	first.Estimate.Memory = 40 * sched.GiB
+	for _, w := range []int{50, 80, 200} {
+		if next := lineWith(t, shown(s, nil, w, 40), "   next  "); !strings.Contains(next, "needs 40.0 GB, runs alone") {
+			t.Errorf("no size of a command that is larger than the Mac at width %d in %q", w, next)
+		}
+	}
+
+	first.Estimate.Memory = 3 * sched.GiB
 	s.ForAgents = -sched.GiB
 	s.Machine.Free = sched.GiB / 2
 	if next := lineWith(t, shown(s, nil, 120, 40), "   next  "); strings.ContainsRune(next, '━') {
 		t.Errorf("room that does not exist in %q", next)
+	}
+}
+
+func TestAgeOfTheFiguresIsShownWhole(t *testing.T) {
+	s := example(t, "typical")
+	s.Updated = noon.Add(-time.Minute)
+	for w := 40; w < 250; w++ {
+		if text := strings.Join(shown(s, nil, w, 40)[:2], "\n"); !strings.Contains(text, "seen 1m00s ago") {
+			t.Fatalf("at width %d the age is missing or cut:\n%s", w, text)
+		}
+	}
+}
+
+func TestWiderWindowsKeepEveryColumn(t *testing.T) {
+	s := example(t, "typical")
+	for w := 98; w < 250; w++ {
+		text := strings.Join(shown(s, nil, w, 24), "\n")
+		for _, usualOrRan := range []string{"3m10s", "2m10s"} {
+			if !strings.Contains(text, usualOrRan) {
+				t.Fatalf("width %d has no %s:\n%s", w, usualOrRan, text)
+			}
+		}
+	}
+}
+
+func TestLinesStayWhileNumbersGrow(t *testing.T) {
+	s := example(t, "typical")
+	s.Machine.RAM, s.Machine.Free = 192*sched.GiB, 60*sched.GiB
+	place := func(cores float64, held sched.Bytes) (rows []int) {
+		s.Jobs[1].Cores, s.Jobs[1].Footprint = cores, held
+		for i, line := range shown(s, nil, 80, 30) {
+			if strings.Contains(line, "Running  ") || strings.Contains(line, "Waiting  ") {
+				rows = append(rows, i)
+			}
+		}
+		return rows
+	}
+	if few, many := place(1, 90*sched.GiB), place(9.6, 110*sched.GiB); !slices.Equal(few, many) {
+		t.Errorf("the tables moved from %v to %v", few, many)
+	}
+}
+
+func TestOneWaitingCommandSaysWhy(t *testing.T) {
+	s := example(t, "typical")
+	s.Jobs = s.Jobs[:4]
+	if text := strings.Join(shown(s, nil, 80, 24), "\n"); !strings.Contains(text, "First in line: Other agent commands") {
+		t.Errorf("no reason in\n%s", text)
 	}
 }
 

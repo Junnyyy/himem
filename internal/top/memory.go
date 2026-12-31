@@ -12,12 +12,12 @@ import (
 func holdings(s state.State, queue []state.Job, w int, short bool, k pen) section {
 	l, now := ledgerOf(w), sampleOf(s)
 	soon := expected(s)
-	rest := max(0, free(s.Machine)-soon)
 
-	total, room := gb(s.Machine.RAM)+" GB", "room for "+k.bold(gb(max(0, s.ForAgents)))+" GB"
+	total, room := gb(s.Machine.RAM)+" GB", k.dim("·")+" room for "+k.bold(gb(max(0, s.ForAgents)))+" GB"
 	title := k.bold("Memory")
-	used := fmt.Sprintf("%.1f of %d cores", now.cores, s.Machine.CPUs)
-	if width("agents use "+used) <= max(l.cores, l.memory-22) {
+	used, most := usedCores(now.cores, s.Machine.CPUs), width(usedCores(float64(s.Machine.CPUs), s.Machine.CPUs))
+	if most+width("agents use ") <= max(l.cores, l.memory-22) {
+		most += width("agents use ")
 		used = "agents use " + used
 	}
 	cores := func(n int) string { return bar(now.cores/float64(s.Machine.CPUs), n, "█", k.agents, k) }
@@ -43,12 +43,12 @@ func holdings(s state.State, queue []state.Job, w int, short bool, k pen) sectio
 	if !oneLine && len(queue) > 0 {
 		rows = append(rows, row{nextRow, l.line("next", need(s, queue[0], leftFrom, l.memory, k), "")})
 	}
-	for _, text := range legend(now, soon, rest, w-l.time, k) {
+	for _, text := range legend(s, now, soon, w-l.time, k) {
 		rows = append(rows, row{legendRow, l.line("", text, "")})
 	}
 	if l.cores == 0 {
 		text := used
-		if n := min(40, l.memory-width(used)-2); l.time == 0 {
+		if n := min(40, l.memory-most-2); l.time == 0 {
 			text = "Cores  " + used
 		} else if n >= 5 {
 			text = cores(n) + "  " + used
@@ -102,35 +102,54 @@ func memoryStrip(s state.State, now sample, soon sched.Bytes, w int, k pen) (str
 			leftFrom += n
 		}
 	}
-	return strip + k.dim(strings.Repeat("·", w-leftFrom)), leftFrom
+	kept := w - max(leftFrom, keptFrom(s.Machine, w))
+	return strip + k.dim(strings.Repeat("·", w-leftFrom-kept)+strings.Repeat("░", kept)), leftFrom
 }
+
+func usedCores(cores float64, of int) string { return fmt.Sprintf("%.1f of %d cores", cores, of) }
+
+// keptFree is memory that no command gets while another one runs.
+func keptFree(m sched.Machine) sched.Bytes {
+	return m.Free - sched.Room(sched.Snapshot{Machine: m})
+}
+
+func keptFrom(m sched.Machine, w int) int { return scale(1-share(keptFree(m), m.RAM), w) }
 
 // need ends where the memory begins that himem keeps free. Only the part below what is left fits.
 func need(s state.State, j state.Job, leftFrom, w int, k pen) string {
-	kept := s.Machine.Free - sched.Room(sched.Snapshot{Machine: s.Machine})
-	end := scale(1-share(kept, s.Machine.RAM), w)
-	start := max(0, min(scale(1-share(kept+j.Estimate.Memory, s.Machine.RAM), w), end-1))
-	lacks := max(0, min(leftFrom, end)-start)
-	size, space := gb(j.Estimate.Memory)+" GB", start-2
-	name := j.Command + " needs " + size
-	if width(name) > space {
-		name = cut(j.Command, space-width(size)-1) + " " + size
+	needs, kept := " needs "+gb(j.Estimate.Memory)+" GB", keptFree(s.Machine)
+	if j.Estimate.Memory > s.Machine.RAM-kept {
+		needs += ", runs alone"
+		return cut(j.Command, w-width(needs)) + needs
 	}
-	if space < width(size)+5 {
-		name = ""
+	end := keptFrom(s.Machine, w)
+	start := max(0, min(scale(1-share(kept+j.Estimate.Memory, s.Machine.RAM), w), end-1))
+	lacks := 0
+	if j.Estimate.Memory > s.ForAgents { // also when the difference is too small for the scale
+		lacks = min(max(1, leftFrom-start), end-start)
+	}
+	name, space := j.Command+needs, start-2
+	if width(name) > space {
+		size := " " + gb(j.Estimate.Memory) + " GB"
+		if space < width(size)+4 {
+			return cut(j.Command, w-width(needs)) + needs
+		}
+		name = cut(j.Command, space-width(size)) + size
 	}
 	return left(name, start) + k.caution(strings.Repeat("╍", lacks)) + k.agents(strings.Repeat("━", end-start-lacks))
 }
 
-func legend(now sample, soon, rest sched.Bytes, w int, k pen) []string {
+func legend(s state.State, now sample, soon sched.Bytes, w int, k pen) []string {
+	digits := width(gb(s.Machine.RAM))
+	kept := min(keptFree(s.Machine), max(0, free(s.Machine)-soon))
 	apps := gb(now.apps)
 	if now.apps < 0 {
 		apps = "-"
 	}
 	parts := func(appsName, soonName string) []string {
 		return []string{
-			k.apps("▓") + " " + appsName + " " + right(apps, 4), k.agents("█") + " agents " + right(gb(now.agents), 4),
-			k.agents("▒") + " " + soonName + " " + right(gb(soon), 4), k.dim("·") + " left " + right(gb(rest), 4),
+			k.apps("▓") + " " + appsName + " " + right(apps, digits), k.agents("█") + " agents " + right(gb(now.agents), digits),
+			k.agents("▒") + " " + soonName + " " + right(gb(soon), digits), k.dim("░") + " kept " + right(gb(kept), digits),
 		}
 	}
 	long := parts("apps and macOS", "agents soon")
@@ -156,6 +175,13 @@ func coresBand(cpus int) func(sample) band {
 	return func(s sample) band { return band{agentsEnd: s.cores / float64(cpus)} }
 }
 
+func minutesAgo(n int) string {
+	if n == 0 {
+		return "<1m ago"
+	}
+	return fmt.Sprintf("%dm ago", n)
+}
+
 const minutesShown = int(remembered / (ticksPerLine * tick))
 
 func earlier(s state.State, past trend, w int, k pen) section {
@@ -176,7 +202,7 @@ func earlier(s state.State, past trend, w int, k pen) section {
 			label := ""
 			for _, one := range minute {
 				if !one.at.IsZero() {
-					label = k.dim(fmt.Sprintf("%dm ago", i+1))
+					label = k.dim(minutesAgo(i))
 				}
 			}
 			cores := graph(minute, l.cores, coresBand(s.Machine.CPUs), k)

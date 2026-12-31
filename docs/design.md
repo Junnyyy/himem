@@ -264,14 +264,14 @@ A running command cannot receive a new message, because no himem code remains in
 `himem top` shows whether the Mac is fine, what runs and waits, and where the memory goes. Its first column is always a time: how long a command has run or waited, how long ago it ended, and how long ago the memory was as drawn. The command comes right after it.
 
 ```
-  Memory  16.0 GB                                room for 2.7 GB more
-     now  ▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓███████████▒▒▒▒▒▒··············
-    next  xcodebuild test needs 3.4 GB               ╍╍━━━━━━━━━━
+  Memory  16.0 GB                               · room for 2.7 GB more
+     now  ▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓███████████▒▒▒▒▒▒·········░░░░░
+    next  xcodebuild test needs 3.4 GB              ╍╍━━━━━━━━━━
 ```
 
-- **`now` is all memory of the Mac, to scale.** The apps and macOS, what agents hold, what running commands are expected to take, and what is left.
-- **`next` is what the first command in line needs, on the same scale.** It ends where the memory begins that himem keeps free. The solid part is free. The dashes lie below memory that others hold or will need.
-- **`Earlier` is the same scale in the past**, a line for each minute and a row of dots for each 15 s, newest first. Each row is the last sample of its 15 s, so a short peak can be missing. himem draws only what this `himem top` read since it was opened. A sample stands for up to 35 s, because the daemon samples every 30 s while all jobs rest. A time that himem did not see is blank. One dot means zero.
+- **`now` is all memory of the Mac, to scale.** The apps and macOS, what agents hold, what running commands are expected to take, the room for new ones, and what himem keeps free.
+- **`next` is what the first command in line needs, on the same scale.** It ends where the memory begins that himem keeps free. The solid part is free. The dashes lie below memory that others hold or will need, and there is at least one when the command does not fit. A command larger than the Mac has no line, because it runs alone.
+- **`Earlier` is the same scale in the past**, a line for each minute and a row of dots for each 15 s, newest first. Each row is the last sample of its 15 s, so a short peak can be missing. himem draws only what this `himem top` read since it was opened, and not a state that was old by then. A sample stands for up to 35 s, because the daemon samples every 30 s while all jobs rest. A time that himem did not see is blank. One dot means zero.
 
 | Colour | Meaning | Also shown by |
 |---|---|---|
@@ -282,7 +282,7 @@ A running command cannot receive a new message, because no himem code remains in
 
 Everything that is not current or not himem's is dim. The colours are those of the person's own terminal theme, and `NO_COLOR` turns them off. A command that waits its turn has no colour.
 
-The lines of the window are dealt out in one order: the memory, what runs and waits, the last few that ended, and then the past. From 150 columns, the Mac and the commands stand side by side. A window below 18 lines, or below 24 when it is narrow, has no blank lines. There the commands come before the legend and `next`, and a narrow one draws the memory in one line, without `next`. The verdict and the counts are the last to go.
+The lines of the window are dealt out in one order: the memory, what runs and waits, the last few that ended, and then the past. The Mac and the commands stand side by side when the commands keep every column, which is from about 170 columns. A window below 18 lines, or below 24 when it is narrow, has no blank lines. There the commands come before the legend and `next`, and a narrow one draws the memory in one line, without `next`. The verdict and the counts are the last to go.
 
 ### What a person can send
 

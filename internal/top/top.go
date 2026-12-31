@@ -137,7 +137,7 @@ func (d *dashboard) read(now time.Time) {
 	}
 	if d.data == nil || !bytes.Equal(data, d.data) {
 		d.data = data
-		if d.last, d.err = parse(data); d.err == nil {
+		if d.last, d.err = parse(data); d.err == nil && !d.last.Stale(now) {
 			d.past = d.past.with(sampleOf(d.last))
 		}
 	}

@@ -17,7 +17,10 @@ type table struct {
 	note string // explains the first row
 }
 
-const timeWidth = 7
+const (
+	timeWidth   = 7
+	everyColumn = 96 // the least width that shows every fact of a command
+)
 
 const (
 	timeCell = iota
@@ -36,12 +39,12 @@ const (
 // on nothing but w, so no column moves while the numbers change.
 func grid(w int) [cells]int {
 	g := [cells]int{timeCell: timeWidth, memoryCell: 9, figureCell: 7, stateCell: 9, moreCell: 7, meterCell: 8, agentCell: 8}
-	for _, drop := range []struct{ cell, below int }{{meterCell, 110}, {moreCell, 96}, {agentCell, 74}, {memoryCell, 54}, {figureCell, 42}, {stateCell, 30}} {
+	for _, drop := range []struct{ cell, below int }{{meterCell, 110}, {moreCell, everyColumn}, {agentCell, 74}, {memoryCell, 54}, {figureCell, 42}, {stateCell, 30}} {
 		if w < drop.below {
 			g[drop.cell] = 0
 		}
 	}
-	if w >= 96 {
+	if w >= everyColumn {
 		g[agentCell] = 10
 	}
 	rest := w
@@ -112,7 +115,7 @@ func (t table) draw(n, w int, k pen) []string {
 	lines := []string{aligned(head, g)}
 	n--
 	notes := t.notes(w)
-	if n < len(notes)+2 {
+	if n < len(notes)+min(2, len(t.rows)) {
 		notes = nil
 	}
 	n -= len(notes)

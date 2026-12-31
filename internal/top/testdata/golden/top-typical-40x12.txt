@@ -1,7 +1,7 @@
  ● The Mac is fine       himem   q quit
  3 running, 2 waiting, 1 slowed
-  Memory  ▓▓▓▓▓▓██▒···  room for 2.7 GB
-   Cores  ██████······  4.6 of 10 cores
+  Memory  ▓▓▓▓▓██▒·░  · room for 2.7 GB
+   Cores  █████······  4.6 of 10 cores
  Running  command             state
   14m02s  npm run dev         idle 9m
    2m05s  cargo build         working
