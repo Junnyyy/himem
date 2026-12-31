@@ -97,7 +97,7 @@ func screen(s view, fault error, now time.Time, w, h int, k pen) []string {
 		body = append([]string{k.title("○ No figures yet"), ""}, wrap(fault.Error(), min(w, 76))...)
 	case fault != nil:
 		body = append([]string{k.title(k.trouble("▲ No figures")), ""}, wrap(fault.Error(), min(w, 76))...)
-	case stale(s.State, now):
+	case s.State.Stale(now):
 		body = asleep(s, now, w, h-1, k)
 	default:
 		body = live(s.State, now, w, h-1, k)

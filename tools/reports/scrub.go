@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/Junnyyy/himem/internal/sched"
+	"github.com/Junnyyy/himem/internal/state"
 )
 
 type rule func(s *scrubber, text string) string
@@ -18,9 +19,8 @@ var rules = map[string]rule{
 	"Command": (*scrubber).command,
 	"Family":  (*scrubber).command,
 	"Failed":  (*scrubber).doctor,
-	"Agent":   oneOf("Codex", "Claude Code", "OpenCode", "Cursor", "Shell"),
-	"Reason": oneOf(sched.Fits, sched.Alone, sched.Settled, sched.Small, sched.Early, sched.NeedsMemory, sched.NeedsApps,
-		sched.NeedsMac, sched.NeedsCores, sched.TooHot, sched.MemoryShort, sched.Behind, sched.NotItsTurn),
+	"Agent":   oneOf(agentNames()...),
+	"Reason":  oneOf(sched.Reasons...),
 	"Session": matching(session),
 	"Finish":  matching(session),
 	"Active":  matching(session),
@@ -35,6 +35,14 @@ const (
 	// version is that of a Go module, with what the go command adds to it.
 	version = `\(devel\)|unknown|v\d+\.\d+\.\d+(-(alpha|beta|rc)\.\d+)?([-.](0\.)?\d{14}-[0-9a-f]{12})?(\+dirty)?`
 )
+
+func agentNames() []string {
+	names := []string{state.NoAgent}
+	for _, a := range state.Agents {
+		names = append(names, a.Name)
+	}
+	return names
+}
 
 func oneOf[S ~string](allowed ...S) rule {
 	return func(_ *scrubber, text string) string {

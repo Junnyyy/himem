@@ -60,10 +60,10 @@ func status(s view, now time.Time, at place) string {
 	b.WriteString("himem starts the heavy commands of coding agents when this Mac has room.\n")
 	waiting, running := split(s.Jobs)
 	switch {
-	case len(s.Jobs)+s.ended == 0 && stale(s.State, now):
+	case len(s.Jobs)+s.ended == 0 && s.State.Stale(now):
 		b.WriteString(fold("", "Now: himem knows of nothing waiting or running. It last looked "+coarse(since(now, s.Updated))+
 			" ago, and starts by itself with the next heavy command."))
-	case stale(s.State, now):
+	case s.State.Stale(now):
 		b.WriteString(fold("", "himem last looked "+coarse(since(now, s.Updated))+" ago, so what follows is old."))
 		unfinished(&b, waiting, running, s.ended, at)
 	case len(s.Jobs) == 0:
@@ -176,7 +176,7 @@ func progress(b *strings.Builder, s state.State, running []state.Job, now time.T
 		if j.Estimate.Duration > 0 {
 			text += ", usually about " + span(j.Estimate.Duration)
 		}
-		if unscheduled(j) {
+		if j.Unscheduled() {
 			text += ", started without scheduling"
 		}
 		p, last := paceOf(j, s.Updated)

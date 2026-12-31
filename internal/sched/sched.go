@@ -101,6 +101,9 @@ const (
 	NotItsTurn  Reason = "turn"   // it fits, but another session has had less of the Mac
 )
 
+var Reasons = []Reason{Fits, Alone, Settled, Small, Early,
+	NeedsMemory, NeedsApps, NeedsMac, NeedsCores, TooHot, MemoryShort, Behind, NotItsTurn}
+
 // Decision is the verdict on one waiting job. Position is zero when it starts, and can get
 // worse while it waits, because sessions take turns. Wait is zero when the start cannot be
 // predicted. Head and Delays are for Turns.Start.

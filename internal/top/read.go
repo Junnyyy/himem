@@ -20,11 +20,6 @@ import (
 	"github.com/Junnyyy/himem/internal/words"
 )
 
-// The daemon writes at least every 30 s while it has a job, and not at all without one. An older
-// state means that it had nothing to do, that it stopped, or that the Mac was asleep. In each
-// case the figures no longer describe the present.
-const staleAfter = 90 * time.Second
-
 // These two are ordinary answers. Every other error means that there is no answer.
 var (
 	errAbsent = errors.New("himem is not set up for this user: ~/.himem does not exist. Commands start at once, without a queue.")
@@ -32,8 +27,6 @@ var (
 )
 
 func ordinary(err error) bool { return err == errAbsent || err == errUnused }
-
-func stale(s state.State, now time.Time) bool { return now.Sub(s.Updated) > staleAfter }
 
 func load(dir string) ([]byte, error) {
 	data, err := os.ReadFile(filepath.Join(dir, "state.json"))
@@ -83,7 +76,7 @@ type view struct {
 // see leaves the jobs of a stale state out when their own process has ended. It counts them,
 // because a job can outlive that process.
 func see(s state.State, now time.Time) view {
-	if !stale(s, now) {
+	if !s.Stale(now) {
 		return view{State: s}
 	}
 	all := len(s.Jobs)
@@ -123,9 +116,6 @@ func rank(j state.Job) int {
 	}
 	return j.Decision.Position
 }
-
-// unscheduled reports that himem did not admit a running job, and so expects nothing of it.
-func unscheduled(j state.Job) bool { return j.Estimate == sched.Estimate{} }
 
 type pace string
 

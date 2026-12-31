@@ -33,6 +33,8 @@ const (
 	PressureCritical = 4
 )
 
+var PressureNames = map[uint32]string{PressureNormal: "normal", PressureWarning: "warning", PressureCritical: "critical"}
+
 // Values of Reading.Thermal, from libkern/OSThermalNotification.h.
 const (
 	ThermalNominal  = 0
@@ -41,6 +43,10 @@ const (
 	ThermalTrapping = 3
 	ThermalSleeping = 4
 )
+
+var ThermalNames = map[uint64]string{
+	ThermalNominal: "nominal", ThermalModerate: "moderate", ThermalHeavy: "heavy", ThermalTrapping: "trapping", ThermalSleeping: "sleeping",
+}
 
 type Reading struct {
 	Free         sched.Bytes

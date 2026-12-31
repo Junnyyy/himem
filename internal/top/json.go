@@ -92,16 +92,11 @@ func known[T comparable](v T) *T {
 	return &v
 }
 
-var (
-	pressures = map[uint32]string{mac.PressureNormal: "normal", mac.PressureWarning: "warning", mac.PressureCritical: "critical"}
-	thermals  = map[uint64]string{mac.ThermalNominal: "nominal", mac.ThermalModerate: "moderate", mac.ThermalHeavy: "heavy", mac.ThermalTrapping: "trapping", mac.ThermalSleeping: "sleeping"}
-)
-
 func writeJSON(out io.Writer, s state.State, now time.Time) error {
-	d := document{Version: 1, UpdatedAt: known(s.Updated), Current: !stale(s, now), Waiting: []waiting{}, Running: []running{}, Recent: []recent{}}
+	d := document{Version: 1, UpdatedAt: known(s.Updated), Current: !s.Stale(now), Waiting: []waiting{}, Running: []running{}, Recent: []recent{}}
 	if d.Current {
 		m := s.Machine
-		d.Machine = &machine{m.CPUs, m.RAM, m.Free, expected(s), s.ForAgents, m.MemoryShort, m.Hot, known(pressures[s.Pressure]), known(thermals[s.Thermal])}
+		d.Machine = &machine{m.CPUs, m.RAM, m.Free, expected(s), s.ForAgents, m.MemoryShort, m.Hot, known(mac.PressureNames[s.Pressure]), known(mac.ThermalNames[s.Thermal])}
 	}
 	queue, started := split(s.Jobs)
 	for _, j := range queue {
@@ -113,7 +108,7 @@ func writeJSON(out io.Writer, s state.State, now time.Time) error {
 	}
 	for _, j := range started {
 		p, last := paceOf(j, s.Updated)
-		d.Running = append(d.Running, running{command{j.PID, j.Command, j.Folder, j.Agent}, j.Session, unscheduled(j), j.Submitted, j.Started, p, last, j.Cores, j.Footprint, j.Expected(), known(j.Estimate.Duration.Seconds())})
+		d.Running = append(d.Running, running{command{j.PID, j.Command, j.Folder, j.Agent}, j.Session, j.Unscheduled(), j.Submitted, j.Started, p, last, j.Cores, j.Footprint, j.Expected(), known(j.Estimate.Duration.Seconds())})
 	}
 	for _, p := range s.Recent {
 		r := recent{command{p.PID, p.Command, p.Folder, p.Agent}, p.Submitted, known(p.Started), p.Ended, &p.Exit, p.Peak, p.Unscheduled}

@@ -80,7 +80,7 @@ func unfinishedAtReport(s state.State) (jobs []entry) {
 			run.Wait, run.Stopped = s.Updated.Sub(j.Submitted), true
 		} else {
 			run.Wait, run.Duration, run.Peak = j.Started.Sub(j.Submitted), s.Updated.Sub(j.Started), j.Highest
-			run.Unscheduled = j.Estimate.Memory == 0 && !j.Decision.Start
+			run.Unscheduled = j.Unscheduled()
 		}
 		jobs = append(jobs, entry{run, true})
 	}
@@ -123,7 +123,7 @@ func atReport(out io.Writer, s *state.State, made time.Time) {
 		return
 	case len(s.Jobs) == 0:
 		fmt.Fprintln(out, "Nothing ran or waited.")
-	case made.Sub(s.Updated) > 90*time.Second:
+	case s.Stale(made):
 		fmt.Fprintf(out, "himem last wrote this at %s. It may have changed since, or himem had stopped.\n", s.Updated.Format(stamp))
 	}
 	for _, j := range s.Jobs {
@@ -207,7 +207,7 @@ func exitCode(exit int) string {
 
 func (e entry) row() []string {
 	expected, ran, exit, peak, free, swap := gb(e.Estimate.Memory), length(e.Duration), exitCode(e.Exit), gb(e.Peak), gb(e.LowestFree), gb(e.SwapOut)
-	pressure, thermal, slowed, reason := pressures[e.Pressure], thermals[e.Thermal], "no", string(e.Reason)
+	pressure, thermal, slowed, reason := mac.PressureNames[e.Pressure], mac.ThermalNames[e.Thermal], "no", string(e.Reason)
 	if e.Unscheduled {
 		expected = "unscheduled"
 	}
@@ -242,14 +242,6 @@ func moment(when string, made time.Time) (time.Time, error) {
 		}
 	}
 }
-
-var (
-	pressures = map[uint32]string{mac.PressureNormal: "normal", mac.PressureWarning: "warning", mac.PressureCritical: "critical"}
-	thermals  = map[uint64]string{
-		mac.ThermalNominal: "nominal", mac.ThermalModerate: "moderate", mac.ThermalHeavy: "heavy",
-		mac.ThermalTrapping: "trapping", mac.ThermalSleeping: "sleeping",
-	}
-)
 
 func length(d time.Duration) string { return d.Round(time.Second).String() }
 
