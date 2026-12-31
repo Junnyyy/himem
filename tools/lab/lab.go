@@ -110,6 +110,15 @@ func (l lab) furnish(evidence string) error {
 	); err != nil {
 		return err
 	}
+	if err := os.Mkdir(l.at("agents"), 0o700); err != nil {
+		return err
+	}
+	for who := range ways {
+		// himem knows an agent by the name of its process.
+		if err := os.WriteFile(l.at("agents", who), self, 0o700); err != nil {
+			return err
+		}
+	}
 	for name, text := range homeFiles {
 		path := filepath.Join(l.home(), name)
 		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {

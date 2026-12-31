@@ -91,21 +91,7 @@ func (l lab) start(who, command string) (taken, error) {
 	if err := r.write("command", command+"\n"); err != nil {
 		return r, err
 	}
-	// The name of the process is what himem goes by, so each agent has a copy with its name.
-	agent := l.at("agents", who)
-	if _, err := os.Stat(agent); err != nil {
-		self, err := os.ReadFile(l.at("lab"))
-		if err != nil {
-			return r, err
-		}
-		if err := os.MkdirAll(l.at("agents"), 0o700); err != nil {
-			return r, err
-		}
-		if err := os.WriteFile(agent, self, 0o700); err != nil {
-			return r, err
-		}
-	}
-	if out, err := exec.Command(agent, detach, l.root, r.dir).CombinedOutput(); err != nil {
+	if out, err := exec.Command(l.at("agents", who), detach, l.root, r.dir).CombinedOutput(); err != nil {
 		return r, fmt.Errorf("start %s: %w %s", who, err, out)
 	}
 	return r, nil
