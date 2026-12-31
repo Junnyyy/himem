@@ -20,7 +20,7 @@ curl -fsSL https://raw.githubusercontent.com/Junnyyy/himem/main/install.sh | bas
 
 The script installs the latest release and checks that your agents find himem. To update himem or repeat the checks, run the same command again.
 
-To check that the himem on your Mac came from this repository, use the [GitHub CLI](https://cli.github.com):
+To check that the himem on your Mac came from this repository, use the [GitHub CLI](https://cli.github.com), version 2.102.0 or later. An older version also accepts some other workflows and branches.
 
 ```sh
 gh attestation verify ~/.himem/bin/himem --repo Junnyyy/himem --source-ref refs/heads/main \

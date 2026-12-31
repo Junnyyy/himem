@@ -404,26 +404,31 @@ In every state, the script then runs `himem install` and `himem doctor`. Install
 
 ### How a release is made
 
-Only the `release` workflow makes a release. A person starts it on GitHub with a version, and another click approves the result. [Release himem](release.md) lists the steps and the settings of the repository that the rules below need.
+A person starts the `release` workflow on GitHub with a version, and the owner of the repository approves the result. [Release himem](release.md) lists the steps, and the settings of the repository that the rules below need.
 
 | Job | What it does | What it can reach |
 |---|---|---|
 | `test` | Runs the `ci` workflow on the commit | Reads the code |
-| `build` | Builds himem on macOS and again on Linux | Reads the code |
+| `build-macos`, `build-linux` | Build himem, each on its own system | Read the code |
 | `package` | Stops unless both builds have the same checksum, then makes the archive and `checksums.txt` | Nothing |
 | `tag` | Waits for approval, then pushes the tag | The key that can push a tag |
 | `publish` | Signs the checksums, then creates the release | Creates releases and attestations |
 
-- **Code from this repository never runs beside a credential.** The jobs that run it can only read. `tag` and `publish` run only `git`, `gh`, and actions of GitHub.
-- **Tests and `govulncheck` run on another machine than the build.** They execute code that is not in himem. If that code took over its machine, it could replace the files that one job leaves for the next. So each job also passes on the checksum as an output, which only that job can set, and the next job compares.
+- **Code from this repository never runs beside a credential that can write.** The jobs that run it can only read. `tag` and `publish` run only `git`, `gh`, and actions of GitHub.
+- **Each job checks what it gets.** Every job of a run can replace the files that one job leaves for the next, and `test` executes code that is not in himem. So a job also passes on the checksum as an output, which only that job can set, and the next job compares.
 - **Two systems have to agree on the binary.** A changed runner image would have to change both in the same way. Both use the Go release that `go.mod` names, so the comparison does not find a fault in Go itself.
-- **Write access to the repository is not enough to create a tag, and every release needs one.** Only the key can create a tag, only the `release` environment has the key, and the environment takes only `main` and waits for approval. A change reaches `main` only through a pull request.
-- **A release does not change.** With immutable releases on, GitHub refuses new files and a moved tag. At its end, `publish` compares the public files with its own, and checks that the setting is on. It can find a fault only after the release is public.
-- **Write access can still take away.** It is enough to delete a release, or to mark an older one as the latest. The install script then installs that older himem. It is also enough to attach a release to the new tag before `publish` does, in the minute between the two jobs. `publish` then fails.
+- **Write access to the repository is not enough to create a tag, and every release needs one.** Only a deploy key can create a tag. The repository has one, only the `release` environment holds it, and the environment takes only `main` and waits for approval. A change reaches `main` only through a pull request.
+- **The files and the tag of a release do not change.** Immutable releases lock both. The title, the notes, and the mark for the latest release stay open to change.
+- **`publish` checks the public release.** It compares the files with its own, because a release is a draft for some seconds and a draft is not locked. It also checks that immutable releases are on. It finds a fault only after the release is public.
 - **The attestation covers the binary too.** Install copies the binary without a change, so a person can check the himem that runs on their Mac.
-- **A run on another branch than `main` releases nothing.** It runs `test`, `build`, and `package`, so a change to the workflow can be tried first.
+- **A run on another branch than `main` releases nothing.** It runs every job before `tag`, so a change to the workflow can be tried first.
 
-The owner of the repository can turn all of this off. The rules protect against a stolen account with write access and against a changed action or runner. They do not protect against the owner's account.
+Someone with write access, or with a stolen account that has it, can still do harm in these ways:
+
+- They can delete a release, or mark an older one as the latest. The install script then installs that older himem.
+- They can attach a release of their own to a new tag in the minute before `publish` does. They can also change the draft. `publish` then fails, but the install script has no way to know, and installs their file until the owner deletes the release. The attestation does not match that file.
+
+The owner of the repository can turn all of this off, so nothing here protects against a stolen owner's account.
 
 ## Modules
 

@@ -24,18 +24,14 @@ jobs:
     permissions:
       contents: read
 
-  build:
-    strategy:
-      matrix:
-        os: [macos-26, ubuntu-latest]
-    runs-on: ${{ matrix.os }}
+  build-macos:
+    runs-on: macos-26
     timeout-minutes: 10
     permissions:
       contents: read
     outputs:
-      macOS: ${{ steps.build.outputs.macOS }}
-      Linux: ${{ steps.build.outputs.Linux }}
-    steps:
+      checksum: ${{ steps.build.outputs.checksum }}
+    steps: &build
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -65,7 +61,7 @@ jobs:
         run: |
           go build -trimpath -ldflags="-s -w" -o himem .
           test "$(go version -m himem | awk '$1 == "mod" {print $3}')" = "$VERSION"
-          echo "$RUNNER_OS=$(shasum -a 256 himem)" >> "$GITHUB_OUTPUT"
+          echo "checksum=$(shasum -a 256 himem)" >> "$GITHUB_OUTPUT"
       - name: Signature that macOS needs to run it
         if: runner.os == 'macOS'
         run: codesign --verify --strict himem
@@ -77,8 +73,17 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
+  build-linux:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    outputs:
+      checksum: ${{ steps.build.outputs.checksum }}
+    steps: *build
+
   package:
-    needs: build
+    needs: [build-macos, build-linux]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions: {}
@@ -90,8 +95,8 @@ jobs:
           name: himem
       - name: Both runners built these bytes
         env:
-          ON_MACOS: ${{ needs.build.outputs.macOS }}
-          ON_LINUX: ${{ needs.build.outputs.Linux }}
+          ON_MACOS: ${{ needs.build-macos.outputs.checksum }}
+          ON_LINUX: ${{ needs.build-linux.outputs.checksum }}
         run: |
           sha256sum --check <<< "$ON_MACOS"
           sha256sum --check <<< "$ON_LINUX"
