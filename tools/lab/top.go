@@ -14,8 +14,7 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// drawn is longer than himem top takes to answer a key or to draw its first screen.
-const drawn = 700 * time.Millisecond
+const longestRedraw = 700 * time.Millisecond
 
 // top shows himem top on a terminal that script(1) makes, because the lab itself has none.
 func (l lab) top(size, keys string) error {
@@ -56,7 +55,7 @@ exit $status`
 	show := func(when string) error {
 		select {
 		case <-ended:
-		case <-time.After(drawn):
+		case <-time.After(longestRedraw):
 		}
 		text, err := screen(output.bytes(), columns, rows)
 		fmt.Fprintf(&shown, "--- %s\n%s\n", when, text)
@@ -96,8 +95,6 @@ func (r *recording) bytes() []byte {
 	return bytes.Clone(r.data.Bytes())
 }
 
-// screen returns what a terminal shows after this output. It knows the few codes that himem top
-// uses, and reports any other one, because it could then show something else than a terminal.
 func screen(output []byte, columns, rows int) (string, error) {
 	blank := func() [][]rune {
 		grid := make([][]rune, rows)
@@ -122,7 +119,7 @@ func screen(output []byte, columns, rows int) (string, error) {
 			for end < len(text) && (text[end] < '@' || text[end] > '~') {
 				end++
 			}
-			if end >= len(text) { // the rest has not come yet
+			if end >= len(text) {
 				return draw(grid), unknown
 			}
 			code := string(text[i+1 : end+1])

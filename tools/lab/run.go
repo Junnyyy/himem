@@ -21,52 +21,48 @@ import (
 )
 
 type way struct {
-	mark  string // the variable that himem knows the agent by
-	flag  string
-	hooks bool // the PATH comes from a session hook in settings.json
+	agentVariable       string
+	flag                string
+	pathFromSessionHook bool
 }
 
 var ways = map[string]way{
-	"claude":   {mark: "CLAUDECODE=1", flag: "-c", hooks: true},
-	"codex":    {mark: "CODEX_THREAD_ID=lab", flag: "-lc"},
-	"opencode": {mark: "OPENCODE=1", flag: "-c"},
+	"claude":   {agentVariable: "CLAUDECODE=1", flag: "-c", pathFromSessionHook: true},
+	"codex":    {agentVariable: "CODEX_THREAD_ID=lab", flag: "-lc"},
+	"opencode": {agentVariable: "OPENCODE=1", flag: "-c"},
 	"person":   {flag: "-c"},
 }
 
-// The two steps between `LAB run` and the shell. himem takes the outermost agent among the
-// ancestors of a command for its session. The one that called the lab must not be among them, so
-// the process that acts as the agent first gets away from its caller.
 const (
 	detach = "detach"
 	act    = "act"
 )
 
-// taken is one run of a command, and the folder with its evidence.
-type taken struct{ dir string }
+type runRecord struct{ dir string }
 
-func (r taken) read(name string) string {
+func (r runRecord) read(name string) string {
 	data, _ := os.ReadFile(filepath.Join(r.dir, name))
 	return strings.TrimRight(string(data), "\n")
 }
 
-func (r taken) write(name, text string) error {
+func (r runRecord) write(name, text string) error {
 	return os.WriteFile(filepath.Join(r.dir, name), []byte(text), 0o600)
 }
 
-func (r taken) number() string { return filepath.Base(r.dir) }
+func (r runRecord) number() string { return filepath.Base(r.dir) }
 
-func (l lab) runs() []taken {
+func (l lab) runs() []runRecord {
 	dirs, _ := filepath.Glob(l.at("evidence", "[0-9]*"))
-	var runs []taken
+	var runs []runRecord
 	for _, dir := range dirs {
-		runs = append(runs, taken{dir})
+		runs = append(runs, runRecord{dir})
 	}
 	return runs
 }
 
-func (l lab) record(who string) (taken, error) {
+func (l lab) record(who string) (runRecord, error) {
 	for n := 1; ; n++ {
-		r := taken{l.at("evidence", strconv.Itoa(n))}
+		r := runRecord{l.at("evidence", strconv.Itoa(n))}
 		if err := os.Mkdir(r.dir, 0o700); err == nil {
 			return r, r.write("agent", who+"\n")
 		} else if !errors.Is(err, fs.ErrExist) {
@@ -80,9 +76,9 @@ func (l lab) environment(more ...string) []string {
 		"USER=" + os.Getenv("USER"), "LOGNAME=" + os.Getenv("USER"), "SHELL=/bin/zsh", "LANG=en_US.UTF-8", "TERM=xterm-256color"}, more...)
 }
 
-func (l lab) start(who, command string) (taken, error) {
+func (l lab) start(who, command string) (runRecord, error) {
 	if _, ok := ways[who]; !ok {
-		return taken{}, fmt.Errorf("%q is not an agent of the lab. %s", who, usage)
+		return runRecord{}, fmt.Errorf("%q is not an agent of the lab. %s", who, usage)
 	}
 	r, err := l.record(who)
 	if err != nil {
@@ -104,10 +100,8 @@ func leaveCaller(exe string, args []string) error {
 }
 
 func actAs(root, dir string) error {
-	for os.Getppid() != 1 {
-		time.Sleep(time.Millisecond)
-	}
-	r := taken{dir}
+	waitUntilOutsideTheCallersSession()
+	r := runRecord{dir}
 	self, err := mac.ReadUsage(os.Getpid())
 	if err != nil {
 		return r.write("exit", "never started: "+err.Error())
@@ -125,24 +119,34 @@ func actAs(root, dir string) error {
 	if err := os.Rename(filepath.Join(dir, "exit.part"), filepath.Join(dir, "exit")); err != nil {
 		return err
 	}
-	// What the command left behind stays in this process group. The group has a sure owner for
-	// down only as long as this process lives.
+	leadGroupUntilOthersEnd()
+	return nil
+}
+
+func waitUntilOutsideTheCallersSession() {
+	const launchd = 1
+	for os.Getppid() != launchd {
+		time.Sleep(time.Millisecond)
+	}
+}
+
+func leadGroupUntilOthersEnd() {
 	for {
-		others, _ := exec.Command("/usr/bin/pgrep", "-g", strconv.Itoa(os.Getpid())).Output()
-		if len(strings.Fields(string(others))) <= 1 {
-			return nil
+		members, _ := exec.Command("/usr/bin/pgrep", "-g", strconv.Itoa(os.Getpid())).Output()
+		if len(strings.Fields(string(members))) <= 1 {
+			return
 		}
 		time.Sleep(time.Second)
 	}
 }
 
-func (l lab) shell(r taken) (end string, err error) {
+func (l lab) shell(r runRecord) (end string, err error) {
 	w, prelude := ways[r.read("agent")], ""
 	env := l.environment()
-	if w.mark != "" {
-		env = l.environment(w.mark)
+	if w.agentVariable != "" {
+		env = l.environment(w.agentVariable)
 	}
-	if w.hooks {
+	if w.pathFromSessionHook {
 		if prelude, err = l.beginSession(r, env); err != nil {
 			return "", err
 		}
@@ -173,7 +177,7 @@ func (l lab) shell(r taken) (end string, err error) {
 
 // beginSession does what Claude Code does at the start of a session: it runs the hooks of
 // settings.json, and later puts what they wrote to the env file in front of each command.
-func (l lab) beginSession(r taken, env []string) (prelude string, err error) {
+func (l lab) beginSession(r runRecord, env []string) (prelude string, err error) {
 	data, err := os.ReadFile(l.at("home", ".claude", "settings.json"))
 	if err != nil {
 		return "", err
@@ -201,8 +205,7 @@ func (l lab) beginSession(r taken, env []string) (prelude string, err error) {
 	return r.read("claude-env") + "\n", nil
 }
 
-// group is the process group of the run, as long as the process that leads it is still the same.
-func (r taken) group() (pid int, ok bool) {
+func (r runRecord) groupIfStillOurs() (pid int, ok bool) {
 	var start uint64
 	if _, err := fmt.Sscan(r.read("process"), &pid, &start); err != nil {
 		return 0, false
@@ -220,12 +223,12 @@ func (l lab) wait(number string) error {
 	return fmt.Errorf("there is no run %s", number)
 }
 
-func (r taken) ended() bool { return r.read("exit") != "" }
+func (r runRecord) ended() bool { return r.read("exit") != "" }
 
-func (r taken) finish() error {
+func (r runRecord) finish() error {
 	begun := eventually(10*time.Second, func() bool { return r.read("process") != "" || r.ended() })
 	for !r.ended() {
-		if _, on := r.group(); !on && !r.ended() || !begun {
+		if _, on := r.groupIfStillOurs(); !on && !r.ended() || !begun {
 			r.print("no exit status, because the run was stopped from outside")
 			return errors.New("the run did not end by itself")
 		}
@@ -235,7 +238,7 @@ func (r taken) finish() error {
 	return nil
 }
 
-func (r taken) glance() error {
+func (r runRecord) glance() error {
 	if eventually(3*time.Second, r.ended) {
 		return r.finish()
 	}
@@ -243,7 +246,7 @@ func (r taken) glance() error {
 	return nil
 }
 
-func (r taken) print(end string) {
+func (r runRecord) print(end string) {
 	fmt.Printf("run %s, %s: %s\n", r.number(), r.read("agent"), r.read("command"))
 	for _, stream := range []string{"stdout", "stderr"} {
 		if text := r.read(stream); text != "" {
@@ -253,10 +256,9 @@ func (r taken) print(end string) {
 	fmt.Println("--- " + end)
 }
 
-// stopRuns ends what the runs left running, and nothing else.
 func (l lab) stopRuns() error {
 	for _, r := range l.runs() {
-		group, on := r.group()
+		group, on := r.groupIfStillOurs()
 		if !on {
 			continue
 		}

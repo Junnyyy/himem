@@ -49,26 +49,26 @@ func TestCallersAtOnceGetTheirOwnRun(t *testing.T) {
 }
 
 func TestARunWithoutItsProcessHasNoGroup(t *testing.T) {
-	r := taken{t.TempDir()}
-	if _, ok := r.group(); ok {
+	r := runRecord{t.TempDir()}
+	if _, ok := r.groupIfStillOurs(); ok {
 		t.Error("a run that has not begun has a group")
 	}
 	const longAgo = 1
 	if err := r.write("process", fmt.Sprint(os.Getpid(), longAgo)); err != nil {
 		t.Fatal(err)
 	}
-	if _, ok := r.group(); ok {
+	if _, ok := r.groupIfStillOurs(); ok {
 		t.Error("a process that took the number of the old one passed for it")
 	}
 }
 
 func TestScreen(t *testing.T) {
 	for name, c := range map[string]struct{ output, want string }{
-		"a line is drawn again":       {"\x1b[1;1Hlong line\x1b[K\x1b[1;1Hnew\x1b[K", "new"},
-		"colours do not show":         {"\x1b[2;3H\x1b[32m▓ ok\x1b[m", "\n  ▓ ok"},
-		"nothing wraps":               {"\x1b[1;1H1234567890abc", "1234567890"},
-		"a code that has yet to end":  {"ok\x1b[1;", "ok"},
-		"the other screen comes back": {"$ top\r\n\x1b[?1049h\x1b[3;1Hdashboard\x1b[?1049ldone", "$ top\ndone"},
+		"a line is longestRedraw again": {"\x1b[1;1Hlong line\x1b[K\x1b[1;1Hnew\x1b[K", "new"},
+		"colours do not show":           {"\x1b[2;3H\x1b[32m▓ ok\x1b[m", "\n  ▓ ok"},
+		"nothing wraps":                 {"\x1b[1;1H1234567890abc", "1234567890"},
+		"a code that has yet to end":    {"ok\x1b[1;", "ok"},
+		"the other screen comes back":   {"$ top\r\n\x1b[?1049h\x1b[3;1Hdashboard\x1b[?1049ldone", "$ top\ndone"},
 	} {
 		if got, err := screen([]byte(c.output), 10, 3); err != nil || got != c.want {
 			t.Errorf("%s: got %q, %v, want %q", name, got, err, c.want)
