@@ -15,19 +15,17 @@ import (
 
 const Greeting = "ok 1\n"
 
-// enter takes the lock that tells the daemon that this command waits. It stays in place right up to
-// exec, including on fail-open.
-func enter(root string) (queue int, ok bool) {
+func admit(root, label string, say func(string)) bool {
+	// Leave the lock in place right up to exec, including on fail-open.
 	q, err := open(root+"/queue", unix.O_RDONLY|unix.O_CLOEXEC|unix.O_NONBLOCK|unix.O_NOFOLLOW, 0)
 	if err != nil {
-		return -1, false
+		return false
 	}
 	cwd, _ := unix.Getwd()
 	lk := unix.Flock_t{Type: unix.F_RDLCK, Start: int64(os.Getpid())<<44 | project(cwd), Len: 1}
-	return q, unix.FcntlFlock(uintptr(q), unix.F_SETLK, &lk) == nil
-}
-
-func admit(root, label string, say func(string)) bool {
+	if unix.FcntlFlock(uintptr(q), unix.F_SETLK, &lk) != nil {
+		return false
+	}
 	for range 4 {
 		fd := ring(root, label)
 		if fd < 0 {

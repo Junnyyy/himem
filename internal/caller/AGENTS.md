@@ -9,4 +9,4 @@
 - A tool installed as a script can name an interpreter that is missing. `execve` then reports that the script does not exist, so `missingInterpreter` looks for the cause.
 - A caller rings at most four times. If the daemon dies after the fourth ring, the caller starts its command without scheduling. A test that kills the daemon more than three times must start new commands after every third kill.
 - To make a write to stderr slow, run six loops of `dd` and `sync` on the same disk. Load on the processor alone does not do it. An exit drops a write that is still going on. An exec did not drop one in about 4,000 runs.
-- Everything that the shim does after a signal happens while `admit` still runs. Test a change there with a full stderr, and let the daemon grant a turn or die during the wait.
+- Do not make a stopped command wait for room in a full stderr. During that wait the daemon can start it or die, and lines that already wait for room come out beside "never started". Two reviews found such cases.

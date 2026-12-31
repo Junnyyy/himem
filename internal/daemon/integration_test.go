@@ -70,7 +70,7 @@ func TestCommands(t *testing.T) {
 	}
 	for name, check := range map[string]func(*lab){
 		"restart": restart, "order": order, "signals": signals, "crash": crash, "nested": nested, "orphan": orphan,
-		"pipe": pipeline, "head": head, "burst": burst, "exec": execution, "stderr": stderr, "bypass": bypass, "unchanged": unchanged, "limits": limits, "late": lateReader, "stop and grant": stopAndGrant, "stop and crash": stopAndCrash,
+		"pipe": pipeline, "head": head, "burst": burst, "exec": execution, "stderr": stderr, "bypass": bypass, "unchanged": unchanged, "limits": limits, "slow write": slowWrite,
 		"cancel": cancel, "retry": retried, "leftover": leftover, "delegate": delegated, "log": logged, "server": served,
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -474,19 +474,6 @@ func execution(l *lab) {
 	}
 }
 
-func (l *lab) fill(w *os.File) {
-	fd := int(w.Fd())
-	must(l.t, unix.SetNonblock(fd, true))
-	for {
-		if _, err := unix.Write(fd, make([]byte, 4096)); err == unix.EAGAIN {
-			break
-		} else if err != nil {
-			l.t.Fatal(err)
-		}
-	}
-	must(l.t, unix.SetNonblock(fd, false))
-}
-
 func stderr(l *lab) {
 	for _, full := range []bool{true, false} {
 		r, w, err := os.Pipe()
@@ -494,7 +481,16 @@ func stderr(l *lab) {
 		defer w.Close()
 		if full {
 			defer r.Close()
-			l.fill(w)
+			fd := int(w.Fd())
+			must(l.t, unix.SetNonblock(fd, true))
+			for {
+				if _, err := unix.Write(fd, make([]byte, 4096)); err == unix.EAGAIN {
+					break
+				} else if err != nil {
+					l.t.Fatal(err)
+				}
+			}
+			must(l.t, unix.SetNonblock(fd, false))
 		} else {
 			r.Close()
 		}
@@ -626,84 +622,34 @@ func limits(l *lab) {
 	}
 }
 
-func lateReader(l *lab) {
-	_, release := l.block()
-	must(l.t, os.Remove(l.dir+"/real/npx"))
-	for _, last := range []struct {
-		tool, says string
-		exit       int
-	}{{"make", "never started", 143}, {"npx", "command not found", 127}} {
-		r, w, err := os.Pipe()
-		must(l.t, err)
-		l.fill(w)
-		c := l.cmd(last.tool, "late")
-		c.Stderr = w
-		l.launch(c)
-		must(l.t, w.Close())
-		if last.tool == "make" {
-			l.queued(c.Process.Pid)
-			must(l.t, c.Process.Signal(unix.SIGTERM))
-		}
-		time.Sleep(200 * time.Millisecond)
-		text, err := io.ReadAll(r)
-		must(l.t, err)
-		r.Close()
-		c.Wait()
-		if got := strings.TrimLeft(string(text), "\x00"); c.ProcessState.ExitCode() != last.exit || !strings.Contains(got, last.says) {
-			l.t.Errorf("%s: %v, stderr %q lacks %q", last.tool, c.ProcessState, got, last.says)
-		}
-	}
-	release()
-}
-
-func stopAndGrant(l *lab) {
-	_, release := l.block()
-	pid := l.stopSlowly(release)
-	eventually(l.t, "the stopped command", func() bool {
-		for _, p := range l.state().Recent {
-			if p.PID == pid {
-				if !p.Started.IsZero() {
-					l.t.Error("never ran, but is listed as started", p)
-				}
-				return true
-			}
-		}
-		return false
-	})
-}
-
-func stopAndCrash(l *lab) {
-	_, release := l.block()
-	l.stopSlowly(func() {
-		must(l.t, l.daemon.Process.Kill())
-		l.daemon.Wait()
-	})
-	release()
-}
-
-// stopSlowly stops a queued command while its stderr is full, and calls meanwhile before it reads.
-func (l *lab) stopSlowly(meanwhile func()) int {
+func slowWrite(l *lab) {
+	const pipeBuf = 512 // poll on macOS calls a pipe writable with this much room, and a longer write then blocks
+	deep := l.dir + strings.Repeat("/"+strings.Repeat("d", 200), 3)
+	must(l.t, os.MkdirAll(deep, 0700))
+	must(l.t, os.WriteFile(deep+"/npx", []byte("#!/no/such/interpreter\n"), 0700))
 	r, w, err := os.Pipe()
 	must(l.t, err)
 	defer r.Close()
-	l.fill(w)
-	c := l.cmd("make", "victim")
+	fd := int(w.Fd())
+	must(l.t, unix.SetNonblock(fd, true))
+	for err == nil {
+		_, err = unix.Write(fd, make([]byte, pipeBuf))
+	}
+	must(l.t, unix.SetNonblock(fd, false))
+	_, err = io.ReadFull(r, make([]byte, pipeBuf))
+	must(l.t, err)
+	c := l.cmd("npx", "tool")
+	c.Env = append(c.Env, "PATH="+l.dir+"/bin:"+deep)
 	c.Stderr = w
 	l.launch(c)
 	must(l.t, w.Close())
-	l.queued(c.Process.Pid)
-	must(l.t, c.Process.Signal(unix.SIGTERM))
-	time.Sleep(50 * time.Millisecond)
-	meanwhile()
-	time.Sleep(150 * time.Millisecond)
+	time.Sleep(200 * time.Millisecond)
 	text, err := io.ReadAll(r)
 	must(l.t, err)
 	c.Wait()
-	got := strings.TrimLeft(string(text), "\x00")
-	if c.ProcessState.ExitCode() != 143 || strings.Count(got, "\n") != 1 || !strings.Contains(got, "never started") {
-		l.t.Errorf("%v, stderr %q", c.ProcessState, got)
+	if c.ProcessState.ExitCode() != 126 || !strings.HasSuffix(string(text), "no such file or directory\n") {
+		l.t.Errorf("%v, stderr %q", c.ProcessState, strings.TrimLeft(string(text), "\x00"))
 	}
-	return c.Process.Pid
 }
 
 // cancel stops several waiting commands at once, as an agent does. A dying process loses its lock
