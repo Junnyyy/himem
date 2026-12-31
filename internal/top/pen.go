@@ -1,7 +1,6 @@
 package top
 
-// A pen writes for one person's terminal. The ANSI colours follow their own theme and work in
-// Terminal.app. Every meaning also has a word or a shape.
+// The ANSI colours follow the theme of the terminal.
 type pen struct {
 	colour   bool
 	home     string

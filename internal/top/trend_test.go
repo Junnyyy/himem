@@ -29,8 +29,6 @@ func earlierByLabel(t *testing.T, lines []string) map[string]string {
 	return found
 }
 
-const sampledAtRest = 30 * time.Second
-
 func at(s state.State, ago time.Duration) state.State {
 	s.Updated = noon.Add(-ago)
 	return s
@@ -39,7 +37,7 @@ func at(s state.State, ago time.Duration) state.State {
 func TestEarlierLeavesOutWhatHimemDidNotSee(t *testing.T) {
 	s := example(t, "typical")
 	var states []state.State
-	for ago := 10 * time.Minute; ago >= 0; ago -= sampledAtRest {
+	for ago := 10 * time.Minute; ago >= 0; ago -= state.SampledAtRest {
 		if ago <= 7*time.Minute && ago >= 4*time.Minute {
 			continue
 		}

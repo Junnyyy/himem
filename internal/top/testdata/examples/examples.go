@@ -102,8 +102,7 @@ func fresh(now time.Time) map[string]state.State {
 	}
 }
 
-// Before returns made-up states of the minutes before s, oldest first.
-func Before(s state.State, minutes int) (past []state.State) {
+func MadeUpPast(s state.State, minutes int) (past []state.State) {
 	for ago := time.Duration(minutes) * time.Minute; ago > 0; ago -= 15 * time.Second {
 		at := ago.Minutes()
 		if unseen := at > 11 && at < 13; unseen {

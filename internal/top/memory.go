@@ -10,7 +10,7 @@ import (
 )
 
 func holdings(s state.State, queue []state.Job, w int, short bool, k pen) section {
-	l, now := ledgerOf(w), sampleOf(s)
+	l, now := scaleColumnsOf(w), sampleOf(s)
 	soon := expected(s)
 
 	total, room := gb(s.Machine.RAM)+" GB", k.dim("·")+" room for "+k.bold(gb(max(0, s.ForAgents)))+" GB"
@@ -55,16 +55,16 @@ func holdings(s state.State, queue []state.Job, w int, short bool, k pen) sectio
 		}
 		rows = append(rows, row{coresRow, l.line(k.bold("Cores"), text, "")})
 	}
-	want := wantFrom(theMac, len(rows))
+	lines := linesFrom(theMac, len(rows))
 	if short {
 		for round := range thePast {
-			want[round] = figuresBeforeCommands
+			lines[round] = figuresBeforeCommands
 		}
 	}
-	return section{want: want, least: 1, draw: func(n int) []string {
+	return section{linesByRound: lines, leastOrNone: 1, draw: func(n int) []string {
 		kept := slices.Clone(rows)
-		for last := nextRow; len(kept) > max(1, n); last-- {
-			kept = slices.DeleteFunc(kept, func(r row) bool { return r.kind == last })
+		for least := nextRow; len(kept) > max(1, n); least-- {
+			kept = slices.DeleteFunc(kept, func(r row) bool { return r.importance == least })
 		}
 		var lines []string
 		for _, r := range kept {
@@ -75,20 +75,21 @@ func holdings(s state.State, queue []state.Job, w int, short bool, k pen) sectio
 }
 
 type row struct {
-	kind int
-	text string
+	importance importance
+	text       string
 }
 
-// Most important first: holdings leaves rows out from the end.
+type importance int
+
 const (
-	stripRow = iota
+	stripRow importance = iota
 	titleRow
 	coresRow
 	legendRow
 	nextRow
-
-	figuresBeforeCommands = 2
 )
+
+const figuresBeforeCommands = 2
 
 func memoryStrip(s state.State, now sample, soon sched.Bytes, w int, k pen) (strip string, leftFrom int) {
 	held := memoryBand(s.Machine.RAM)(now)
@@ -108,27 +109,23 @@ func memoryStrip(s state.State, now sample, soon sched.Bytes, w int, k pen) (str
 
 func usedCores(cores float64, of int) string { return fmt.Sprintf("%.1f of %d cores", cores, of) }
 
-// keptFree is memory that no command gets while another one runs.
-func keptFree(m sched.Machine) sched.Bytes {
-	return m.Free - sched.Room(sched.Snapshot{Machine: m})
-}
+func keptFrom(m sched.Machine, w int) int { return scale(1-share(m.Floor(), m.RAM), w) }
 
-func keptFrom(m sched.Machine, w int) int { return scale(1-share(keptFree(m), m.RAM), w) }
-
-// need ends where the memory begins that himem keeps free. Only the part below what is left fits.
 func need(s state.State, j state.Job, leftFrom, w int, k pen) string {
-	needs, kept := " needs "+gb(j.Estimate.Memory)+" GB", keptFree(s.Machine)
+	needs, kept := " needs "+gb(j.Estimate.Memory)+" GB", s.Machine.Floor()
 	if j.Estimate.Memory > s.Machine.RAM-kept {
 		needs += ", runs alone"
 		return cut(j.Command, w-width(needs)) + needs
 	}
-	end := keptFrom(s.Machine, w)
-	start := max(0, min(scale(1-share(kept+j.Estimate.Memory, s.Machine.RAM), w), end-1))
+	keptStart := keptFrom(s.Machine, w)
+	start := max(0, min(scale(1-share(kept+j.Estimate.Memory, s.Machine.RAM), w), keptStart-1))
 	lacks := 0
-	if j.Estimate.Memory > s.ForAgents { // also when the difference is too small for the scale
-		lacks = min(max(1, leftFrom-start), end-start)
+	if j.Estimate.Memory > s.ForAgents {
+		const leastVisible = 1
+		lacks = min(max(leastVisible, leftFrom-start), keptStart-start)
 	}
-	before, inside := start-2, max(lacks, end-start-lacks)-4
+	fits := keptStart - start - lacks
+	before, inside := start-2, max(lacks, fits)-4
 	label := j.Command + needs
 	if size := " " + gb(j.Estimate.Memory) + " GB"; width(label) > before {
 		label = strings.TrimSpace(cut(j.Command, max(before, inside)-width(size)) + size)
@@ -143,7 +140,7 @@ func need(s state.State, j state.Job, leftFrom, w int, k pen) string {
 	default:
 		onFits = label
 	}
-	return left(lead, start) + ruled("╍", lacks, onLacks, k.caution) + ruled("━", end-start-lacks, onFits, k.agents)
+	return left(lead, start) + ruled("╍", lacks, onLacks, k.caution) + ruled("━", fits, onFits, k.agents)
 }
 
 func ruled(glyph string, n int, label string, style func(string) string) string {
@@ -155,9 +152,9 @@ func ruled(glyph string, n int, label string, style func(string) string) string 
 
 func legend(s state.State, now sample, soon sched.Bytes, w int, k pen) []string {
 	digits := width(gb(s.Machine.RAM))
-	kept := min(keptFree(s.Machine), max(0, free(s.Machine)-soon))
+	kept := min(s.Machine.Floor(), max(0, free(s.Machine)-soon))
 	apps := gb(now.apps)
-	if now.apps < 0 {
+	if !now.appsKnown() {
 		apps = "-"
 	}
 	parts := func(appsName, soonName string) []string {
@@ -199,23 +196,23 @@ func minutesAgo(n int) string {
 const minutesShown = int(remembered / (ticksPerLine * tick))
 
 func earlier(s state.State, past trend, w int, k pen) section {
-	l := ledgerOf(w)
+	l := scaleColumnsOf(w)
 	if l.time == 0 {
 		return section{}
 	}
-	return section{want: wantFrom(thePast, 1+minutesShown), least: 3, draw: func(n int) []string {
+	return section{linesByRound: linesFrom(thePast, 1+minutesShown), leastOrNone: 3, draw: func(n int) []string {
 		n = min(n-1, minutesShown)
 		cores := ""
 		if l.cores > 0 {
 			cores = k.dim("cores")
 		}
 		lines := []string{l.line(k.bold("Earlier"), k.dim(ends("memory", "since himem top opened", l.memory)), cores)}
-		seen := past.ticks(ticksPerLine * n)
+		seen := past.newestFirst(ticksPerLine * n)
 		for i := range n {
 			minute := seen[ticksPerLine*i : ticksPerLine*(i+1)]
 			label := ""
 			for _, one := range minute {
-				if !one.at.IsZero() {
+				if one.seen() {
 					label = k.dim(minutesAgo(i))
 				}
 			}

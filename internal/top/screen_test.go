@@ -26,7 +26,7 @@ func TestScreens(t *testing.T) {
 		{"first-run", 100, 24}, {"turns", 100, 24}, {"crowded", 80, 24}, {"crowded", 120, 50}, {"crowded", 200, 50}, {"quiet", 120, 40}, {"names", 110, 24},
 	} {
 		s := example(t, c.name)
-		past := trendOf(append(examples.Before(s, 45), s)...)
+		past := trendOf(append(examples.MadeUpPast(s, 45), s)...)
 		lines := screen(view{State: s}, past, nil, noon, c.w, c.h, pen{home: sam.home, sessions: sessions{}.meet(s.Jobs)})
 		name := fmt.Sprintf("top-%s-%dx%d", c.name, c.w, c.h)
 		golden(t, name+".txt", uncoded(strings.Join(lines, "\n"))+"\n")
@@ -97,7 +97,7 @@ func TestEveryWindowSize(t *testing.T) {
 	for name, s := range states {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			past := trendOf(append(examples.Before(s, 45), s)...)
+			past := trendOf(append(examples.MadeUpPast(s, 45), s)...)
 			step := 1
 			if testing.Short() {
 				step = 7
@@ -195,7 +195,7 @@ func TestVerdictAndCountsAreTheLastToGo(t *testing.T) {
 
 func TestRunningAndWaitingComeBeforeThePast(t *testing.T) {
 	s := example(t, "typical")
-	past := trendOf(append(examples.Before(s, 45), s)...)
+	past := trendOf(append(examples.MadeUpPast(s, 45), s)...)
 	for _, size := range [][2]int{{80, 24}, {60, 20}, {100, 30}, {200, 12}, {50, 60}, {240, 70}} {
 		text := strings.Join(shown(s, past, size[0], size[1]), "\n")
 		for _, want := range []string{"npm run dev", "cargo build", "pytest", "xcodebuild test", "cargo test", "First in line"} {
@@ -281,7 +281,7 @@ func TestNextCommandAlwaysSaysItsSize(t *testing.T) {
 	}
 }
 
-func TestWiderWindowsKeepEveryColumn(t *testing.T) {
+func TestWiderWindowsKeepTheUsualTime(t *testing.T) {
 	s := example(t, "typical")
 	for w := 98; w < 250; w++ {
 		text := strings.Join(shown(s, nil, w, 24), "\n")

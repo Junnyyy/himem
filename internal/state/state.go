@@ -101,4 +101,6 @@ func (j Job) Unscheduled() bool {
 // case the figures no longer describe the present.
 const StaleAfter = 90 * time.Second
 
+const SampledAtRest = 30 * time.Second
+
 func (s State) Stale(now time.Time) bool { return now.Sub(s.Updated) > StaleAfter }

@@ -18,8 +18,8 @@ type table struct {
 }
 
 const (
-	timeWidth   = 7
-	everyColumn = 96 // the least width that shows every fact of a command
+	timeWidth    = 7
+	moreCellFrom = 96
 )
 
 const (
@@ -39,12 +39,12 @@ const (
 // on nothing but w, so no column moves while the numbers change.
 func grid(w int) [cells]int {
 	g := [cells]int{timeCell: timeWidth, memoryCell: 9, figureCell: 7, stateCell: 9, moreCell: 7, meterCell: 8, agentCell: 8}
-	for _, drop := range []struct{ cell, below int }{{meterCell, 110}, {moreCell, everyColumn}, {agentCell, 74}, {memoryCell, 54}, {figureCell, 42}, {stateCell, 30}} {
+	for _, drop := range []struct{ cell, below int }{{meterCell, 110}, {moreCell, moreCellFrom}, {agentCell, 74}, {memoryCell, 54}, {figureCell, 42}, {stateCell, 30}} {
 		if w < drop.below {
 			g[drop.cell] = 0
 		}
 	}
-	if w >= everyColumn {
+	if w >= moreCellFrom {
 		g[agentCell] = 10
 	}
 	rest := w
@@ -132,18 +132,18 @@ func (t table) draw(n, w int, k pen) []string {
 	return append(lines, notes...)
 }
 
-func (t table) section(w int, want [rounds]int, k pen) section {
-	return section{want: want, least: 1, draw: func(n int) []string { return t.draw(n, w, k) }}
+func (t table) section(w int, lines [rounds]int, k pen) section {
+	return section{linesByRound: lines, leastOrNone: 1, draw: func(n int) []string { return t.draw(n, w, k) }}
 }
 
 func (t table) now(w int, k pen) section {
-	return t.section(w, wantFrom(runsAndWaits, t.height(w)), k)
+	return t.section(w, linesFrom(runsAndWaits, t.height(w)), k)
 }
 
 func (t table) past(w int, k pen) section {
-	want := wantFrom(thePast, t.height(w))
-	want[lastEnded] = min(5, t.height(w))
-	return t.section(w, want, k)
+	lines := linesFrom(thePast, t.height(w))
+	lines[lastEnded] = min(5, t.height(w))
+	return t.section(w, lines, k)
 }
 
 func runningTable(s state.State, jobs []state.Job, now time.Time, k pen) table {

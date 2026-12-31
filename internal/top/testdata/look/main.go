@@ -68,7 +68,6 @@ func play(dir, name string, began time.Time) error {
 	}
 }
 
-// write moves the example's figures a little, as a daemon does with each sample.
 func write(dir, name string, began, now time.Time) error {
 	s := examples.All(began)[name]
 	since := now.Sub(began)

@@ -11,9 +11,10 @@ import (
 )
 
 const (
-	tick       = 15 * time.Second
-	holds      = 35 * time.Second // the daemon samples every 30 s while all jobs rest, and a write can be late
-	remembered = time.Hour
+	tick        = 15 * time.Second
+	writeDelay  = 5 * time.Second
+	sampleLasts = state.SampledAtRest + writeDelay
+	remembered  = time.Hour
 
 	ticksPerLine = 4 // a Braille pattern has four rows of dots
 )
@@ -24,8 +25,11 @@ type sample struct {
 	cores        float64
 }
 
-// Footprints count compressed memory at full size, so they can exceed what is in use. apps is then
-// below zero, which means unknown.
+func (s sample) seen() bool { return !s.at.IsZero() }
+
+func (s sample) appsKnown() bool { return s.apps >= 0 }
+
+// macOS counts compressed memory in a footprint at full size, so footprints can exceed the memory in use.
 func sampleOf(s state.State) sample {
 	now := sample{at: s.Updated}
 	for _, j := range s.Jobs {
@@ -40,15 +44,16 @@ func sampleOf(s state.State) sample {
 
 func free(m sched.Machine) sched.Bytes { return min(max(0, m.Free), m.RAM) }
 
-// trend is oldest first, with at most one sample for each tick.
 type trend []sample
 
 func (t trend) with(s sample) trend {
 	if n := len(t); n > 0 {
-		switch last := t[n-1].at; {
-		case s.at.Before(last): // the clock was set back
+		last := t[n-1].at
+		clockSetBack, sameTick := s.at.Before(last), s.at.Truncate(tick).Equal(last.Truncate(tick))
+		switch {
+		case clockSetBack:
 			t = nil
-		case s.at.Truncate(tick).Equal(last.Truncate(tick)):
+		case sameTick:
 			t = t[:n-1]
 		}
 	}
@@ -56,8 +61,7 @@ func (t trend) with(s sample) trend {
 	return append(t, s)
 }
 
-// ticks is newest first. One that himem did not see is the zero sample.
-func (t trend) ticks(n int) []sample {
+func (t trend) newestFirst(n int) []sample {
 	seen := make([]sample, n)
 	if len(t) == 0 {
 		return seen
@@ -67,7 +71,7 @@ func (t trend) ticks(n int) []sample {
 		for len(t) > 0 && t[len(t)-1].at.Truncate(tick).After(at) {
 			t = t[:len(t)-1]
 		}
-		if len(t) > 0 && at.Sub(t[len(t)-1].at) <= holds {
+		if len(t) > 0 && at.Sub(t[len(t)-1].at) <= sampleLasts {
 			seen[i] = t[len(t)-1]
 		}
 		at = at.Add(-tick)
@@ -81,8 +85,6 @@ const blank = '\u2800' // the first of the Braille patterns, where each dot is o
 
 var dots = [ticksPerLine][2]rune{{0x01, 0x08}, {0x02, 0x10}, {0x04, 0x20}, {0x40, 0x80}}
 
-// Apps get every other dot, which tells them from agents without colour. A tick that himem saw has
-// a dot even at zero.
 func graph(ticks []sample, w int, of func(sample) band, k pen) string {
 	line, run, solid := "", "", false
 	end := func() {
@@ -98,16 +100,17 @@ func graph(ticks []sample, w int, of func(sample) band, k pen) string {
 	for x := range w {
 		cell, agents := ' ', false
 		for down, s := range ticks {
-			if s.at.IsZero() {
+			if !s.seen() {
 				continue
 			}
 			b := of(s)
 			apps, all := scale(b.appsEnd, 2*w), max(1, scale(b.agentsEnd, 2*w))
 			for side, dot := range dots[down] {
 				at := 2*x + side
-				if at < all && (at >= apps || (at+down)%2 == 0) {
+				ofAgents, everyOther := at >= apps, (at+down)%2 == 0
+				if at < all && (ofAgents || everyOther) {
 					cell = max(cell, blank) | dot
-					agents = agents || at >= apps
+					agents = agents || ofAgents
 				}
 			}
 		}
