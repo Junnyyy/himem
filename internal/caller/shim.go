@@ -218,6 +218,6 @@ func writeLine(file int, line string, patience time.Duration) {
 	}()
 	select {
 	case <-done:
-	case <-time.After(20 * time.Millisecond):
+	case <-time.After(500 * time.Millisecond): // an exit would drop a write to a busy disk
 	}
 }

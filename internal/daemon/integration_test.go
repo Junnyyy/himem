@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"hash/fnv"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -69,7 +70,7 @@ func TestCommands(t *testing.T) {
 	}
 	for name, check := range map[string]func(*lab){
 		"restart": restart, "order": order, "signals": signals, "crash": crash, "nested": nested, "orphan": orphan,
-		"pipe": pipeline, "head": head, "burst": burst, "exec": execution, "stderr": stderr, "bypass": bypass, "unchanged": unchanged, "limits": limits,
+		"pipe": pipeline, "head": head, "burst": burst, "exec": execution, "stderr": stderr, "bypass": bypass, "unchanged": unchanged, "limits": limits, "slow write": slowWrite,
 		"cancel": cancel, "retry": retried, "leftover": leftover, "delegate": delegated, "log": logged, "server": served,
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -618,6 +619,36 @@ func limits(l *lab) {
 	must(l.t, hup.Wait())
 	if l.read("ran") != "block\nnohup\n" {
 		l.t.Error(l.read("ran"))
+	}
+}
+
+func slowWrite(l *lab) {
+	const pipeBuf = 512 // poll on macOS calls a pipe writable with this much room, and a longer write then blocks
+	deep := l.dir + strings.Repeat("/"+strings.Repeat("d", 200), 3)
+	must(l.t, os.MkdirAll(deep, 0700))
+	must(l.t, os.WriteFile(deep+"/npx", []byte("#!/no/such/interpreter\n"), 0700))
+	r, w, err := os.Pipe()
+	must(l.t, err)
+	defer r.Close()
+	fd := int(w.Fd())
+	must(l.t, unix.SetNonblock(fd, true))
+	for err == nil {
+		_, err = unix.Write(fd, make([]byte, pipeBuf))
+	}
+	must(l.t, unix.SetNonblock(fd, false))
+	_, err = io.ReadFull(r, make([]byte, pipeBuf))
+	must(l.t, err)
+	c := l.cmd("npx", "tool")
+	c.Env = append(c.Env, "PATH="+l.dir+"/bin:"+deep)
+	c.Stderr = w
+	l.launch(c)
+	must(l.t, w.Close())
+	time.Sleep(200 * time.Millisecond)
+	text, err := io.ReadAll(r)
+	must(l.t, err)
+	c.Wait()
+	if c.ProcessState.ExitCode() != 126 || !strings.HasSuffix(string(text), "no such file or directory\n") {
+		l.t.Errorf("%v, stderr %q", c.ProcessState, strings.TrimLeft(string(text), "\x00"))
 	}
 }
 
