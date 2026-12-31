@@ -62,8 +62,8 @@ func open(root string) (lab, error) {
 }
 
 func up(name string) error {
-	if !regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,30}$`).MatchString(name) {
-		return errors.New("a name has lower-case letters, digits and hyphens only")
+	if !regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,30}$`).MatchString(name) || name == "evidence" {
+		return errors.New("a name has lower-case letters, digits and hyphens only, and is not evidence")
 	}
 	cache, err := os.UserCacheDir()
 	if err != nil {
@@ -98,13 +98,15 @@ func (l lab) furnish(evidence string) error {
 	if err != nil {
 		return err
 	}
+	// down needs these two, so they come first.
+	if err := errors.Join(os.Symlink(evidence, l.at("evidence")), os.WriteFile(l.at("lab"), self, 0o700)); err != nil {
+		return err
+	}
 	module, err := exec.Command("go", "env", "GOMOD").Output()
 	if err != nil {
 		return err
 	}
 	if err := errors.Join(
-		os.Symlink(evidence, l.at("evidence")),
-		os.WriteFile(l.at("lab"), self, 0o700),
 		os.Symlink(filepath.Dir(strings.TrimSpace(string(module))), l.at("source")),
 		l.build(l.at("himem")),
 	); err != nil {

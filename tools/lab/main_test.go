@@ -22,7 +22,7 @@ func TestOnlyALabTakesCommands(t *testing.T) {
 	if _, err := open(t.TempDir()); err == nil {
 		t.Error("an ordinary folder passed for a lab")
 	}
-	for _, name := range []string{"", "../x", "a/b", "A", "-a", "a b"} {
+	for _, name := range []string{"", "../x", "a/b", "A", "-a", "a b", "evidence"} {
 		if err := up(name); err == nil {
 			t.Errorf("%q passed for a name", name)
 		}
