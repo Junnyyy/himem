@@ -24,6 +24,7 @@ Preconditions: a new lab.
 
 ## Gotchas
 
+- The version in a report from a lab is `(devel)`, because the lab builds himem without the commit. `check` could not compare two builds otherwise.
 - This is about reports from a lab. Never open the report of a tester. The root `AGENTS.md` says how to read one.
 - A report shows the model of this Mac and when commands ran. Do not commit or quote it, apart from the line that proves your point.
 - A password that was typed as a plain word stays in a report. That is known, and `himem report` says so in its first lines.

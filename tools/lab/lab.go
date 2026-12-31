@@ -159,7 +159,8 @@ func (l lab) build(source string) ([]byte, error) {
 	}
 	defer os.RemoveAll(dir)
 	himem := filepath.Join(dir, "himem")
-	cmd := exec.Command("go", "build", "-trimpath", "-ldflags", "-X main.label="+l.label(), "-o", himem, ".")
+	const sameForEveryCommit = "-buildvcs=false"
+	cmd := exec.Command("go", "build", "-trimpath", sameForEveryCommit, "-ldflags", "-X main.label="+l.label(), "-o", himem, ".")
 	cmd.Dir, cmd.Env, cmd.Stderr = source, append(os.Environ(), "CGO_ENABLED=0"), os.Stderr
 	if err := cmd.Run(); err != nil {
 		return nil, fmt.Errorf("build himem: %w", err)

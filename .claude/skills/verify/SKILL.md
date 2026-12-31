@@ -35,7 +35,7 @@ Make a new lab for each feature file. himem learns from every command, so a jour
 $LAB check
 ```
 
-Run it before the first drive after you edited code, and whenever something surprises you. It checks three things: the installed himem is the one that this checkout builds, launchd starts it, and `himem doctor` passes in the lab. It exits with 1 and names what is wrong. After you edit code it fails, because the lab still has the old himem. Take that lab down and make a new one.
+Run it before the first drive after you edited code, and whenever something surprises you. It checks three things: the installed himem is the one that this checkout builds, launchd starts it, and `himem doctor` passes in the lab. It exits with 1 and names what is wrong. After you edit the code of himem it fails, because the lab still has the old one. A commit or a change to a document does not matter. Take that lab down and make a new one.
 
 ## Drive
 
