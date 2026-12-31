@@ -12,4 +12,5 @@
 - Each lab has its own memory of earlier commands. An early version of the feature map shared one lab, and the second journey then failed: himem had learned that `make hold` takes 6 s.
 - `up` makes the whole lab in the folder of the evidence and then moves it into place. A lab that exists therefore always has the command that removes it.
 - `start` shares a lock on the folder of the lab, and the process that acts as an agent inherits it until it has written `process`. `down` takes the lock alone. Without it, a run that began during `down` outlived the lab.
-- `down` changes modes and flags only of folders and ordinary files. A link in the home folder can lead to a real file of the person.
+- `down` changes no file that has another name outside the lab, through a symbolic link or as a hard link. It can be a real file of the person.
+- `down` looks for escaped processes before it uninstalls himem, so a lab that it refuses to remove still works. After that it writes `leaving`, and no run can begin: without himem, the shell would find the real `make`.

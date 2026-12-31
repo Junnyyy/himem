@@ -12,6 +12,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 
 	"golang.org/x/sys/unix"
@@ -304,10 +305,19 @@ func (l lab) down() error {
 		return err
 	}
 	defer noRunBegins.Close()
+	if l.gone() {
+		return errors.New("another down has removed this lab")
+	}
 	if err := l.stopRuns(); err != nil {
 		return err
 	}
-	if err := unlock(l.home()); err != nil {
+	if left := l.escapedProcesses(); left != "" {
+		return fmt.Errorf("these processes left their run and still use the lab. Stop them, then repeat this command:\n%s", left)
+	}
+	if err := unlock(l.root); err != nil {
+		return err
+	}
+	if err := os.WriteFile(l.at(leaving), nil, 0o600); err != nil {
 		return err
 	}
 	cmd := exec.Command(l.at("himem"), "uninstall")
@@ -319,9 +329,6 @@ func (l lab) down() error {
 	if l.job() != "" {
 		return fmt.Errorf("launchd still knows %s. Run launchctl bootout %s", l.label(), l.service())
 	}
-	if left := l.processesInside(); left != "" {
-		return fmt.Errorf("these processes left their run and still use the lab. Stop them, then repeat this command:\n%s", left)
-	}
 	for _, commandLast := range []string{l.home(), l.root} {
 		if err := os.RemoveAll(commandLast); err != nil {
 			return err
@@ -331,8 +338,26 @@ func (l lab) down() error {
 	return nil
 }
 
-// lock lasts until every process that has the file closes it. A run shares it until it has
-// recorded its process, so that down, which has it alone, finds every run.
+const leaving = "leaving"
+
+func (l lab) gone() bool {
+	_, err := os.Lstat(l.at("evidence"))
+	return err != nil
+}
+
+// share lasts until every process that has the file closes it. A run holds it until it has
+// recorded its process, so that down, which locks the lab for itself, finds every run.
+func (l lab) share() (*os.File, error) {
+	folder, err := l.lock(unix.LOCK_SH)
+	if err != nil {
+		return nil, err
+	}
+	if _, err := os.Lstat(l.at(leaving)); err == nil || l.gone() {
+		return nil, errors.Join(errors.New("down has begun to remove this lab, so nothing can run in it"), folder.Close())
+	}
+	return folder, nil
+}
+
 func (l lab) lock(how int) (*os.File, error) {
 	folder, err := os.Open(l.root)
 	if err != nil {
@@ -351,12 +376,8 @@ func (l lab) lock(how int) (*os.File, error) {
 
 func unlock(folder string) error {
 	return filepath.WalkDir(folder, func(path string, entry fs.DirEntry, err error) error {
-		if err == nil && (entry.IsDir() || entry.Type().IsRegular()) {
-			const noFlags = 0
-			var info fs.FileInfo
-			if info, err = entry.Info(); err == nil {
-				err = errors.Join(unix.Chflags(path, noFlags), os.Chmod(path, info.Mode().Perm()|0o700))
-			}
+		if err == nil {
+			err = unlockEntry(path, entry)
 		}
 		if errors.Is(err, fs.ErrNotExist) {
 			return nil
@@ -365,18 +386,40 @@ func unlock(folder string) error {
 	})
 }
 
-func (l lab) processesInside() string {
-	pids, _ := exec.Command("/usr/sbin/lsof", "-t", "+D", l.root).Output()
-	var others []string
-	for _, pid := range strings.Fields(string(pids)) {
-		if pid != strconv.Itoa(os.Getpid()) {
-			others = append(others, pid)
+func unlockEntry(path string, entry fs.DirEntry) error {
+	info, err := entry.Info()
+	if err != nil {
+		return err
+	}
+	stat := info.Sys().(*syscall.Stat_t)
+	if hasNameElsewhere := !entry.IsDir() && stat.Nlink > 1; hasNameElsewhere {
+		return nil
+	}
+	if stat.Flags&(unix.UF_IMMUTABLE|unix.UF_APPEND) != 0 {
+		if out, err := exec.Command("/usr/bin/chflags", "-h", "nouchg,nouappnd", path).CombinedOutput(); err != nil {
+			return fmt.Errorf("chflags: %w %s", err, out)
 		}
 	}
-	if len(others) == 0 {
+	if entry.IsDir() || entry.Type().IsRegular() {
+		return os.Chmod(path, info.Mode().Perm()|0o700)
+	}
+	return nil
+}
+
+func (l lab) escapedProcesses() string {
+	pids, _ := exec.Command("/usr/sbin/lsof", "-t", "+D", l.root).Output()
+	var escaped []string
+	for _, pid := range strings.Fields(string(pids)) {
+		number, _ := strconv.Atoi(pid)
+		process, _ := mac.ReadProcess(number)
+		if process.Path != l.at("lab") && process.Path != l.installed() {
+			escaped = append(escaped, pid)
+		}
+	}
+	if len(escaped) == 0 {
 		return ""
 	}
-	left, _ := exec.Command("/bin/ps", "-o", "pid=,command=", "-p", strings.Join(others, ",")).Output()
+	left, _ := exec.Command("/bin/ps", "-o", "pid=,command=", "-p", strings.Join(escaped, ",")).Output()
 	return strings.TrimSpace(string(left))
 }
 

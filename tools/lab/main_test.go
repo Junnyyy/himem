@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -94,24 +95,32 @@ func TestAnArrowIsOneKey(t *testing.T) {
 }
 
 func TestUnlockStaysInTheFolder(t *testing.T) {
-	outside, inside := filepath.Join(t.TempDir(), "outside"), t.TempDir()
+	other, inside := t.TempDir(), t.TempDir()
+	outside, alsoInside := filepath.Join(other, "outside"), filepath.Join(other, "also-inside")
+	link := filepath.Join(inside, "link")
 	locked := filepath.Join(inside, "folder", "file")
-	if err := errors.Join(writeFile(outside, nil, 0o400), writeFile(locked, nil, 0o400),
-		os.Symlink(outside, filepath.Join(inside, "link")),
+	if err := errors.Join(writeFile(outside, nil, 0o400), writeFile(alsoInside, nil, 0o400), writeFile(locked, nil, 0o400),
+		os.Symlink(outside, link), exec.Command("/usr/bin/chflags", "-h", "uchg", link).Run(),
+		os.Link(alsoInside, filepath.Join(inside, "same-file")),
 		unix.Chflags(locked, unix.UF_IMMUTABLE), os.Chmod(filepath.Dir(locked), 0)); err != nil {
 		t.Fatal(err)
 	}
 	if err := errors.Join(unlock(inside), os.RemoveAll(inside)); err != nil {
 		t.Errorf("the folder cannot be removed: %v", err)
 	}
-	if info, err := os.Stat(outside); err != nil || info.Mode().Perm() != 0o400 {
-		t.Errorf("a file behind a link changed: %v, %v", info, err)
+	for _, path := range []string{outside, alsoInside} {
+		if info, err := os.Stat(path); err != nil || info.Mode().Perm() != 0o400 {
+			t.Errorf("%s changed: %v, %v", path, info, err)
+		}
 	}
 }
 
 func TestDownWaitsForARunThatHasYetToBegin(t *testing.T) {
 	l := lab{root: t.TempDir()}
-	start, err := l.lock(unix.LOCK_SH)
+	if err := os.Mkdir(l.at("evidence"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	start, err := l.share()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -123,5 +132,11 @@ func TestDownWaitsForARunThatHasYetToBegin(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if err := os.WriteFile(l.at(leaving), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
 	down.Close()
+	if _, err := l.share(); err == nil {
+		t.Error("a run began in a lab that down is removing")
+	}
 }

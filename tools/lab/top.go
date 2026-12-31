@@ -29,7 +29,7 @@ func (l lab) top(size, keys string) error {
 	if err != nil {
 		return errors.New(`the keys are characters such as ?q, or codes such as \x1b for Escape and \x03 for Ctrl-C`)
 	}
-	downWaits, err := l.lock(unix.LOCK_SH)
+	downWaits, err := l.share()
 	if err != nil {
 		return err
 	}

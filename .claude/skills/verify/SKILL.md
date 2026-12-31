@@ -97,7 +97,7 @@ $LAB down
 
 It stops what your runs left behind, runs `himem uninstall`, and removes the lab. The evidence stays. It works from every state, also after an `up` that was killed, and you can repeat it when it fails. If `up` was killed so early that `LAB` does not exist, there is no lab to remove.
 
-If a command of yours started a process that left its process group, `down` names it and stops. End that process, and repeat `down`.
+If a command of yours started a process that left its process group, `down` names it and stops, and the lab still works. End that process, and repeat `down`. Once `down` has begun to uninstall himem, nothing more can run in the lab.
 
 Take down only your own labs. `ls ~/Library/Caches/himem-lab` shows what exists besides `evidence`.
 
