@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"text/tabwriter"
 	"time"
@@ -189,6 +190,8 @@ func summary(b io.Writer, runs []state.Run, build string) {
 		{"ran while macOS wrote 256 MB or more to swap", func(r state.Run) bool { return r.SwapOut >= 256*sched.MiB }},
 		{"were slowed by other work on the processor", func(r state.Run) bool { return r.Slowed }},
 		{"used more memory than himem expected", over},
+		{"used less than half of the memory that himem expected, and at least 1 GB less", under},
+		{"did so while free memory fell for another reason, such as work in Docker", underElsewhere},
 		{"logged by another version of himem", func(r state.Run) bool { return r.Build != build }},
 	} {
 		fmt.Fprintf(b, "  %d: %s\n", count(line.is), line.what)
@@ -196,9 +199,22 @@ func summary(b io.Writer, runs []state.Run, build string) {
 	fmt.Fprintln(b, "A command that ran while himem did not answer is not counted anywhere. It said so when it started.")
 }
 
-// over leaves out runs that himem did not see whole or did not admit.
-func over(r state.Run) bool {
-	return !r.Stopped && !r.Unscheduled && !r.Incomplete && r.Peak > r.Estimate.Memory
+// measured leaves out runs that himem did not see whole or did not admit. A peak of 0 means that
+// himem never sampled the run.
+func measured(r state.Run) bool { return !r.Stopped && !r.Unscheduled && !r.Incomplete && r.Peak > 0 }
+
+func over(r state.Run) bool { return measured(r) && r.Peak > r.Estimate.Memory }
+
+func farUnder(estimate, used sched.Bytes) bool {
+	return used < estimate/2 && estimate-used >= sched.GiB
+}
+
+func under(r state.Run) bool { return measured(r) && farUnder(r.Estimate.Memory, r.Peak) }
+
+// underElsewhere finds an estimate that may be right, because it can hold the memory of processes
+// that himem did not start, and the peak does not.
+func underElsewhere(r state.Run) bool {
+	return under(r) && !farUnder(r.Estimate.Memory, r.Peak+r.Elsewhere)
 }
 
 // commands leaves none out, because a person checks here what the report gives away.
@@ -213,10 +229,11 @@ func commands(out io.Writer, runs []state.Run) {
 		return cmp.Or(cmp.Compare(total[y], total[x]), cmp.Compare(x, y))
 	})
 	w := tabwriter.NewWriter(out, 0, 0, 2, ' ', 0)
-	fmt.Fprintln(w, "TIMES\tWAIT, MEDIAN\tLONGEST\tRUN, MEDIAN\tHIGHEST GB\tMOST OVER ESTIMATE, GB\tCOMMAND")
+	fmt.Fprintln(w, "TIMES\tWAIT, MEDIAN\tLONGEST\tRUN, MEDIAN\tHIGHEST GB\tMOST OVER ESTIMATE, GB\tMOST UNDER, GB\tFAR UNDER, TIMES\tCOMMAND")
 	for _, name := range names {
 		var waits, durations []time.Duration
-		var peak, most sched.Bytes
+		var peak, mostOver, mostUnder sched.Bytes
+		var seen, far int
 		for _, r := range byName[name] {
 			waits = append(waits, r.Wait)
 			if !r.Stopped {
@@ -224,11 +241,22 @@ func commands(out io.Writer, runs []state.Run) {
 			}
 			peak = max(peak, r.Peak)
 			if over(r) {
-				most = max(most, r.Peak-r.Estimate.Memory)
+				mostOver = max(mostOver, r.Peak-r.Estimate.Memory)
+			}
+			if measured(r) {
+				seen++
+				mostUnder = max(mostUnder, r.Estimate.Memory-min(r.Peak, r.Estimate.Memory))
+			}
+			if under(r) {
+				far++
 			}
 		}
-		fmt.Fprintf(w, "%d\t%s\t%s\t%s\t%s\t%s\t%s\n", len(waits), span(median(waits)), span(slices.Max(waits)),
-			span(median(durations)), gb(peak), gb(most), words.Name(name))
+		overText, underText, farText := "-", "-", "-"
+		if seen > 0 {
+			overText, underText, farText = gb(mostOver), gb(mostUnder), strconv.Itoa(far)
+		}
+		fmt.Fprintf(w, "%d\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n", len(waits), span(median(waits)), span(slices.Max(waits)),
+			span(median(durations)), gb(peak), overText, underText, farText, words.Name(name))
 	}
 	w.Flush()
 }

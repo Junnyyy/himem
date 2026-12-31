@@ -308,6 +308,7 @@ A command that is only in line has no colour. The colours come from the theme of
 - After an update, the old daemon goes on until it has been idle for 5 minutes. Each entry names the version of its daemon.
 - A himem that is broken or missing still gives a report, because that is when one is asked for.
 - Each entry holds what may have slowed the run: the free memory at its start, the lowest free memory until its end, what macOS wrote to swap in that time, and whether other work held the processor.
+- The summary counts commands that used less than half of the memory that himem expected, and at least 1 GB less, because memory held for nothing makes others wait. It counts apart those whose estimate may be right, because free memory fell for another reason, such as work in Docker.
 - The summary counts programs that SIGHUP, SIGINT, or SIGTERM ended apart from errors, because a stopped server is not a failure.
 - Two entries show an agent that misread the queue: a command that was stopped while it waited, and a second copy in the same session of a command that was still waiting.
 
@@ -322,7 +323,7 @@ A report can hold a password that someone typed as a plain word. No pattern find
 - Times keep what the tester's clock showed when the report was made. The time zone goes, because it tells where the tester lives. A time from before a change to or from summer time is therefore an hour off that clock, but each wait and run keeps its length.
 - `add` prints none of the words that it replaced. It does not change the file that the tester sent, and that file still holds everything.
 
-`go run ./tools/reports show NAME` prints the summary, the failed checks, and the five longest waits. For each wait it names the commands that ran meanwhile, also those that had not ended when the report was made. With a time, such as `"29 Dec 15:00"`, it prints each command that waited or ran within 15 minutes of that time. An older himem logged less, and `show` prints `-` for what it did not log.
+`go run ./tools/reports show NAME` prints the summary, the failed checks, and the five longest waits. For each wait it prints what the waiting command was expected to use, and the highest that it used if it ran, because an estimate that is too high can cause the wait itself. It also names the commands that ran meanwhile, also those that had not ended when the report was made. With a time, such as `"29 Dec 15:00"`, it prints each command that waited or ran within 15 minutes of that time. An older himem logged less, and `show` prints `-` for what it did not log.
 
 The copy stays out of git too, because its times and sizes still describe one person's day. `.githooks/guard` refuses a file that holds text of a report or of `show`. It also refuses every kind of file that is not on its list. A log was once pushed as a `.tsv`, and no search for the text of a report would have found it. The made-up report among the tests of `internal/top` is allowed by its content, not by its name. When you change it, add its `git hash-object` to the guard.
 

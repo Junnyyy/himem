@@ -181,7 +181,11 @@ func longestWaits(out io.Writer, runs []entry) {
 		if w.unfinished && w.Stopped {
 			verb = "still waited after"
 		}
-		fmt.Fprintf(out, "%s  %s %s %s. %s\n", w.Submitted.Format(stamp), w.Command, verb, length(w.Wait), why(w.Reason))
+		own := w.expected()
+		if !w.Stopped {
+			own += ", " + w.highest()
+		}
+		fmt.Fprintf(out, "%s  %s, %s, %s %s. %s\n", w.Submitted.Format(stamp), w.Command, own, verb, length(w.Wait), why(w.Reason))
 		during := ranBetween(runs, w.Submitted, w.Submitted.Add(w.Wait))
 		if len(during) == 0 {
 			fmt.Fprintln(out, "  No command in the report ran meanwhile.")

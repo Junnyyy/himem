@@ -27,7 +27,7 @@ func TestShowNamesWhatHeldTheMemory(t *testing.T) {
 		at(2*time.Hour, "make", 0, time.Minute)))
 
 	_, got, _ := strings.Cut(shown(t, store, name, ""), "\nLONGEST WAITS\n")
-	want := "29 Dec 15:00:00  pnpm test waited 5m0s. Other agent commands hold the memory it needs, or will need it.\n" +
+	want := "29 Dec 15:00:00  pnpm test, expected 4.0 GB, highest 6.0 GB, waited 5m0s. Other agent commands hold the memory it needs, or will need it.\n" +
 		"  meanwhile: cargo build, expected 4.0 GB, highest 6.0 GB\n"
 	if got != want {
 		t.Errorf("got:\n%s\nwant:\n%s", got, want)
@@ -56,7 +56,9 @@ func TestShowCountsWhatStillRan(t *testing.T) {
 func TestShowNamesACommandThatStillWaits(t *testing.T) {
 	now := &state.State{
 		Version: state.Version, Updated: afternoon.Add(2 * time.Hour), Machine: sched.Machine{CPUs: 8, RAM: 16 * sched.GiB},
-		Jobs: []state.Job{{Command: "pnpm test", Decision: sched.Decision{Reason: sched.NeedsMemory}, Job: sched.Job{Submitted: afternoon}}},
+		Jobs: []state.Job{{Command: "pnpm test", Decision: sched.Decision{Reason: sched.NeedsMemory}, Job: sched.Job{
+			Submitted: afternoon, Estimate: sched.Estimate{Memory: 4 * sched.GiB},
+		}}},
 	}
 	unscheduled := at(-10*time.Minute, "gradle build", 0, time.Hour)
 	unscheduled.Unscheduled, unscheduled.Estimate = true, sched.Estimate{}
@@ -64,7 +66,7 @@ func TestShowNamesACommandThatStillWaits(t *testing.T) {
 	got := shown(t, store, name, "")
 	for _, want := range []string{
 		"himem last wrote this at 29 Dec 17:00:00",
-		"29 Dec 15:00:00  pnpm test still waited after 2h0m0s. Other agent commands hold the memory",
+		"29 Dec 15:00:00  pnpm test, expected 4.0 GB, still waited after 2h0m0s. Other agent commands hold the memory",
 		"meanwhile: gradle build, not scheduled by himem, highest 6.0 GB",
 	} {
 		if !strings.Contains(got, want) {
@@ -81,11 +83,11 @@ func TestShowMeasuresAcrossAClockChange(t *testing.T) {
 	now := &state.State{
 		Version: state.Version, Updated: time.Date(2026, 11, 1, 1, 10, 0, 0, winter), Machine: sched.Machine{CPUs: 8, RAM: 16 * sched.GiB},
 		Jobs: []state.Job{{Command: "cargo test", Decision: sched.Decision{Reason: sched.NeedsMemory}, Job: sched.Job{
-			Submitted: time.Date(2026, 11, 1, 1, 20, 0, 0, summer),
+			Submitted: time.Date(2026, 11, 1, 1, 20, 0, 0, summer), Estimate: sched.Estimate{Memory: 2 * sched.GiB},
 		}}},
 	}
 	_, _, store, name := added(t, reportText(t, time.Date(2026, 11, 1, 1, 10, 0, 0, time.UTC), now, ""))
-	if got := shown(t, store, name, ""); !strings.Contains(got, "1 Nov 00:20:00  cargo test still waited after 50m0s") {
+	if got := shown(t, store, name, ""); !strings.Contains(got, "1 Nov 00:20:00  cargo test, expected 2.0 GB, still waited after 50m0s") {
 		t.Error(got)
 	}
 	if got := shown(t, store, name, "1 Nov 01:10"); !strings.Contains(got, "1 Nov 00:20:00  50m0s") {

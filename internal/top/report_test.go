@@ -2,6 +2,7 @@ package top
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -70,6 +71,10 @@ func TestReport(t *testing.T) {
 			r.Command, r.Pressure, r.Thermal = "make /Users/sam/code/app", mac.PressureCritical, mac.ThermalHeavy
 			r.Unscheduled, r.Peak = true, 9*sched.GiB
 		}),
+		ran(func(r *state.Run) { r.Command, r.Estimate.Memory = "pnpm build", 8*sched.GiB }),
+		ran(func(r *state.Run) {
+			r.Command, r.Estimate.Memory, r.Elsewhere = "pnpm build", 6*sched.GiB, 4*sched.GiB
+		}),
 	)
 	f, err := os.OpenFile(filepath.Join(dir, "runs.jsonl"), os.O_APPEND|os.O_WRONLY, 0)
 	if err != nil {
@@ -96,6 +101,42 @@ func TestReport(t *testing.T) {
 	}
 	if s := part(text, "STATE"); !json.Valid([]byte(s)) {
 		t.Error("not JSON: ", s)
+	}
+}
+
+func TestReportCountsFarUnder(t *testing.T) {
+	const half = sched.GiB / 2
+	for name, c := range map[string]struct {
+		estimate, peak, elsewhere sched.Bytes
+		change                    func(*state.Run)
+		under, explained          int
+	}{
+		"far under":                  {estimate: 8 * sched.GiB, peak: sched.GiB, under: 1},
+		"half of the estimate":       {estimate: 8 * sched.GiB, peak: 4 * sched.GiB},
+		"just under half":            {estimate: 8 * sched.GiB, peak: 4*sched.GiB - 1, under: 1},
+		"1 GB less":                  {estimate: sched.GiB + half, peak: half, under: 1},
+		"just under 1 GB less":       {estimate: sched.GiB + half, peak: half + 1},
+		"work elsewhere explains it": {estimate: 8 * sched.GiB, peak: sched.GiB, elsewhere: 3 * sched.GiB, under: 1, explained: 1},
+		"work elsewhere does not":    {estimate: 8 * sched.GiB, peak: sched.GiB, elsewhere: 3*sched.GiB - 1, under: 1},
+		"never sampled":              {estimate: 8 * sched.GiB},
+		"incomplete":                 {estimate: 8 * sched.GiB, peak: sched.GiB, change: func(r *state.Run) { r.Incomplete = true }},
+		"unscheduled":                {estimate: 8 * sched.GiB, peak: sched.GiB, change: func(r *state.Run) { r.Unscheduled = true }},
+		"stopped":                    {estimate: 8 * sched.GiB, peak: sched.GiB, change: func(r *state.Run) { r.Stopped = true }},
+	} {
+		r := state.Run{Command: "make", Estimate: sched.Estimate{Memory: c.estimate}, Run: sched.Run{Peak: c.peak, Elsewhere: c.elsewhere}}
+		if c.change != nil {
+			c.change(&r)
+		}
+		var b strings.Builder
+		Digest(&b, []state.Run{r}, "")
+		for _, want := range []string{
+			fmt.Sprintf("  %d: used less than half of the memory that himem expected, and at least 1 GB less\n", c.under),
+			fmt.Sprintf("  %d: did so while free memory fell for another reason, such as work in Docker\n", c.explained),
+		} {
+			if !strings.Contains(b.String(), want) {
+				t.Errorf("%s: no %q in\n%s", name, want, b.String())
+			}
+		}
 	}
 }
 
