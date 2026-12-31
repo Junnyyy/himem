@@ -1,5 +1,4 @@
-// Command lab runs a real himem in a home folder of its own, so that an agent can try a change
-// the way agents and people use himem. .claude/skills/verify says what to try.
+// Command lab runs a real himem in a home folder of its own.
 package main
 
 import (

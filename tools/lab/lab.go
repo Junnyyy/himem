@@ -21,9 +21,7 @@ import (
 
 const systemPath = "/usr/bin:/bin:/usr/sbin:/sbin"
 
-const makefile = `# hold works until someone deletes the file "holding". The lab taught himem that it needs twice the
-# memory of this Mac, so every other command that himem does not know waits for it.
-hold:
+const makefile = `hold:
 	@touch holding
 	@perl -e 'while (-e "holding") { my $$end = (times)[0] + .01; 1 while (times)[0] < $$end; select undef, undef, undef, .04 }'
 
@@ -130,13 +128,12 @@ func (l lab) furnish(evidence, source string, himem []byte) error {
 			return err
 		}
 	}
-	if err := l.teach(); err != nil {
+	if err := l.makeHoldBlockOthers(); err != nil {
 		return fmt.Errorf("teach himem what make hold needs: %w", err)
 	}
 	return l.check()
 }
 
-// makeRemovable writes the two files that down needs.
 func (l lab) makeRemovable(evidence string, self []byte) error {
 	return errors.Join(os.Symlink(evidence, l.at("evidence")), os.WriteFile(l.at("lab"), self, 0o700))
 }
@@ -184,9 +181,7 @@ func (l lab) must(agent, command string) error {
 	return nil
 }
 
-// teach lets himem learn make hold from a real run, and then makes the lesson larger. Commands can
-// then form a queue on every Mac, and nothing uses that memory.
-func (l lab) teach() error {
+func (l lab) makeHoldBlockOthers() error {
 	const lesson = "make hold & until test -e holding; do sleep .1; done; rm holding; wait"
 	if err := l.must("codex", lesson); err != nil {
 		return err
@@ -198,7 +193,7 @@ func (l lab) teach() error {
 	if err := l.stopDaemonSoThatItKeepsTheEdit(); err != nil {
 		return err
 	}
-	if err := l.enlargeHistory(); err != nil {
+	if err := l.pretendThatHoldNeedsMoreThanThisMacHas(); err != nil {
 		return err
 	}
 	const startsTheDaemon = "make quick-first"
@@ -218,7 +213,7 @@ func (l lab) history() (all map[string]json.RawMessage, records map[string]sched
 	return all, records, json.Unmarshal(all["Records"], &records)
 }
 
-func (l lab) enlargeHistory() error {
+func (l lab) pretendThatHoldNeedsMoreThanThisMacHas() error {
 	all, records, err := l.history()
 	if err != nil {
 		return err
@@ -227,15 +222,16 @@ func (l lab) enlargeHistory() error {
 	if err != nil {
 		return err
 	}
+	tooMuch, long := 2*ram, 10*time.Minute
 	for key, record := range records {
 		if coversOtherTargets := strings.Contains(key, "family/"); coversOtherTargets {
 			continue
 		}
 		for i := range record.Runs {
-			record.Runs[i].Peak, record.Runs[i].Duration = 2*ram, 10*time.Minute
+			record.Runs[i].Peak, record.Runs[i].Duration = tooMuch, long
 		}
 		for i := range record.Peaks {
-			record.Peaks[i].Bytes = 2 * ram
+			record.Peaks[i].Bytes = tooMuch
 		}
 	}
 	if all["Records"], err = json.Marshal(records); err != nil {

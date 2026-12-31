@@ -3,10 +3,10 @@
 `.claude/skills/verify` tells agents how to use the lab. Change it in the same commit as a command of the lab.
 
 - himem takes the outermost process with the name of an agent for the session. Your own agent is above everything that you start. A run therefore waits until launchd is its parent before it starts the shell. Without that wait, all runs belong to your session, and only sometimes, because it is a race.
-- `teach` raises the record of `make hold`, and not the one of its family. himem expects a new target of `make` to need what the family needs.
+- `pretendThatHoldNeedsMoreThanThisMacHas` raises the record of `make hold`, and not the one of its family. himem expects a new target of `make` to need what the family needs.
 - `make hold` has to keep a tenth of a core busy. himem starts the next command after 15 s if nothing that runs makes progress.
 - `script` of macOS makes a terminal without a size, so `top` sets the size with `stty` before it starts himem.
 - The environment of a run starts empty. `CLAUDE_CONFIG_DIR`, `CODEX_HOME`, or `ZDOTDIR` of the caller would lead `himem install` to the real files of the person.
-- The daemon keeps its history in memory and writes over the file, so `teach` stops it before the edit.
+- The daemon keeps its history in memory and writes over the file, so `makeHoldBlockOthers` stops it before the edit.
 - The process that acts as an agent stays until everything in its process group has ended. While it lives, `down` can tell by its number and start time that the group is still the one of the run.
 - Each lab has its own memory of earlier commands. An early version of the feature map shared one lab, and the second journey then failed: himem had learned that `make hold` takes 6 s.
