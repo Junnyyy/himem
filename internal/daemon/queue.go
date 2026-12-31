@@ -73,6 +73,11 @@ func (s *server) finish(j *job, now time.Time) {
 	if !j.Waiting() && !j.unscheduled && !j.samples.missed && j.keys.Command != "" {
 		s.history.learn(j.keys, run, s.machine.Machine, now)
 		s.saveHistory = true
+		for _, other := range s.jobs {
+			if other.Waiting() && other.keys.Command != "" {
+				s.expect(other, now)
+			}
+		}
 	}
 	past := state.Past{
 		PID: j.PID, Command: j.Command, Folder: j.Folder, Agent: j.Agent,
@@ -80,6 +85,11 @@ func (s *server) finish(j *job, now time.Time) {
 		Peak: j.Highest, Exit: j.exit, Unscheduled: j.unscheduled,
 	}
 	s.recent = append([]state.Past{past}, s.recent[:min(len(s.recent), 19)]...)
+}
+
+func (s *server) expect(j *job, now time.Time) {
+	j.Estimate, j.High = s.history.estimate(j.keys, s.machine.Machine, now)
+	j.log.Estimate = j.Estimate
 }
 
 func (j *job) outcome(now time.Time, unseen bool, m sched.Machine) sched.Run {
