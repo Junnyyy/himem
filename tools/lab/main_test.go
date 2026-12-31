@@ -120,7 +120,7 @@ func TestDownWaitsForARunThatHasYetToBegin(t *testing.T) {
 	if err := os.Mkdir(l.at("evidence"), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	start, err := l.share()
+	start, err := l.makeDownWait()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -136,7 +136,7 @@ func TestDownWaitsForARunThatHasYetToBegin(t *testing.T) {
 		t.Fatal(err)
 	}
 	down.Close()
-	if _, err := l.share(); err == nil {
+	if _, err := l.makeDownWait(); err == nil {
 		t.Error("a run began in a lab that down is removing")
 	}
 }

@@ -1,4 +1,3 @@
-// Command lab runs a real himem in a home folder of its own.
 package main
 
 import (
@@ -27,7 +26,7 @@ func main() {
 }
 
 // complaint replaces the words that macOS has for a closed file, because Codex takes them for a
-// sandbox denial and runs the command again.
+// sandbox denial and can then run the command again.
 func complaint(err error) string {
 	return words.Denial.ReplaceAllString(err.Error(), "macOS refuses access")
 }

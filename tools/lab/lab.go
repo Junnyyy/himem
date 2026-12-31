@@ -79,7 +79,11 @@ func up(name string) error {
 	if err := errors.Join(os.MkdirAll(filepath.Dir(evidence), 0o700), os.Mkdir(evidence, 0o700)); err != nil {
 		return err
 	}
-	if err := l.assemble(evidence, source); err != nil {
+	draft, err := l.draft(evidence, source)
+	if err == nil {
+		err = draft.moveTo(l)
+	}
+	if err != nil {
 		return errors.Join(err, os.RemoveAll(evidence))
 	}
 	if err := l.furnish(); err != nil {
@@ -93,40 +97,39 @@ func (l lab) taken() error {
 	return fmt.Errorf("there is a lab %s already. Choose another name, or if it is yours, remove it with %s down", l.name, l.at("lab"))
 }
 
-// assemble moves the lab into place when all its files exist, so down can remove an up that was
-// killed at any moment. Until then everything is with the evidence.
-func (l lab) assemble(evidence, source string) error {
+func (l lab) draft(evidence, source string) (draft lab, err error) {
 	exe, err := os.Executable()
 	if err != nil {
-		return err
+		return draft, err
 	}
 	self, err := os.ReadFile(exe)
 	if err != nil {
-		return err
+		return draft, err
 	}
 	himem, err := l.build(source, evidence)
 	if err != nil {
-		return err
+		return draft, err
 	}
-	draft := lab{filepath.Join(evidence, "draft"), l.name}
+	draft = lab{filepath.Join(evidence, "draft"), l.name}
 	programs := map[string][]byte{"lab": self, "himem": himem}
 	for name := range ways {
 		programs[filepath.Join("agents", name)] = self
 	}
 	for name, program := range programs {
 		if err := writeFile(draft.at(name), program, 0o700); err != nil {
-			return err
+			return draft, err
 		}
 	}
 	for name, text := range homeFiles {
 		if err := writeFile(filepath.Join(draft.home(), name), []byte(text), 0o600); err != nil {
-			return err
+			return draft, err
 		}
 	}
-	if err := errors.Join(os.Symlink(source, draft.at("source")), os.Symlink(evidence, draft.at("evidence"))); err != nil {
-		return err
-	}
-	err = os.Rename(draft.root, l.root)
+	return draft, errors.Join(os.Symlink(source, draft.at("source")), os.Symlink(evidence, draft.at("evidence")))
+}
+
+func (draft lab) moveTo(l lab) error {
+	err := os.Rename(draft.root, l.root)
 	if errors.Is(err, fs.ErrExist) {
 		return l.taken()
 	}
@@ -345,9 +348,8 @@ func (l lab) gone() bool {
 	return err != nil
 }
 
-// share lasts until every process that has the file closes it. A run holds it until it has
-// recorded its process, so that down, which locks the lab for itself, finds every run.
-func (l lab) share() (*os.File, error) {
+// makeDownWait keeps its lock until every process that inherited the file has closed it.
+func (l lab) makeDownWait() (*os.File, error) {
 	folder, err := l.lock(unix.LOCK_SH)
 	if err != nil {
 		return nil, err

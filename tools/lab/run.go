@@ -81,7 +81,7 @@ func (l lab) start(who, command string) (runRecord, error) {
 	if _, ok := ways[who]; !ok {
 		return runRecord{}, fmt.Errorf("%q is not an agent of the lab. %s", who, usage)
 	}
-	downWaits, err := l.share()
+	downWaits, err := l.makeDownWait()
 	if err != nil {
 		return runRecord{}, err
 	}
