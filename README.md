@@ -12,7 +12,15 @@ himem is for Apple silicon Macs. It works with Claude Code and Codex, and with O
 
 ## Install
 
-You need Go 1.27.5 or later.
+Run this on a Mac with Apple silicon:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/Junnyyy/himem/main/install.sh | bash
+```
+
+The script installs the latest release and checks that your agents find himem. To update himem or repeat the checks, run the same command again.
+
+To build from source instead, you need Go 1.27.5 or later:
 
 ```sh
 git clone https://github.com/Junnyyy/himem && cd himem

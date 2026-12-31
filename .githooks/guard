@@ -39,7 +39,7 @@ while IFS= read -r line; do
 	path=${rest#"$oid"}
 	path=${path# }
 	case $path in
-	*.go | *.md | *.mod | *.sum | *.s | *.svg | *.yml | .gitignore | .githooks/*) ;;
+	*.go | *.md | *.mod | *.sum | *.s | *.svg | *.yml | .gitignore | .githooks/* | install.sh) ;;
 	internal/top/testdata/golden/*.txt | internal/top/testdata/golden/*.json) ;;
 	*) printf '  %s: not a kind of file that this repository takes\n' "$path" >>"$tmp/found" ;;
 	esac

@@ -18,6 +18,7 @@ import (
 	"github.com/Junnyyy/himem/internal/caller"
 	"github.com/Junnyyy/himem/internal/daemon"
 	"github.com/Junnyyy/himem/internal/setup"
+	"github.com/Junnyyy/himem/internal/state"
 	"github.com/Junnyyy/himem/internal/top"
 )
 
@@ -33,6 +34,7 @@ Commands such as "cargo test" go through it by themselves. There is nothing to c
   himem report         prints what to send to the authors of himem when something seems wrong. It sends nothing
   himem install        sets himem up for Claude Code, Codex, and OpenCode
   himem uninstall      puts every file back
+  himem version        the version of this himem
 
   HIMEM=off cargo test  runs one command without the queue
 `
@@ -116,6 +118,9 @@ func run() error {
 		return daemon.Run(root, 5*time.Minute)
 	case "install":
 		err = c.Install()
+	case "version", "--version":
+		fmt.Println(state.Build())
+		return nil
 	case "uninstall":
 		err = c.Uninstall()
 	case "doctor":

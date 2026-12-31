@@ -384,6 +384,24 @@ Install edits files that belong to a person: the settings of Claude Code, `AGENT
 
 These rules cover a person or a tool that changes files between two runs, or saves one during a run. They do not cover an attacker who swaps folders during a run.
 
+### The install script
+
+`curl … | bash` runs `install.sh`, which installs himem, updates it, and checks the setup. What it does first depends on the himem that it finds:
+
+| State | When | First step |
+|---|---|---|
+| Fresh | `~/.himem/bin/himem` does not exist or cannot run | Download the latest release |
+| Current | `himem version` prints the tag of the latest release | None |
+| Old | `himem version` prints anything else, or fails. A build from source is in this state. | Download the latest release |
+
+In every state, the script then runs `himem install` and `himem doctor`. Install repairs what is wrong and adds shims for tools that are new on this Mac. The script says Ready only when doctor finds no fault and at least one agent finds the shims.
+
+- **The checksum has to match before the download runs.** The script compares the archive with `checksums.txt` of the same release. The comparison finds a damaged download. It does not stop someone who can change the release, because that person can change both files.
+- **A script that arrives in part changes nothing.** Everything before the last line only sets variables and defines functions.
+- **The script stops at a link.** himem finds its home folder by the real path of its own file. If `~/.himem` led to another folder, install and doctor would work on that folder, and the agents of this home would miss the shims.
+- **Only the script has colours.** Agents and logs read the output of `himem install` and `himem doctor`, so that output stays plain. The script reads it too, from stdout only, because macOS can print notices of its own on stderr.
+- **himem has no network code.** `curl` does the download, so the himem that runs beside every build never connects to anything.
+
 ## Modules
 
 ```

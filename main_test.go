@@ -1,7 +1,9 @@
 package main
 
 import (
+	"debug/buildinfo"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -73,5 +75,22 @@ func TestReportNamesCommandsSoThatTheyRun(t *testing.T) {
 	}
 	if want := "himem is not installed. Run `" + exe + " install`."; !strings.Contains(string(report), want) {
 		t.Errorf("no %q in\n%s", want, report)
+	}
+}
+
+func TestVersionPrintsTheVersionOfTheBuild(t *testing.T) {
+	bin := filepath.Join(t.TempDir(), "himem")
+	if out, err := exec.Command("go", "build", "-o", bin, ".").CombinedOutput(); err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	info, err := buildinfo.ReadFile(bin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, command := range []string{"version", "--version"} {
+		out, err := exec.Command(bin, command).CombinedOutput()
+		if err != nil || string(out) != info.Main.Version+"\n" {
+			t.Errorf("%s: %q, %v, want %q", command, out, err, info.Main.Version)
+		}
 	}
 }

@@ -122,7 +122,7 @@ func TestGuardLetsWorkThrough(t *testing.T) {
 		t.Fatal(err)
 	}
 	for file, text := range map[string]string{
-		"a file.go": "package main\n", "docs/nötes.md": "# Notes\n", ".gitignore": "*.tsv\n",
+		"a file.go": "package main\n", "docs/nötes.md": "# Notes\n", ".gitignore": "*.tsv\n", "install.sh": "echo\n",
 		madeUpReport: string(fixture),
 	} {
 		write(t, filepath.Join(repo, file), text)
