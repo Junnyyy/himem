@@ -81,7 +81,7 @@ func ring(root, label string) int {
 			}
 			check = time.Now().Add(500 * time.Millisecond)
 		}
-		if fd, err := open(path, flags, 0); err == nil {
+		if fd, err := unix.Open(path, flags, 0); err == nil {
 			var greeting [len(Greeting)]byte
 			var st unix.Stat_t
 			if unix.Fstat(fd, &st) == nil && st.Mode&unix.S_IFMT == unix.S_IFIFO {
