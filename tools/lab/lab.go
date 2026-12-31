@@ -212,7 +212,11 @@ func (l lab) teach() error {
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(path, data, 0o600)
+	if err := os.WriteFile(path, data, 0o600); err != nil {
+		return err
+	}
+	// launchd takes a second to start the daemon again. The first journey should not wait for that.
+	return l.must("codex", "make quick-first")
 }
 
 func (l lab) job() string {
