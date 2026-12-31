@@ -11,18 +11,21 @@
 - `uninstall-exact`: uninstall gives back every file that nobody changed, byte for byte.
 - `uninstall-edited`: a file that the person edited since keeps the edit.
 - `uninstall-waiting`: a waiting command runs when a person uninstalls himem.
+- `version`: `himem version` and `himem --version` say which himem it is.
 
 ## How to get to it (user POV)
 
 - `./himem install` from a build, or `~/.himem/bin/himem install` later.
 - `~/.himem/bin/himem doctor`.
 - `~/.himem/bin/himem uninstall`.
+- `~/.himem/bin/himem version`.
 
 ## Driving it with the lab
 
 Preconditions: a new lab. The build that `up` installed is at `~/../himem` of the lab.
 
 - **Entries.** `up` ran the install as run 2. Run `$LAB run person 'cd; git status --short; git diff'`. It shows changes in `.claude/settings.json`, `.codex/AGENTS.md`, and `.zshenv`, and new entries `.himem/`, `.zlogin`, and `Library/`. The text that was there before is still there.
+- **Version.** Run `$LAB run person '~/.himem/bin/himem version; ~/.himem/bin/himem --version'`. Both print `(devel)`, because the lab builds without the version of git.
 - **Again.** Run `$LAB run person '~/.himem/bin/himem install'`. It says `himem is already installed. Nothing changed.`
 - **Fault.** Run `$LAB run person 'rm ~/.himem/bin/make; ~/.himem/bin/himem doctor'`. One line is `FAIL  no shim for make`, with the command that repairs it, and the exit is 1.
 - **Repair.** Run `$LAB run person '~/.himem/bin/himem install; ~/.himem/bin/himem doctor'`. Install says `Added shims`, every line of doctor starts with `ok`, and the exit is 0.
