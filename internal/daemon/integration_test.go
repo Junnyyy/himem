@@ -111,6 +111,8 @@ func (l *lab) cmd(tool string, args ...string) *exec.Cmd {
 	ctx, cancel := context.WithTimeout(l.t.Context(), 5*time.Minute)
 	l.t.Cleanup(cancel)
 	c := exec.CommandContext(ctx, l.dir+"/bin/"+tool, args...)
+	// macOS can lose a SIGKILL that arrives during exec. After this delay, Go sends another one.
+	c.WaitDelay = 10 * time.Second
 	c.Dir = l.dir
 	c.Env = []string{"HOME=" + l.dir + "/wrong", "PATH=" + l.dir + "/bin:" + l.dir + "/real:/bin:/usr/bin", "CODEX_THREAD_ID=private", "MARK=kept"}
 	return c
