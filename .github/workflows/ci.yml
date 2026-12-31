@@ -26,19 +26,7 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod # also exports GOTOOLCHAIN=local
-      - name: Modules match go.mod and go.sum
-        run: |
-          go mod tidy -diff
-          go mod verify
-      - name: Format and vet
-        run: |
-          test -z "$(gofmt -l . | tee /dev/stderr)"
-          go vet ./...
-      - name: Test with the race detector
-        run: go test -race -short -count=1 ./...
-      - name: Test everything # the simulation is slow under the race detector, and has no shared state
-        run: go test -count=1 ./...
-      - name: Build as released
-        run: CGO_ENABLED=0 go build -trimpath -o /dev/null ./...
+      - name: Everything that a commit has to pass
+        run: go run ./tools/check
       - name: Known vulnerabilities, standard library included
         run: go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...
