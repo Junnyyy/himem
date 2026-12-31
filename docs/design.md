@@ -295,7 +295,7 @@ The copy stays out of git too, because its times and sizes still describe one pe
 | Before a push | the whole history of what is pushed, so also a file that a later commit deletes |
 | CI, on each push to any branch | the whole history of the branch |
 
-`add` copies the hooks into the `hooks` folder of the clone, which all worktrees share. The setting `core.hooksPath` would name a folder of the branch instead, and an older branch without that folder would have no guard. If you have a hook of your own there, `add` leaves it alone and stops until you move it.
+`add` copies the hooks into the `hooks` folder of the clone, which all worktrees share. The setting `core.hooksPath` would name a folder of the branch instead, and an older branch without that folder would have no guard. If you have a hook of your own there, `add` leaves it alone and stops until you move it. It writes over the hooks that it put there itself, also when you have edited them.
 
 The guard has these limits:
 

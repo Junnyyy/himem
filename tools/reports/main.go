@@ -74,7 +74,10 @@ func add(out io.Writer, repo, store, file string) error {
 	}
 	raw, err := os.ReadFile(file)
 	if err != nil {
-		return err
+		if named := (*fs.PathError)(nil); errors.As(err, &named) {
+			err = named.Err
+		}
+		return fmt.Errorf("cannot read the file that you gave: %w", err)
 	}
 	r, err := parse(raw)
 	if err != nil {
@@ -104,7 +107,10 @@ func add(out io.Writer, repo, store, file string) error {
 	return nil
 }
 
-const guardHeader = "#!/bin/sh\n# himem guard: "
+const (
+	guardHeader = "#!/bin/sh\n# himem guard: "
+	hookMode    = 0o755 // git skips a hook that it cannot execute
+)
 
 // hooks puts the guard where git looks for hooks. All worktrees share that folder, so the guard
 // also covers a branch that is older than it.
@@ -132,12 +138,12 @@ func hooks(out io.Writer, repo string) error {
 		if _, absent := os.Lstat(path); !errors.Is(absent, fs.ErrNotExist) && (err != nil || !bytes.HasPrefix(now, []byte(guardHeader))) {
 			return fmt.Errorf("%s is a hook of your own. Move it away and try again", path)
 		}
-		if !bytes.Equal(now, text) {
+		if info, err := os.Stat(path); err != nil || info.Mode().Perm() != hookMode || !bytes.Equal(now, text) {
 			texts[name] = text
 		}
 	}
 	for name, text := range texts {
-		if err := save(filepath.Join(dir, name), text, 0o755); err != nil {
+		if err := save(filepath.Join(dir, name), text, hookMode); err != nil {
 			return err
 		}
 	}

@@ -244,6 +244,20 @@ func TestErrorsRepeatNothing(t *testing.T) {
 	}
 }
 
+func TestErrorsDoNotNameTheFile(t *testing.T) {
+	closed := filepath.Join(t.TempDir(), "orchidzq.txt")
+	write(t, closed, "")
+	if err := os.Chmod(closed, 0); err != nil {
+		t.Fatal(err)
+	}
+	for file, want := range map[string]string{closed: "macOS refuses access", closed + ".absent": "no such file", filepath.Dir(closed): "is a directory"} {
+		err := add(io.Discard, clone(t), t.TempDir(), file)
+		if err == nil || strings.Contains(complaint(err), filepath.Dir(closed)) || !strings.Contains(complaint(err), want) {
+			t.Errorf("%v, want %q", err, want)
+		}
+	}
+}
+
 func TestNumbersSurvive(t *testing.T) {
 	run := state.Run{
 		Build: "v0.1.0-beta.1", Command: "cargo test", Submitted: afternoon, Wait: 90 * time.Second, Reason: sched.NeedsMemory,
@@ -356,6 +370,25 @@ func TestAddTwice(t *testing.T) {
 	}
 	if !strings.Contains(first.String(), "Put the guard in") || strings.Contains(second.String(), "Put the guard") {
 		t.Errorf("first:\n%s\nsecond:\n%s", &first, &second)
+	}
+}
+
+func TestHooksRepairsAClosedHook(t *testing.T) {
+	repo := clone(t)
+	if err := hooks(io.Discard, repo); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"guard", "pre-commit", "pre-push"} {
+		path := filepath.Join(repo, ".git", "hooks", name)
+		if err := os.Chmod(path, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := hooks(io.Discard, repo); err != nil {
+			t.Fatal(err)
+		}
+		if info, err := os.Stat(path); err != nil || info.Mode().Perm() != 0o755 {
+			t.Errorf("git skips %s: %v, %v", name, info.Mode(), err)
+		}
 	}
 }
 
