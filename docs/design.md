@@ -349,7 +349,7 @@ himem uses `PATH` shims and never rewrites a command. Rewriting let a denied com
 
 The two zsh files are in `$ZDOTDIR`, or in the home folder when it is not set. With `$ZDOTDIR` set, an existing `~/.zshenv` gets the line too, because an agent started from the Dock reads that one.
 
-The guarded line acts only when an agent's variable is set and the shell is not interactive, so the person's terminal is unchanged. There, `himem` is `~/.himem/bin/himem`, and `install`, `uninstall` and `doctor` print commands with the path that they were started by. Hooks end in `|| exit 0`, so a himem that is gone or broken shows no error in every session.
+The guarded line acts only when an agent's variable is set and the shell is not interactive, so the person's terminal is unchanged. There, `himem` is `~/.himem/bin/himem`, and `install`, `uninstall`, `doctor`, and the result of `doctor` in `report` name commands with the path that they were started by. Hooks end in `|| exit 0`, so a himem that is gone or broken shows no error in every session.
 
 himem manages only the subcommands that do heavy work, such as `cargo build` and `cargo test`. `cargo --version`, `cargo metadata`, and every subcommand that is not in the table run the real tool at once. So do questions to a managed subcommand, such as `cargo build --help`, `make -n`, and `xcodebuild -list`.
 
