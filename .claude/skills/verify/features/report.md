@@ -19,7 +19,7 @@ Preconditions: a new lab.
 - **Activity.** Run `$LAB start codex 'make hold'`, then `$LAB start codex 'make fail-told TOKEN=hunter2 --silent'`. After its notice, run `$LAB run person 'rm holding'` and wait for both.
 - **Report.** Run `$LAB run person '~/.himem/bin/himem report > ~/report.txt; sed "/^STATE/,\$d" ~/report.txt'`. `SUMMARY` counts one command that waited for 1 s or more, and one that ended with an error. `COMMANDS` has `make hold` and `make fail-told`. Every line of `INSTALLATION` starts with `ok`.
 - **Private.** Run `$LAB run person 'grep -c -e hunter2 -e silent -e "went wrong" -e "$HOME" ~/report.txt'`. It prints `0`, and `grep` then exits with 1.
-- **Broken.** Run `$LAB run person 'rm ~/.himem/bin/make ~/.himem/runs.jsonl; ~/.himem/bin/himem report | sed "/^STATE/,\$d"'`. It still prints a report, and `INSTALLATION` has `FAIL  no shim for make`.
+- **Broken.** Run `$LAB run person 'rm ~/.himem/bin/make ~/.himem/runs.jsonl; ~/.himem/bin/himem report | sed "/^STATE/,\$d"'`. It still prints a report, and `INSTALLATION` has ``FAIL  no shim for make. Run `~/.himem/bin/himem install`.`` The path is there because a person does not have `himem` in theirs. The same report from `$LAB run codex` says `himem install`.
 - **Proof.** Quote the two counts of **Report** and the `0` of **Private**.
 
 ## Gotchas
