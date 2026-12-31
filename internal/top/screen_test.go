@@ -98,7 +98,11 @@ func TestEveryWindowSize(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			past := trendOf(append(examples.Before(s, 45), s)...)
-			for w := range 250 {
+			step := 1
+			if testing.Short() {
+				step = 7
+			}
+			for w := 0; w < 250; w += step {
 				for _, h := range []int{0, 1, 2, 5, 9, 12, 17, 18, 19, 25, 40, 70} {
 					colour := screen(view{State: s}, past, nil, noon, w, h, pen{colour: true})
 					bare := screen(view{State: s}, past, nil, noon, w, h, pen{})
