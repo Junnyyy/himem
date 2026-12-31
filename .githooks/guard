@@ -2,10 +2,15 @@
 # himem guard: `go run ./tools/reports hooks` copies this file to the hooks folder of the clone,
 # and writes over the copy each time.
 export LC_ALL=C
+export GIT_NO_REPLACE_OBJECTS=1 # a push sends the real objects
 
-pattern='(Submitted|LowestFree|ProcessStart|ForAgents|SwapOut|Unscheduled|Incomplete|Concurrent|Elsewhere)\\?" *:|himem report, [0-9]+ [A-Z][a-z]+ [0-9]{4}|TIMES  +WAIT'
-shown='SUBMITTED  +WAITED|^LONGEST WAITS$|^[0-9]+  +[0-9]+[smhd]([0-9]{2}[smh])?  +[0-9]+[smhd]'
-made_up_report=internal/top/testdata/golden/report-summary.txt
+pattern='(Submitted|LowestFree|ProcessStart|ForAgents|SwapOut|Unscheduled|Incomplete|Concurrent|Elsewhere|Damaged)\\?" *:|himem report, [0-9]+ [A-Z][a-z]+ [0-9]{4}|TIMES  +WAIT'
+shown='SUBMITTED  +WAITED|^LONGEST WAITS.?$|^[0-9]+  +[0-9]+[smhd]([0-9]{2}[smh])?  +[0-9]+[smhd]'
+shown="$shown|^[0-9]+ [A-Z][a-z]+ [0-9]{2}:[0-9]{2}:[0-9]{2}  |^  meanwhile: |^(waiting|running) since [0-9]"
+shown="$shown|within 15 minutes of [0-9]|Report made [0-9]"
+# Each version of internal/top/testdata/golden/report-summary.txt, as `git hash-object` prints it.
+made_up_reports='0609e0933e62617265166471b0f2a865bdab6497 14d6101e49e07d158f959c05c924c57676953188
+ac45784acbec1ea852b51e28f4fb84b97ed7233e'
 
 die() {
 	echo "himem guard: $*, so nothing was checked" >&2
@@ -38,7 +43,10 @@ while IFS= read -r line; do
 	*) printf '  %s: not a kind of file that this repository takes\n' "$path" >>"$tmp/found" ;;
 	esac
 	printf '%s %s\n' "$oid" "$path" >>"$tmp/blobs"
-	[ "$path" = "$made_up_report" ] || echo "$oid" >>"$tmp/scan"
+	case $made_up_reports in
+	*"$oid"*) ;;
+	*) echo "$oid" >>"$tmp/scan" ;;
+	esac
 done <"$tmp/typed"
 
 search() {

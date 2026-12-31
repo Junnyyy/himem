@@ -286,13 +286,13 @@ A report can hold a password that someone typed as a plain word. No pattern find
 
 `go run ./tools/reports show NAME` prints the summary, the failed checks, and the five longest waits. For each wait it names the commands that ran meanwhile, also those that had not ended when the report was made. With a time, such as `"29 Dec 15:00"`, it prints each command that waited or ran within 15 minutes of that time.
 
-The copy stays out of git too, because its times and sizes still describe one person's day. `.githooks/guard` refuses a file that holds text of a report or of `show`. It also refuses every kind of file that is not on its list. A log was once pushed as a `.tsv`, and no search for the text of a report would have found it.
+The copy stays out of git too, because its times and sizes still describe one person's day. `.githooks/guard` refuses a file that holds text of a report or of `show`. It also refuses every kind of file that is not on its list. A log was once pushed as a `.tsv`, and no search for the text of a report would have found it. The made-up report among the tests of `internal/top` is allowed by its content, not by its name. When you change it, add its `git hash-object` to the guard.
 
 | Where | What it checks |
 |---|---|
 | `.gitignore` | keeps `himem-report*`, `runs.jsonl`, `*.tsv`, and `*.csv` out of `git add -A` |
 | Before a commit | every file that the commit would hold |
-| Before a push | every commit that the remote does not have, so also a file that a later commit deletes |
+| Before a push | the whole history of what is pushed, so also a file that a later commit deletes |
 | CI, on each push to any branch | the whole history of the branch |
 
 `add` copies the hooks into the `hooks` folder of the clone, which all worktrees share. The setting `core.hooksPath` would name a folder of the branch instead, and an older branch without that folder would have no guard. If you have a hook of your own there, `add` leaves it alone and stops until you move it.

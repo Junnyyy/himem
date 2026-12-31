@@ -2,6 +2,7 @@ package main
 
 import (
 	"io"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
@@ -11,6 +12,8 @@ import (
 	"github.com/Junnyyy/himem/internal/sched"
 	"github.com/Junnyyy/himem/internal/state"
 )
+
+const madeUpReport = "internal/top/testdata/golden/report-summary.txt"
 
 func githooks(t *testing.T) string {
 	t.Helper()
@@ -53,6 +56,11 @@ func TestGuardRefuses(t *testing.T) {
 	_, row, _ := strings.Cut(report, "COMMAND\n")
 	row, _, _ = strings.Cut(row, "\n")
 	title, _, _ := strings.Cut(report, "\n")
+	timeline := shown(t, store, name, "29 Dec 15:00")
+	_, near, _ := strings.Cut(timeline, "\n")
+	overview := shown(t, store, name, "")
+	first, _, _ := strings.Cut(overview, "\n")
+	bare, _, bareStore, bareName := added(t, title+"\nRUNS, x\n")
 	_, table, _ := strings.Cut(report, "\nCOMMANDS, longest total time first\n")
 	table, _, _ = strings.Cut(table, "\n")
 	for file, text := range map[string]string{
@@ -63,7 +71,13 @@ func TestGuardRefuses(t *testing.T) {
 		"escaped.go":                  "package main\n\nvar x = `" + strings.ReplaceAll(lines(t, run), `"`, `\"`) + "`\n",
 		"docs/row.md":                 row + "\n",
 		"docs/waits.md":               "LONGEST" + waits,
-		"docs/time.md":                shown(t, store, name, "29 Dec 15:00"),
+		"docs/time.md":                timeline,
+		"docs/near.md":                near,
+		"docs/nothing near.md":        shown(t, bareStore, bareName, "29 Dec 15:00"),
+		"docs/first.md":               first + "\n",
+		"docs/windows.md":             strings.ReplaceAll("LONGEST"+waits, "\n", "\r\n"),
+		"docs/bare.md":                bare,
+		madeUpReport:                  report,
 		"log.tsv":                     "1\t2\t3\n",
 		"deep/down/" + name + ".json": saved,
 	} {
@@ -103,9 +117,13 @@ func TestGuardCoversOlderBranches(t *testing.T) {
 
 func TestGuardLetsWorkThrough(t *testing.T) {
 	repo := guarded(t)
+	fixture, err := os.ReadFile(filepath.Join("..", "..", madeUpReport))
+	if err != nil {
+		t.Fatal(err)
+	}
 	for file, text := range map[string]string{
 		"a file.go": "package main\n", "docs/nötes.md": "# Notes\n", ".gitignore": "*.tsv\n",
-		"internal/top/testdata/golden/report-summary.txt": "TIMES" + "  WAIT, MEDIAN\n",
+		madeUpReport: string(fixture),
 	} {
 		write(t, filepath.Join(repo, file), text)
 	}
@@ -115,6 +133,27 @@ func TestGuardLetsWorkThrough(t *testing.T) {
 	git(t, repo, "commit", "-q", "-m", "delete")
 	git(t, repo, "push", "-q", "origin", "main", "main:other")
 	git(t, repo, "push", "-q", "origin", ":other")
+}
+
+func TestGuardLooksAtWhatGitSends(t *testing.T) {
+	report := reportText(t, made, nil, "", state.Run{Command: "make"})
+	for name, hide := range map[string]func(repo string){
+		"replaced object": func(repo string) {
+			git(t, repo, "replace", git(t, repo, "rev-parse", "HEAD:report.md"), git(t, repo, "rev-parse", "HEAD:main.go"))
+		},
+		"stale record of the remote": func(repo string) {
+			git(t, repo, "update-ref", "refs/remotes/origin/gone", "HEAD")
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			repo := guarded(t)
+			write(t, filepath.Join(repo, "report.md"), report)
+			git(t, repo, "add", "report.md")
+			git(t, repo, "commit", "-q", "--no-verify", "-m", "past the hook")
+			hide(repo)
+			refused(t, repo, "push", "-q", "origin", "main")
+		})
+	}
 }
 
 func TestGuardFailsWhenItCannotLook(t *testing.T) {
