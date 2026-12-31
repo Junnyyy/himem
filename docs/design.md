@@ -63,10 +63,11 @@ The daemon sends one line at a time: `ok 1`, `say <text>`, or `run`. It writes `
 
 The daemon reads the command, folder, and agent of a pid from the kernel. A caller can take a place in the queue and nothing more. The daemon never runs, opens, or writes a path that a caller names.
 
-Five traps that need a standing test:
+Six traps that need a standing test:
 
 - `F_GETLK` returns some conflicting lock, not the lowest. Search both sides of every hit.
 - `poll` and `kevent` on the FIFO can miss the daemon's death. Use a blocking read.
+- `open` on the bell can fail with `EINTR`, even with `O_NONBLOCK`, when a signal arrives while another caller opens the bell. Repeat the `open`. Go's runtime sends such signals to its own process.
 - Hold `daemon.lock` as a raw descriptor. The garbage collector closes an unreferenced `os.File`.
 - Skip every `PATH` entry that is himem itself, by file identity and by the target `himem` of a link. Otherwise a shim can exec itself, or two copies of himem can exec each other, forever.
 - `kevent` can report success while the registration was refused. Check the receipt.

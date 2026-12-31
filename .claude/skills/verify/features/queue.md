@@ -34,7 +34,6 @@ Preconditions: a new lab.
 ## Gotchas
 
 - After a crash, each waiting command prints its first notice again.
-- Sometimes one waiting command starts at once after the crash and says `without scheduling`. That is a known fault of himem, not of the lab. `ring` in `internal/caller/wait.go` does not repeat an `open` that macOS interrupts. When you fix that, delete this line.
 - `make` turns the exit code 23 of the recipe into its own 2.
 - The expected start is about 10 minutes away, because `up` taught himem that `make hold` takes that long.
 - If memory is short on the Mac, `make quick-free` prints a line that says so. That is correct, and `queue-none` cannot be shown then.

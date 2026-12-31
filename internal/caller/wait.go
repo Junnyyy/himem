@@ -17,7 +17,7 @@ const Greeting = "ok 1\n"
 
 func admit(root, label string, say func(string)) bool {
 	// Leave the lock in place right up to exec, including on fail-open.
-	q, err := unix.Open(root+"/queue", unix.O_RDONLY|unix.O_CLOEXEC|unix.O_NONBLOCK|unix.O_NOFOLLOW, 0)
+	q, err := open(root+"/queue", unix.O_RDONLY|unix.O_CLOEXEC|unix.O_NONBLOCK|unix.O_NOFOLLOW, 0)
 	if err != nil {
 		return false
 	}
@@ -42,7 +42,7 @@ func admit(root, label string, say func(string)) bool {
 }
 
 func alive(root string) bool {
-	fd, err := unix.Open(root+"/daemon.lock", unix.O_RDONLY|unix.O_CLOEXEC|unix.O_NONBLOCK|unix.O_NOFOLLOW, 0)
+	fd, err := open(root+"/daemon.lock", unix.O_RDONLY|unix.O_CLOEXEC|unix.O_NONBLOCK|unix.O_NOFOLLOW, 0)
 	if err != nil {
 		return false
 	}
@@ -51,9 +51,17 @@ func alive(root string) bool {
 	return unix.FcntlFlock(uintptr(fd), unix.F_GETLK, &lk) == nil && lk.Type != unix.F_UNLCK
 }
 
+func open(path string, flags int, mode uint32) (int, error) {
+	for {
+		if fd, err := unix.Open(path, flags, mode); err != unix.EINTR {
+			return fd, err
+		}
+	}
+}
+
 func ring(root, label string) int {
 	const flags = unix.O_RDONLY | unix.O_NONBLOCK | unix.O_CLOEXEC | unix.O_NOFOLLOW
-	bell, err := unix.Open(root+"/bell", flags, 0)
+	bell, err := open(root+"/bell", flags, 0)
 	if err != nil {
 		return -1
 	}
