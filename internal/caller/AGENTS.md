@@ -7,3 +7,4 @@
 - Go's runtime takes over most signals that the parent ignores. Only an ignored HUP or INT survives into the program, and the real tool must inherit both.
 - argv[0] says nothing sure about which tool is meant, because a parent may set it. `main` goes by the name of the executed file.
 - A tool installed as a script can name an interpreter that is missing. `execve` then reports that the script does not exist, so `missingInterpreter` looks for the cause.
+- A caller rings at most four times. If the daemon dies after the fourth ring, the caller starts its command without scheduling. A test that kills the daemon more than three times must start new commands after every third kill.
