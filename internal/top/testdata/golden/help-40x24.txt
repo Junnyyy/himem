@@ -2,8 +2,7 @@
 
  himem starts the heavy commands of
  your agents when this Mac has room for
- them. Until then they wait, and
- nothing is wrong.
+ them. Waiting is normal.
 
   Memory  ▓ apps        macOS, and
                         everything that
@@ -22,3 +21,4 @@
  Running  working       it makes
                         progress. The
                         time left is a
+                        guess from

@@ -7,8 +7,8 @@
    5m00s  docker build         working in another app       0.1 GB  ~/code/api
 
  Waiting                                                     needs  
-   1m35s  cargo test           for more free memory         3.0 GB  …/himem
-      9s  tsc                  for its turn                 0.9 GB  …/shop/web
+   1m35s  cargo test           for memory to free up        3.0 GB  …/himem
+      9s  tsc                  in line                      0.9 GB  …/shop/web
 
 
 

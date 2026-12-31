@@ -14,11 +14,11 @@
 
  Waiting                                                     needs  
    3m20s  go test              for apps to free memory      1.8 GB  service-00
-   3m13s  go test              for its turn                 1.8 GB  service-01
-   3m06s  go test              for its turn                 1.8 GB  service-02
-   2m59s  go test              for its turn                 1.8 GB  service-03
-   2m52s  go test              for its turn                 1.8 GB  service-04
-   2m45s  go test              for its turn                 1.8 GB  service-05
-   2m38s  go test              for its turn                 1.8 GB  service-06
-   2m31s  go test              for its turn                 1.8 GB  service-07
+   3m13s  go test              in line                      1.8 GB  service-01
+   3m06s  go test              in line                      1.8 GB  service-02
+   2m59s  go test              in line                      1.8 GB  service-03
+   2m52s  go test              in line                      1.8 GB  service-04
+   2m45s  go test              in line                      1.8 GB  service-05
+   2m38s  go test              in line                      1.8 GB  service-06
+   2m31s  go test              in line                      1.8 GB  service-07
  and 16 more

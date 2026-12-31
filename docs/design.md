@@ -274,7 +274,7 @@ A person opens `himem top` with one of three questions. Is my agent stuck, and w
 
  Waiting                                                     needs
    1m12s  xcodebuild test      starts in ~2m                3.4 GB  …/walks/ios
-     20s  cargo test           for its turn                 3.0 GB  …/himem
+     20s  cargo test           in line                      3.0 GB  …/himem
 ```
 
 - **Memory.** The four parts add up to the memory of the Mac. Reserved memory is what himem expects the running commands to still need, and what it keeps free for macOS. Without that part, a command would seem to wait beside free memory. The free part is the room for the next command.
@@ -292,7 +292,7 @@ These things are not on the screen, because no answer needs them: the use of the
 | yellow | it is slower than it could be, and nothing is wrong | `slowed`, `longer than usual`, and what a command waits for |
 | red | the Mac is in trouble | `▲` |
 
-A command that only waits for its turn has no colour. The colours come from the theme of the terminal, and `NO_COLOR` turns them off.
+A command that is only in line has no colour. The colours come from the theme of the terminal, and `NO_COLOR` turns them off.
 
 ### What a person can send
 

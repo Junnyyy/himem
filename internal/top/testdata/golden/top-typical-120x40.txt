@@ -10,7 +10,7 @@
 
  Waiting                                                          needs            
    1m12s  xcodebuild test           starts in ~2m                3.4 GB  Claude    ~/code/walks/ios
-     20s  cargo test                for its turn                 3.0 GB  Codex     ~/code/himem
+     20s  cargo test                in line                      3.0 GB  Codex     ~/code/himem
 
 
 

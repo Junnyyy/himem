@@ -123,17 +123,17 @@ func doing(j state.Job, updated, now time.Time, brief bool, k pen) string {
 	return k.well("working") + ", " + k.caution("longer than usual")
 }
 
-const itsTurn = "its turn"
+const inLine = "in line"
 
 var reasons = map[sched.Reason]struct{ brief, full string }{
-	sched.NeedsMemory: {"commands", "other commands"},
-	sched.NeedsApps:   {"apps", "apps to free memory"},
-	sched.NeedsMac:    {"idle Mac", "an idle Mac"},
-	sched.NeedsCores:  {"cores", "free cores"},
-	sched.TooHot:      {"cooling", "the Mac to cool down"},
-	sched.MemoryShort: {"memory", "more free memory"},
-	sched.Behind:      {itsTurn, itsTurn},
-	sched.NotItsTurn:  {itsTurn, itsTurn},
+	sched.NeedsMemory: {"commands", "for other commands"},
+	sched.NeedsApps:   {"apps", "for apps to free memory"},
+	sched.NeedsMac:    {"idle Mac", "for an idle Mac"},
+	sched.NeedsCores:  {"cores", "for free cores"},
+	sched.TooHot:      {"cooling", "for the Mac to cool down"},
+	sched.MemoryShort: {"memory", "for memory to free up"},
+	sched.Behind:      {inLine, inLine},
+	sched.NotItsTurn:  {inLine, inLine},
 }
 
 func waitsFor(j state.Job, updated, now time.Time, brief bool, k pen) string {
@@ -150,11 +150,11 @@ func waitsFor(j state.Job, updated, now time.Time, brief bool, k pen) string {
 	if !known {
 		return "unknown"
 	}
-	text := "for " + reason.full
+	text := reason.full
 	if brief {
 		text = reason.brief
 	}
-	if reason.brief != itsTurn {
+	if reason.brief != inLine {
 		text = k.caution(text)
 	}
 	return text

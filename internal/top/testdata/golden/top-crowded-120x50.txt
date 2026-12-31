@@ -14,29 +14,29 @@
 
  Waiting                                                          needs            
    3m20s  go test                   for apps to free memory      1.8 GB  Codex     ~/code/service-00
-   3m13s  go test                   for its turn                 1.8 GB  Codex     ~/code/service-01
-   3m06s  go test                   for its turn                 1.8 GB  Codex     ~/code/service-02
-   2m59s  go test                   for its turn                 1.8 GB  Codex     ~/code/service-03
-   2m52s  go test                   for its turn                 1.8 GB  Codex     ~/code/service-04
-   2m45s  go test                   for its turn                 1.8 GB  Codex     ~/code/service-05
-   2m38s  go test                   for its turn                 1.8 GB  Codex     ~/code/service-06
-   2m31s  go test                   for its turn                 1.8 GB  Codex     ~/code/service-07
-   2m24s  go test                   for its turn                 1.8 GB  Codex     ~/code/service-08
-   2m17s  go test                   for its turn                 1.8 GB  Codex     ~/code/service-09
-   2m10s  go test                   for its turn                 1.8 GB  Codex     ~/code/service-10
-   2m03s  go test                   for its turn                 1.8 GB  Codex     ~/code/service-11
-   1m56s  go test                   for its turn                 1.8 GB  Codex     ~/code/service-12
-   1m49s  go test                   for its turn                 1.8 GB  Codex     ~/code/service-13
-   1m42s  go test                   for its turn                 1.8 GB  Codex     ~/code/service-14
-   1m35s  go test                   for its turn                 1.8 GB  Codex     ~/code/service-15
-   1m28s  go test                   for its turn                 1.8 GB  Codex     ~/code/service-16
-   1m21s  go test                   for its turn                 1.8 GB  Codex     ~/code/service-17
-   1m14s  go test                   for its turn                 1.8 GB  Codex     ~/code/service-18
-   1m07s  go test                   for its turn                 1.8 GB  Codex     ~/code/service-19
-   1m00s  go test                   for its turn                 1.8 GB  Codex     ~/code/service-20
-     53s  go test                   for its turn                 1.8 GB  Codex     ~/code/service-21
-     46s  go test                   for its turn                 1.8 GB  Codex     ~/code/service-22
-     39s  go test                   for its turn                 1.8 GB  Codex     ~/code/service-23
+   3m13s  go test                   in line                      1.8 GB  Codex     ~/code/service-01
+   3m06s  go test                   in line                      1.8 GB  Codex     ~/code/service-02
+   2m59s  go test                   in line                      1.8 GB  Codex     ~/code/service-03
+   2m52s  go test                   in line                      1.8 GB  Codex     ~/code/service-04
+   2m45s  go test                   in line                      1.8 GB  Codex     ~/code/service-05
+   2m38s  go test                   in line                      1.8 GB  Codex     ~/code/service-06
+   2m31s  go test                   in line                      1.8 GB  Codex     ~/code/service-07
+   2m24s  go test                   in line                      1.8 GB  Codex     ~/code/service-08
+   2m17s  go test                   in line                      1.8 GB  Codex     ~/code/service-09
+   2m10s  go test                   in line                      1.8 GB  Codex     ~/code/service-10
+   2m03s  go test                   in line                      1.8 GB  Codex     ~/code/service-11
+   1m56s  go test                   in line                      1.8 GB  Codex     ~/code/service-12
+   1m49s  go test                   in line                      1.8 GB  Codex     ~/code/service-13
+   1m42s  go test                   in line                      1.8 GB  Codex     ~/code/service-14
+   1m35s  go test                   in line                      1.8 GB  Codex     ~/code/service-15
+   1m28s  go test                   in line                      1.8 GB  Codex     ~/code/service-16
+   1m21s  go test                   in line                      1.8 GB  Codex     ~/code/service-17
+   1m14s  go test                   in line                      1.8 GB  Codex     ~/code/service-18
+   1m07s  go test                   in line                      1.8 GB  Codex     ~/code/service-19
+   1m00s  go test                   in line                      1.8 GB  Codex     ~/code/service-20
+     53s  go test                   in line                      1.8 GB  Codex     ~/code/service-21
+     46s  go test                   in line                      1.8 GB  Codex     ~/code/service-22
+     39s  go test                   in line                      1.8 GB  Codex     ~/code/service-23
 
 
 

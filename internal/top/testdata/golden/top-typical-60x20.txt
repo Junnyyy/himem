@@ -10,7 +10,7 @@
 
  Waiting
    1m12s  xcodebuild test        starts in ~2m
-     20s  cargo test             for its turn
+     20s  cargo test             in line
 
 
 

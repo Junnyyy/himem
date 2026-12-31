@@ -47,6 +47,7 @@ func memoryBar(s state.State, w int, k pen) []string {
 		apart(appsKey+" and macOS"+appsAmount, agentsKey+amount(agents), reservedKey+amount(unused-free), freeKey),
 		apart(appsKey+appsAmount, agentsKey+amount(agents), reservedKey+amount(unused-free), freeKey),
 		apart(appsKey+appsAmount, agentsKey+amount(agents), freeKey),
+		appsKey + " " + agentsKey + " " + k.dim("·") + " free " + k.bold(gb(free)+" GB"),
 		appsKey + " " + agentsKey + " " + k.dim("·") + " free " + k.bold(gb(free)),
 	} {
 		if width(form) <= n {

@@ -8,8 +8,8 @@
 
  Waiting                                                          needs            
       6s  npm run build             starts in ~1m                3.4 GB  Codex     ~/code/shop/web
-   1m20s  cargo clippy              for its turn                 3.1 GB  Claude    ~/code/himem
-   1m19s  cargo test                for its turn                 3.2 GB  Claude    ~/code/himem
+   1m20s  cargo clippy              in line                      3.1 GB  Claude    ~/code/himem
+   1m19s  cargo test                in line                      3.2 GB  Claude    ~/code/himem
 
 
 

@@ -12,7 +12,7 @@ func help(w, h int, k pen) []string {
 		blank()
 		lines = append(lines, wrap(text, min(w, 76))...)
 	}
-	paragraph("himem starts the heavy commands of your agents when this Mac has room for them. Until then they wait, and nothing is wrong.")
+	paragraph("himem starts the heavy commands of your agents when this Mac has room for them. Waiting is normal.")
 	for _, topic := range []struct {
 		name  string
 		signs [][2]string
@@ -31,9 +31,10 @@ func help(w, h int, k pen) []string {
 		}},
 		{"Waiting", [][2]string{
 			{"starts in", "a guess from earlier runs. The top one is usually next."},
-			{itsTurn, "a command above it goes first"},
+			{inLine, "a command above it goes first"},
 			{k.caution("commands"), "running commands hold the memory that it needs"},
-			{k.caution("apps, memory"), "memory is short. Quit an app, and it starts sooner."},
+			{k.caution("apps"), "your apps hold that memory. Quitting one may help."},
+			{k.caution("memory"), "the whole Mac is short of it. Quitting an app may help."},
 		}},
 	} {
 		blank()
