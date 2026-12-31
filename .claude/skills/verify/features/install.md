@@ -12,6 +12,7 @@
 - `uninstall-edited`: a file that the person edited since keeps the edit.
 - `uninstall-waiting`: a waiting command runs when a person uninstalls himem.
 - `version`: `himem version` and `himem --version` say which himem it is.
+- `install-script`: `install.sh` installs, updates, and checks, in colour on a terminal and in plain words elsewhere.
 
 ## How to get to it (user POV)
 
@@ -19,6 +20,7 @@
 - `~/.himem/bin/himem doctor`.
 - `~/.himem/bin/himem uninstall`.
 - `~/.himem/bin/himem version`.
+- `curl -fsSL https://raw.githubusercontent.com/Junnyyy/himem/main/install.sh | bash`.
 
 ## Driving it with the lab
 
@@ -36,6 +38,13 @@ Preconditions: a new lab. The build that `up` installed is at `~/../himem` of th
 - **New install.** Run `$LAB run person '~/../himem install; ~/.himem/bin/himem doctor'`. Every line of doctor starts with `ok`.
 - **Edited file.** Run `$LAB run person 'echo "# mine, later" >> ~/.zshenv; ~/.himem/bin/himem uninstall; cd; git status --short; git diff'`. The only change is the added line `# mine, later` in `.zshenv`.
 - **Proof.** Quote the output of **Exact** and the diff of **Edited file**.
+
+## Driving the install script
+
+Do not run `install.sh` yourself. It installs into the real `~/.himem`. The lab does not run it, so use its tests, which give it a home folder of their own and serve a release from this Mac.
+
+- **Both runs.** Run `go test -count=1 -v -run TestScriptInstallsTheRealHimem .`. The log holds the first run, which ends with `Ready  Start a new agent session.`, and the second, which says `is the latest version` and `Nothing to change`.
+- **Other cases.** Run `go test -count=1 -run Script .`. It covers an update, a wrong checksum, a failed install, a failed check, and the colours.
 
 ## Gotchas
 

@@ -384,6 +384,22 @@ Install edits files that belong to a person: the settings of Claude Code, `AGENT
 
 These rules cover a person or a tool that changes files between two runs, or saves one during a run. They do not cover an attacker who swaps folders during a run.
 
+### The install script
+
+`curl … | bash` runs `install.sh`, which installs, updates, and checks. It sees one of three states:
+
+| State | When | What it does |
+|---|---|---|
+| Fresh | there is no `~/.himem/bin/himem` | downloads the latest release and installs it |
+| Current | `himem version` is the tag of the latest release | downloads nothing |
+| Old | anything else, such as a build from source or a himem without `version` | downloads the latest release and installs it over the old one |
+
+- **Nothing runs before its checksum matches.** The script compares the archive with `checksums.txt` of the release. This finds a broken download. It does not protect against someone who can change the release, because that person can change both files.
+- **A download that is cut off runs nothing.** The script only defines functions until its last line.
+- **`himem install` and `himem doctor` run in every state**, also when himem is current. Install repairs what is wrong and adds shims for tools that are new on this Mac, and doctor shows that the setup works.
+- **The script has the colours, and the output of `himem install` and `himem doctor` stays plain.** Agents and logs read those lines too. The script reads them and draws a block for each: yellow for what works, red for what does not. Without a terminal it prints plain lines as well.
+- **himem has no network code.** The script does the download with `curl`, so the program that runs beside every build never connects to anything.
+
 ## Modules
 
 ```
