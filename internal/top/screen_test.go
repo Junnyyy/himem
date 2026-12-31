@@ -212,7 +212,7 @@ func TestNextCommandAgainstTheRoom(t *testing.T) {
 	for _, c := range []struct {
 		needs       float64
 		fits, lacks bool
-	}{{1, true, false}, {2.6, true, false}, {5, true, true}, {10, true, true}} {
+	}{{1, true, false}, {2.6, true, false}, {5, true, true}, {10, true, true}, {12, true, true}, {14.9, true, true}} {
 		first.Estimate.Memory = sched.Bytes(c.needs * float64(sched.GiB))
 		lines := shown(s, nil, 120, 40)
 		next, now := []rune(lineWith(t, lines, "   next  ")), []rune(lineWith(t, lines, "    now  "))
@@ -252,6 +252,31 @@ func TestAgeOfTheFiguresIsShownWhole(t *testing.T) {
 	for w := 40; w < 250; w++ {
 		if text := strings.Join(shown(s, nil, w, 40)[:2], "\n"); !strings.Contains(text, "seen 1m00s ago") {
 			t.Fatalf("at width %d the age is missing or cut:\n%s", w, text)
+		}
+	}
+}
+
+func TestAgeDoesNotMoveTheScreen(t *testing.T) {
+	s := example(t, "typical")
+	for w := 40; w < 250; w++ {
+		rowOfMemory := func(age time.Duration) int {
+			s.Updated = noon.Add(-age)
+			return slices.IndexFunc(shown(s, nil, w, 40), func(line string) bool { return strings.Contains(line, "Memory  ") })
+		}
+		if fresh, old := rowOfMemory(35*time.Second), rowOfMemory(36*time.Second); fresh != old {
+			t.Fatalf("at width %d the memory moved from line %d to %d", w, fresh, old)
+		}
+	}
+}
+
+func TestNextCommandAlwaysSaysItsSize(t *testing.T) {
+	s := example(t, "typical")
+	for gb := 1; gb <= 20; gb++ {
+		s.Jobs[3].Estimate.Memory = sched.Bytes(gb) * sched.GiB
+		for w := 50; w < 250; w++ {
+			if next := lineWith(t, shown(s, nil, w, 40), "   next  "); !strings.Contains(next, fmt.Sprintf(" %d.0 GB", gb)) {
+				t.Fatalf("no %d GB at width %d in %q", gb, w, next)
+			}
 		}
 	}
 }

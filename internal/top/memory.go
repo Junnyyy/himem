@@ -128,15 +128,29 @@ func need(s state.State, j state.Job, leftFrom, w int, k pen) string {
 	if j.Estimate.Memory > s.ForAgents { // also when the difference is too small for the scale
 		lacks = min(max(1, leftFrom-start), end-start)
 	}
-	name, space := j.Command+needs, start-2
-	if width(name) > space {
-		size := " " + gb(j.Estimate.Memory) + " GB"
-		if space < width(size)+4 {
-			return cut(j.Command, w-width(needs)) + needs
-		}
-		name = cut(j.Command, space-width(size)) + size
+	before, inside := start-2, max(lacks, end-start-lacks)-4
+	label := j.Command + needs
+	if size := " " + gb(j.Estimate.Memory) + " GB"; width(label) > before {
+		label = strings.TrimSpace(cut(j.Command, max(before, inside)-width(size)) + size)
 	}
-	return left(name, start) + k.caution(strings.Repeat("╍", lacks)) + k.agents(strings.Repeat("━", end-start-lacks))
+	var lead, onLacks, onFits string
+	switch {
+	case width(label) <= before:
+		lead = label
+	case width(label) > inside:
+	case inside == lacks-4:
+		onLacks = label
+	default:
+		onFits = label
+	}
+	return left(lead, start) + ruled("╍", lacks, onLacks, k.caution) + ruled("━", end-start-lacks, onFits, k.agents)
+}
+
+func ruled(glyph string, n int, label string, style func(string) string) string {
+	if label == "" {
+		return style(strings.Repeat(glyph, n))
+	}
+	return style(glyph) + " " + label + " " + style(strings.Repeat(glyph, n-3-width(label)))
 }
 
 func legend(s state.State, now sample, soon sched.Bytes, w int, k pen) []string {

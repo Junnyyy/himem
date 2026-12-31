@@ -41,21 +41,22 @@ func screen(s view, past trend, fault error, now time.Time, w, h int, k pen) []s
 }
 
 func message(verdict, text string, w int, k pen) []string {
-	return append(append(header(k.bold(verdict), nil, w, k), ""), wrap(text, min(w, 76))...)
+	return append(append(header(k.bold(verdict), nil, false, w, k), ""), wrap(text, min(w, 76))...)
 }
 
-// counts holds the same facts in fewer and fewer words. The last one leaves out some, so it only
-// serves a window that has no room for the others on a line of their own.
-func header(verdict string, counts []string, w int, k pen) []string {
+func header(verdict string, counts []string, ownLine bool, w int, k pen) []string {
 	lines := []string{verdict}
 	if len(counts) > 0 {
-		one := slices.IndexFunc(counts[:len(counts)-1], func(text string) bool { return width(verdict+"   "+text) <= w })
-		if one >= 0 {
-			lines[0] += "   " + counts[one]
-		} else {
-			own := slices.IndexFunc(counts, func(text string) bool { return width(text) <= w })
-			lines = append(lines, counts[max(own, 0)])
+		before := verdict + "   "
+		if ownLine {
+			before = ""
+			lines = append(lines, "")
 		}
+		shown := counts[len(counts)-1]
+		if i := slices.IndexFunc(counts, func(text string) bool { return width(before+text) <= w }); i >= 0 {
+			shown = counts[i]
+		}
+		lines[len(lines)-1] = before + shown
 	}
 	for _, aside := range []string{k.dim("himem   q quit"), k.dim("q quit")} {
 		if with := ends(lines[0], aside, w); with != lines[0] {
@@ -68,7 +69,10 @@ func header(verdict string, counts []string, w int, k pen) []string {
 
 func live(s state.State, past trend, now time.Time, w, h int, k pen) []string {
 	waiting, running := split(s.Jobs)
-	lines := header(verdict(s, k), counts(s, running, waiting, now, k), w, k)
+	headline := verdict(s, k)
+	aged := counts(s, running, waiting, state.StaleAfter, k)
+	ownLine := width(headline+"   "+aged[briefCounts]) > w // the age comes and goes, and must not move the screen
+	lines := header(headline, counts(s, running, waiting, since(now, s.Updated), k), ownLine, w, k)
 	gap := 0
 	if h >= blankLinesFromNarrow || h >= blankLinesFrom && ledgerOf(w).cores > 0 {
 		gap = 1
@@ -102,7 +106,10 @@ func short(agent string) string {
 
 func (k pen) folder(path string) string { return place{home: k.home}.name(path) }
 
-func counts(s state.State, running, waiting []state.Job, now time.Time, k pen) []string {
+const briefCounts = 1
+
+// counts says it in three lengths, longest first. The shortest leaves out the slowed commands.
+func counts(s state.State, running, waiting []state.Job, age time.Duration, k pen) []string {
 	slowed := 0
 	for _, j := range running {
 		if j.Slowed {
@@ -110,11 +117,11 @@ func counts(s state.State, running, waiting []state.Job, now time.Time, k pen) [
 		}
 	}
 	text := fmt.Sprintf("%d running, %d waiting", len(running), len(waiting))
-	if age := since(now, s.Updated); age > holds {
+	if age > holds {
 		text += ", seen " + span(age) + " ago"
 	}
 	if slowed == 0 {
-		return []string{text, text}
+		return []string{text, text, text}
 	}
 	brief := fmt.Sprintf("%d slowed", slowed)
 	return []string{text + ", " + k.caution(brief+" by other work"), text + ", " + k.caution(brief), text}

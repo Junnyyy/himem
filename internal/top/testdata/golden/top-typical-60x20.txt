@@ -1,4 +1,5 @@
- ● The Mac is fine   3 running, 2 waiting, 1 slowed  q quit
+ ● The Mac is fine                           himem   q quit
+ 3 running, 2 waiting, 1 slowed by other work
   Memory  ▓▓▓▓▓▓▓▓▓████▒▒···░  · room for 2.7 GB of 16.0 GB
           ▓ apps and macOS  7.7  █ agents  3.0
           ▒ agents soon  1.6     ░ kept  1.0
@@ -17,4 +18,3 @@
   3m ago  cargo clippy        exit 101        0.7        0s
   6m ago  npm run build       never ran        -      2m00s
  25m ago  tsc                 exit 0          1.1        0s
-
