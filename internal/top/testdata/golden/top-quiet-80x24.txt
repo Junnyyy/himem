@@ -1,18 +1,10 @@
- himem  ● The Mac is fine                                  0 running, 0 waiting
+ ● The Mac is fine                                              ? help   q quit
 
- Memory  16.0 GB                                   room for new commands 4.3 GB
- ▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓··························
- ▓ apps and macOS 10.7   █ agents now  0.0   ▒ agents soon  0.0   · left  5.3
+  Memory  ▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▒▒▒▒···················
+          ▓ apps 10.7   █ agents  0.0   ▒ reserved  1.0   · free  4.3 GB
 
- Processor  ··········  agents use  0.0 of 10 cores
-
- Nothing is running or waiting. Heavy commands of agents appear here.
-
-   Ended    peak GB   waited  result     agent     command          folder
- 12s ago       2.6     1m05s  exit 0     Claude    cargo test       …/himem
-  3m ago       0.7        0s  exit 101   Claude    cargo clippy     …/himem
-  6m ago        -      2m00s  never ran  Codex     npm run build    …/web
- 25m ago       1.1        0s  exit 0     OpenCode  tsc              …/shop/web
+ Nothing is running or waiting. Heavy commands of agents appear here. The
+ last one, cargo test, ended 12s ago.
 
 
 
@@ -21,4 +13,12 @@
 
 
 
- q  quit
+
+
+
+
+
+
+
+
+

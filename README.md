@@ -8,6 +8,8 @@ Four agents that each start an Xcode build can use more memory than a Mac has. m
 
 himem is for Apple silicon Macs. It works with Claude Code and Codex, and with OpenCode when its shell is zsh.
 
+<img src="assets/top.svg" alt="The screen of himem top, with example data. A bar shows that apps have 7.7 GB of memory, agents 3.0 GB, and that 2.7 GB is free. Three commands run, and two wait.">
+
 ## Install
 
 You need Go 1.27.5 or later.
@@ -47,7 +49,7 @@ himem prints nothing when stdout and stderr go to the same pipe, as in `cargo te
 
 ## What you see
 
-`himem top` shows the machine, the running commands, and the queue. `himem status` prints the same as text, and `himem status --json` as JSON.
+`himem top` shows who has the memory, what runs, and what waits. Press `?` for help. `himem status` prints more detail as text, and `himem status --json` as JSON.
 
 ## How it decides
 

@@ -259,6 +259,41 @@ Two other channels cover the silent case. `himem status` works in every sandbox,
 
 A running command cannot receive a new message, because no himem code remains in it. An agent learns that a job is slow from `himem status`.
 
+### What a person can watch
+
+A person opens `himem top` with one of three questions. Is my agent stuck, and when does its command start? Why is my Mac slow, and who has the memory? What can I do about it? The screen shows what answers them, and nothing else.
+
+```
+ ● The Mac is fine                                              ? help   q quit
+
+  Memory  ▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓█████████████▒▒▒▒▒▒▒▒▒▒▒············
+          ▓ apps  7.7   █ agents  3.0   ▒ reserved  2.6   · free  2.7 GB
+
+ Running                                                      uses
+   2m05s  cargo build          working, ~1m left            2.1 GB  …/himem
+
+ Waiting                                                     needs
+   1m12s  xcodebuild test      starts in ~2m                3.4 GB  …/walks/ios
+     20s  cargo test           in line                      3.0 GB  …/himem
+```
+
+- **Memory.** The four parts add up to the memory of the Mac. Reserved memory is what himem expects the running commands to still need, and what it keeps free for macOS. Without that part, a command would seem to wait beside free memory. The free part is the room for the next command.
+- **Running.** Each command says in words how it goes. The time left is the usual time of that command, less the time that it has run.
+- **Waiting.** The commands are in the order of the queue. Each one says when it starts. If himem cannot predict that, it says what the command waits for.
+
+`?` explains the words and the shapes. A window that is too small for every command says how many it leaves out.
+
+These things are not on the screen, because no answer needs them: the use of the processor, the past, commands that ended, and the inner figures of the scheduler. A command that lacks processor time says `slowed by other work`. An agent already has the result of its own command. `himem status` has more figures, and the commands that ended.
+
+| Colour | Meaning | Also shown by |
+|---|---|---|
+| cyan | memory for agents | `█` and `▒` |
+| green | it goes as it should | `●` and `working` |
+| yellow | it is slower than it could be, and nothing is wrong | `slowed`, `longer than usual`, and what a command waits for |
+| red | the Mac is in trouble | `▲` |
+
+A command that is only in line has no colour. The colours come from the theme of the terminal, and `NO_COLOR` turns them off.
+
 ### What a person can send
 
 `himem report` prints one text for the authors of himem: a summary, the result of `himem doctor`, the state, and `runs.jsonl`. The daemon collects all of it anyway, so a person who noticed nothing at the time can still send evidence days later.

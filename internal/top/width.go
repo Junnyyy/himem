@@ -3,6 +3,7 @@ package top
 import (
 	"strings"
 	"unicode"
+	"unicode/utf8"
 )
 
 // wide holds the characters that fill two columns: Unicode 16 East Asian Width W and F, with
@@ -105,10 +106,21 @@ func cutPath(s string, n int) string {
 		}
 		_, rest, ok := strings.Cut(strings.TrimPrefix(path, "/"), "/")
 		if !ok {
-			return cut(path[strings.LastIndex(path, "/")+1:], n)
+			return cutStart(path[strings.LastIndex(path, "/")+1:], n)
 		}
 		path, s = rest, "…/"+rest
 	}
+}
+
+func cutStart(s string, n int) string {
+	if width(s) <= n {
+		return s
+	}
+	for s != "" && width(s) > max(0, n-1) {
+		_, first := utf8.DecodeRuneInString(s)
+		s = s[first:]
+	}
+	return cut("…"+s, n)
 }
 
 func left(s string, n int) string  { return s + strings.Repeat(" ", max(0, n-width(s))) }

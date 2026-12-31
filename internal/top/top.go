@@ -51,15 +51,16 @@ func Run(dir string) error {
 		return nil // the terminal is gone, and so is the person
 	}
 
-	left := make(chan struct{})
+	pressed := make(chan []byte)
 	go func() {
-		defer close(left)
-		keys := make([]byte, 64)
+		defer close(pressed)
 		for {
+			keys := make([]byte, 64)
 			n, err := os.Stdin.Read(keys)
-			if err != nil || n == 0 || bytes.ContainsAny(keys[:n], "qQ\x03") {
+			if err != nil || n == 0 {
 				return
 			}
+			pressed <- keys[:n]
 		}
 	}()
 
@@ -78,34 +79,57 @@ func Run(dir string) error {
 			return nil
 		}
 		// Whole seconds are when the figures change. Half a second is the least time between
-		// two frames, also while the person drags the corner of the window.
+		// two frames, also while the person drags the corner of the window. A key gets its answer at once.
 		next := time.NewTimer(max(500*time.Millisecond, time.Until(drawn.Truncate(time.Second).Add(time.Second))))
-		select {
-		case <-left:
-			return nil
-		case <-stop:
-			return nil
-		case <-resized:
+		for waiting := true; waiting; {
 			select {
-			case <-time.After(time.Until(drawn.Add(500 * time.Millisecond))):
-			case <-left:
-				return nil
+			case keys, open := <-pressed:
+				quit := !open
+				if open {
+					d.helping, quit = press(keys, d.helping)
+				}
+				if quit {
+					return nil
+				}
+				waiting = false
 			case <-stop:
 				return nil
+			case <-resized:
+				next.Reset(time.Until(drawn.Add(500 * time.Millisecond)))
+			case <-next.C:
+				waiting = false
 			}
-		case <-next.C:
 		}
 		next.Stop()
 	}
 }
 
+func press(keys []byte, helping bool) (help, quit bool) {
+	const escape, controlC = 0x1b, 0x03
+	if arrowOrOtherSequence := len(keys) > 1 && keys[0] == escape; arrowOrOtherSequence {
+		return helping, false
+	}
+	for _, key := range keys {
+		switch key {
+		case 'q', 'Q', controlC:
+			return helping, true
+		case '?', 'h', 'H':
+			helping = !helping
+		case escape:
+			helping = false
+		}
+	}
+	return helping, false
+}
+
 // dashboard remembers the last frame, so that the next one holds only what changed.
 type dashboard struct {
-	dir  string
-	pen  pen
-	data []byte
-	last state.State
-	err  error
+	dir     string
+	pen     pen
+	helping bool
+	data    []byte
+	last    state.State
+	err     error
 
 	lines []string
 	w, h  int
@@ -113,10 +137,9 @@ type dashboard struct {
 
 // frame returns the bytes that bring the terminal up to date. It is empty when nothing changed.
 func (d *dashboard) frame(now time.Time, w, h int) string {
-	d.read(now)
+	d.read()
 	s := see(d.last, now)
-	d.pen.sessions = d.pen.sessions.meet(s.Jobs)
-	lines := screen(s, d.err, now, w, h, d.pen)
+	lines := screen(s, d.err, now, w, h, d.helping, d.pen)
 	redraw := w != d.w || h != d.h
 	var b strings.Builder
 	for i, line := range lines {
@@ -128,7 +151,7 @@ func (d *dashboard) frame(now time.Time, w, h int) string {
 	return b.String()
 }
 
-func (d *dashboard) read(now time.Time) {
+func (d *dashboard) read() {
 	data, err := load(d.dir)
 	if err != nil {
 		d.data, d.err = nil, err

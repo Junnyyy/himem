@@ -1,0 +1,20 @@
+ ● The Mac is fine                          ? help   q quit
+
+  Memory  ▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓█████████▒▒▒▒▒▒▒▒········
+          ▓ apps  7.7   █ agents  3.0   · free  2.7 GB
+
+ Running
+  14m02s  npm run dev            idle 9m
+   2m05s  cargo build            working, ~1m left
+     48s  pytest                 slowed by other work
+
+ Waiting
+   1m12s  xcodebuild test        starts in ~2m
+     20s  cargo test             in line
+
+
+
+
+
+
+

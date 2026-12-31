@@ -12,7 +12,10 @@ import (
 	"github.com/Junnyyy/himem/internal/top/testdata/examples"
 )
 
-var update = flag.Bool("update", false, "write the golden files")
+var (
+	update = flag.Bool("update", false, "write the golden files")
+	ansi   = flag.String("ansi", "", "a folder for the screens with their colours, which the golden files leave out")
+)
 
 var (
 	noon = time.Date(2026, 12, 29, 12, 0, 0, 0, time.UTC)

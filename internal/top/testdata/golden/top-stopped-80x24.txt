@@ -1,17 +1,11 @@
- himem  ○ No current figures
+ ○ No current figures                                           ? help   q quit
 
  himem last looked 12m ago. These commands had not finished then:
-   was running  npm run dev  Claude  ~/code/shop/web
-   was running  cargo build  Codex  ~/code/himem
-   was running  pytest  Claude  ~/code/api
-   was waiting  xcodebuild test  Claude  ~/code/walks/ios
-   was waiting  cargo test  Codex  ~/code/himem
-
-   Ended    peak GB   waited  result     agent     command          folder
- 12m ago       2.6     1m05s  exit 0     Claude    cargo test       …/himem
- 15m ago       0.7        0s  exit 101   Claude    cargo clippy     …/himem
- 18m ago        -      2m00s  never ran  Codex     npm run build    …/web
- 37m ago       1.1        0s  exit 0     OpenCode  tsc              …/shop/web
+   was running  npm run dev  ~/code/shop/web
+   was running  cargo build  ~/code/himem
+   was running  pytest  ~/code/api
+   was waiting  xcodebuild test  ~/code/walks/ios
+   was waiting  cargo test  ~/code/himem
 
 
 
@@ -21,4 +15,10 @@
 
 
 
- q  quit
+
+
+
+
+
+
+

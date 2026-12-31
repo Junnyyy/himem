@@ -1,12 +1,12 @@
- himem  ● The Mac is fine
- Memory  16.0 GB
- ▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓███████▒▒▒▒·········
- ▓ apps  7.7   █ agents now  3.0
- · left  3.7   ▒ agents soon  1.6
- Processor  █████·····   4.6 of 10 cor…
- Running  state      command
-  14m02s  idle 9m    npm run dev
- and 2 more
- Waiting  2 commands
- Ended  4 commands
- q  quit
+ ● The Mac is fine      ? help   q quit
+  Memory  ▓▓▓▓▓▓▓▓▓▓▓▓▓▓█████▒▒▒▒▒·····
+          ▓ apps █ agents · free 2.7 GB
+ Running
+  14m02s  npm run dev         idle 9m
+   2m05s  cargo build         working
+     48s  pytest              slowed
+ Waiting
+   1m12s  xcodebuild test     in ~2m
+     20s  cargo test          in line
+
+

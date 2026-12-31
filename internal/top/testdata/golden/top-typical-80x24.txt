@@ -1,24 +1,24 @@
- himem  ● The Mac is fine                                  3 running, 2 waiting
+ ● The Mac is fine                                              ? help   q quit
 
- Memory  16.0 GB                                   room for new commands 2.7 GB
- ▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓██████████████▒▒▒▒▒▒▒▒··················
- ▓ apps and macOS  7.7   █ agents now  3.0   ▒ agents soon  1.6   · left  3.7
+  Memory  ▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓█████████████▒▒▒▒▒▒▒▒▒▒▒············
+          ▓ apps  7.7   █ agents  3.0   ▒ reserved  2.6   · free  2.7 GB
 
- Processor  █████·····  agents use  4.6 of 10 cores      1 slowed by other work
+ Running                                                      uses  
+  14m02s  npm run dev          idle 9m                      0.3 GB  …/shop/web
+   2m05s  cargo build          working, ~1m left            2.1 GB  …/himem
+     48s  pytest               slowed by other work         0.6 GB  ~/code/api
 
- Running  memory GB    cores  state      session   command          folder
-  14m02s   0.3/0.4       0.0  idle 9m    A Claude  npm run dev      …/shop/web
-   2m05s   2.1/3.0       4.2  working    B Codex   cargo build      …/himem
-     48s   0.6/1.2       0.4  slow       C Claude  pytest           ~/code/api
+ Waiting                                                     needs  
+   1m12s  xcodebuild test      starts in ~2m                3.4 GB  …/walks/ios
+     20s  cargo test           in line                      3.0 GB  …/himem
 
- Waiting   needs GB   starts  waits for  session   command          folder
-   1m12s       3.4    ~1m40s  agents     D Claude  xcodebuild test  …/walks/ios
-     20s       3.0   unknown  its turn   B Codex   cargo test       …/himem
- First in line: Other agent commands hold the memory it needs, or will need it.
 
-   Ended    peak GB   waited  result     agent     command          folder
- 12s ago       2.6     1m05s  exit 0     Claude    cargo test       …/himem
-  3m ago       0.7        0s  exit 101   Claude    cargo clippy     …/himem
-  6m ago        -      2m00s  never ran  Codex     npm run build    …/web
- 25m ago       1.1        0s  exit 0     OpenCode  tsc              …/shop/web
- q  quit
+
+
+
+
+
+
+
+
+

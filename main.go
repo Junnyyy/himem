@@ -28,7 +28,7 @@ Commands such as "cargo test" go through it by themselves. There is nothing to c
 
   himem status         what runs, what waits and why, and what ended lately
   himem status --json  the same as JSON. When "current" is false, the lists are old and can hold commands that have ended
-  himem top            the same as a live screen
+  himem top            a live screen of what runs, what waits, and what has the memory
   himem doctor         checks the installation and says how to repair it
   himem report         prints what to send to the authors of himem when something seems wrong. It sends nothing
   himem install        sets himem up for Claude Code, Codex, and OpenCode

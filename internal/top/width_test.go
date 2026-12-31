@@ -16,7 +16,7 @@ func TestWidth(t *testing.T) {
 		want string
 	}{
 		{"~/code/shop/web", 15, "~/code/shop/web"}, {"~/code/shop/web", 14, "…/shop/web"}, {"~/code/shop/web", 5, "…/web"},
-		{"~/code/shop/webclient", 5, "webc…"}, {"/天気/気", 4, "…/気"}, {"~/a", 0, ""},
+		{"~/code/shop/webclient", 5, "…ient"}, {"/天気/気", 4, "…/気"}, {"~/a", 0, ""},
 	} {
 		if got := cutPath(c.path, c.n); got != c.want {
 			t.Errorf("cutPath(%q, %d) = %q, want %q", c.path, c.n, got, c.want)

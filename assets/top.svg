@@ -1,0 +1,56 @@
+<svg xmlns="http://www.w3.org/2000/svg" xml:space="preserve" viewBox="0 0 889 310" width="889" height="310">
+<style>
+text { font: 14px ui-monospace, Menlo, Consolas, monospace; white-space: pre; fill: var(--text) }
+.window { fill: var(--window); stroke: var(--edge) }
+.bold { font-weight: 700 }
+.dim { fill: var(--dim) }
+.green { fill: var(--green) }
+.yellow { fill: var(--yellow) }
+.cyan { fill: var(--cyan) }
+svg { --window: #1b1d20; --edge: #3a3d42; --text: #d9dbde; --dim: #868b92; --green: #98c379; --yellow: #e5c07b; --cyan: #56b6c2 }
+@media (prefers-color-scheme: light) {
+svg { --window: #ffffff; --edge: #d0d7de; --text: #1f2328; --dim: #6b7178; --green: #1a7f37; --yellow: #8a6100; --cyan: #0f7f8c }
+}
+</style>
+<rect class="window" x="0.5" y="0.5" width="888" height="309" rx="10"/>
+<circle cx="20" cy="18" r="5.5" fill="#ff5f57"/>
+<circle cx="38" cy="18" r="5.5" fill="#febc2e"/>
+<circle cx="56" cy="18" r="5.5" fill="#28c840"/>
+<text class="green" x="24.4" y="48" textLength="8.4">●</text>
+<text class="bold" x="32.8" y="48" textLength="134.4"> The Mac is fine</text>
+<text class="dim" x="738.4" y="48" textLength="126.0">? help   q quit</text>
+<text class="bold" x="32.8" y="88" textLength="50.4">Memory</text>
+<rect class="dim" x="100.0" y="76" width="369.6" height="14" opacity="0.75"/>
+<rect class="cyan" x="469.6" y="76" width="142.8" height="14" opacity="1.00"/>
+<rect class="cyan" x="612.4" y="76" width="126.0" height="14" opacity="0.45"/>
+<text class="dim" x="738.4" y="88" textLength="126.0">···············</text>
+<rect class="dim" x="100.0" y="96" width="8.4" height="14" opacity="0.75"/>
+<text class="" x="108.4" y="108" textLength="193.2"> apps and macOS  7.7   </text>
+<rect class="cyan" x="301.6" y="96" width="8.4" height="14" opacity="1.00"/>
+<text class="" x="310.0" y="108" textLength="126.0"> agents  3.0   </text>
+<rect class="cyan" x="436.0" y="96" width="8.4" height="14" opacity="0.45"/>
+<text class="" x="444.4" y="108" textLength="142.8"> reserved  2.6   </text>
+<text class="dim" x="587.2" y="108" textLength="8.4">·</text>
+<text class="" x="595.6" y="108" textLength="42.0"> free</text>
+<text class="bold" x="637.6" y="108" textLength="67.2">  2.7 GB</text>
+<text class="bold" x="24.4" y="148" textLength="58.8">Running</text>
+<text class="dim" x="578.8" y="148" textLength="33.6">uses</text>
+<text class="" x="16.0" y="168" textLength="302.4">  14m02s  npm run dev               </text>
+<text class="dim" x="318.4" y="168" textLength="58.8">idle 9m</text>
+<text class="" x="377.2" y="168" textLength="336.0">                      0.3 GB  Claude    </text>
+<text class="dim" x="713.2" y="168" textLength="126.0">~/code/shop/web</text>
+<text class="" x="16.0" y="188" textLength="302.4">   2m05s  cargo build               </text>
+<text class="green" x="318.4" y="188" textLength="58.8">working</text>
+<text class="" x="377.2" y="188" textLength="336.0">, ~1m left            2.1 GB  Codex     </text>
+<text class="dim" x="713.2" y="188" textLength="100.8">~/code/himem</text>
+<text class="" x="16.0" y="208" textLength="302.4">     48s  pytest                    </text>
+<text class="yellow" x="318.4" y="208" textLength="168.0">slowed by other work</text>
+<text class="" x="486.4" y="208" textLength="226.8">         0.6 GB  Claude    </text>
+<text class="dim" x="713.2" y="208" textLength="84.0">~/code/api</text>
+<text class="bold" x="24.4" y="248" textLength="58.8">Waiting</text>
+<text class="dim" x="570.4" y="248" textLength="42.0">needs</text>
+<text class="" x="16.0" y="268" textLength="697.2">   1m12s  xcodebuild test           starts in ~2m                3.4 GB  Claude    </text>
+<text class="dim" x="713.2" y="268" textLength="134.4">~/code/walks/ios</text>
+<text class="" x="16.0" y="288" textLength="697.2">     20s  cargo test                in line                      3.0 GB  Codex     </text>
+<text class="dim" x="713.2" y="288" textLength="100.8">~/code/himem</text>
+</svg>

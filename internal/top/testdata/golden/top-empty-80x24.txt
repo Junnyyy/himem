@@ -1,10 +1,7 @@
- himem  ● The Mac is fine                                  0 running, 0 waiting
+ ● The Mac is fine                                              ? help   q quit
 
- Memory  16.0 GB                                   room for new commands 4.3 GB
- ▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓··························
- ▓ apps and macOS 10.7   █ agents now  0.0   ▒ agents soon  0.0   · left  5.3
-
- Processor  ··········  agents use  0.0 of 10 cores
+  Memory  ▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▒▒▒▒···················
+          ▓ apps 10.7   █ agents  0.0   ▒ reserved  1.0   · free  4.3 GB
 
  Nothing is running or waiting. Heavy commands of agents appear here.
 
@@ -21,4 +18,7 @@
 
 
 
- q  quit
+
+
+
+

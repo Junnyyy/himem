@@ -1,0 +1,40 @@
+ ● The Mac is fine                                                                    ? help   q quit
+
+  Memory  ▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓█████████████████▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒···············
+          ▓ apps and macOS  7.7   █ agents  3.0   ▒ reserved  2.6   · free  2.7 GB
+
+ Running                                                           uses            
+  14m02s  npm run dev               idle 9m                      0.3 GB  Claude    ~/code/shop/web
+   2m05s  cargo build               working, ~1m left            2.1 GB  Codex     ~/code/himem
+     48s  pytest                    slowed by other work         0.6 GB  Claude    ~/code/api
+
+ Waiting                                                          needs            
+   1m12s  xcodebuild test           starts in ~2m                3.4 GB  Claude    ~/code/walks/ios
+     20s  cargo test                in line                      3.0 GB  Codex     ~/code/himem
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+

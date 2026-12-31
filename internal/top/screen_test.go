@@ -2,9 +2,12 @@ package top
 
 import (
 	"fmt"
+	"os"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Junnyyy/himem/internal/sched"
 	"github.com/Junnyyy/himem/internal/state"
@@ -12,17 +15,39 @@ import (
 )
 
 func TestScreens(t *testing.T) {
+	type size struct{ w, h int }
 	for _, c := range []struct {
-		name string
-		w, h int
+		name    string
+		helping bool
+		sizes   []size
 	}{
-		{"typical", 80, 24}, {"typical", 120, 30}, {"typical", 240, 40}, {"typical", 40, 12}, {"typical", 20, 5},
-		{"empty", 80, 24}, {"quiet", 80, 24}, {"asleep", 80, 24}, {"stopped", 80, 24},
-		{"first-run", 100, 24}, {"turns", 100, 24}, {"crowded", 80, 24}, {"crowded", 120, 50}, {"names", 110, 24},
+		{"typical", false, []size{{20, 5}, {40, 12}, {60, 20}, {80, 24}, {120, 40}}},
+		{"crowded", false, []size{{80, 24}, {120, 50}}},
+		{"first-run", false, []size{{80, 24}}},
+		{"turns", false, []size{{100, 24}}},
+		{"names", false, []size{{110, 24}}},
+		{"quiet", false, []size{{80, 24}}},
+		{"empty", false, []size{{80, 24}}},
+		{"asleep", false, []size{{80, 24}}},
+		{"stopped", false, []size{{80, 24}}},
+		{"typical", true, []size{{40, 24}, {80, 24}}},
 	} {
 		s := example(t, c.name)
-		lines := screen(view{State: s}, nil, noon, c.w, c.h, pen{home: sam.home, sessions: sessions{}.meet(s.Jobs)})
-		golden(t, fmt.Sprintf("top-%s-%dx%d.txt", c.name, c.w, c.h), uncoded(strings.Join(lines, "\n"))+"\n")
+		for _, at := range c.sizes {
+			draw := func(colour bool) string {
+				return strings.Join(screen(view{State: s}, nil, noon, at.w, at.h, c.helping, pen{colour: colour, home: sam.home}), "\n") + "\n"
+			}
+			name := fmt.Sprintf("top-%s-%dx%d", c.name, at.w, at.h)
+			if c.helping {
+				name = fmt.Sprintf("help-%dx%d", at.w, at.h)
+			}
+			golden(t, name+".txt", uncoded(draw(false)))
+			if *ansi != "" {
+				if err := os.WriteFile(filepath.Join(*ansi, name+".ansi"), []byte(draw(true)), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+		}
 	}
 }
 
@@ -30,39 +55,15 @@ var code = regexp.MustCompile("\x1b\\[[0-9;]*m")
 
 func uncoded(s string) string { return code.ReplaceAllString(s, "") }
 
-func TestSessionsKeepTheirLetters(t *testing.T) {
-	jobs := func(names ...string) (all []state.Job) {
-		for _, name := range names {
-			all = append(all, state.Job{Job: sched.Job{Session: name}})
-		}
-		return all
-	}
-	k := sessions{}.meet(jobs("one", "", "two", "one"))
-	k = k.meet(jobs("two"))
-	k = k.meet(jobs("three", "one"))
-	if want := (sessions{"one", "two", "three"}); k != want {
-		t.Errorf("%q, want %q", k, want)
-	}
-	for i := range 23 {
-		k = k.meet(jobs(fmt.Sprint(i)))
-	}
-	if k = k.meet(jobs("one", "late")); k[0] != "one" || k[1] != "late" {
-		t.Errorf("with every letter used, a new session got none or an active one's: %q", k)
-	}
+func shown(s state.State, w, h int) string {
+	return uncoded(strings.Join(screen(view{State: s}, nil, noon, w, h, false, pen{}), "\n"))
+}
 
-	crowd := make([]string, 30)
-	for i := range crowd {
-		crowd[i] = fmt.Sprint("crowd ", i)
+func widthStep() int {
+	if testing.Short() {
+		return 7
 	}
-	sessions{}.meet(jobs(crowd...)) // more than there are letters
-
-	s := example(t, "typical")
-	for i := range s.Jobs {
-		s.Jobs[i].Session = "one"
-	}
-	if top := strings.Join(screen(view{State: s}, nil, noon, 80, 24, pen{sessions: sessions{"one"}}), "\n"); strings.Contains(top, "A Claude") {
-		t.Errorf("a letter for the only session:\n%s", top)
-	}
+	return 1
 }
 
 func TestEveryWindowSize(t *testing.T) {
@@ -77,22 +78,24 @@ func TestEveryWindowSize(t *testing.T) {
 	for name, s := range states {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			for w := range 150 {
-				for _, h := range []int{0, 1, 2, 5, 9, 17, 18, 19, 25, 39} {
-					colour := screen(view{State: s}, nil, noon, w, h, pen{colour: true})
-					bare := screen(view{State: s}, nil, noon, w, h, pen{})
-					if len(bare) != h {
-						t.Fatalf("%s at %dx%d has %d lines", name, w, h, len(bare))
-					}
-					for i, line := range bare {
-						if line != "" && width(line) >= w {
-							t.Fatalf("%s at %dx%d: line %d fills %d columns: %q", name, w, h, i, width(line), line)
+			for w := 0; w < 130; w += widthStep() {
+				for h := range 40 {
+					for _, helping := range []bool{false, true} {
+						colour := screen(view{State: s}, nil, noon, w, h, helping, pen{colour: true})
+						bare := screen(view{State: s}, nil, noon, w, h, helping, pen{})
+						if len(bare) != h {
+							t.Fatalf("%s at %dx%d has %d lines", name, w, h, len(bare))
 						}
-						if uncoded(colour[i]) != uncoded(line) {
-							t.Fatalf("%s at %dx%d: colour changes the text of line %d", name, w, h, i)
-						}
-						if strings.Contains(line, "\x1b[3") || strings.Contains(line, ";3") {
-							t.Fatalf("%s: colour without permission in %q", name, line)
+						for i, line := range bare {
+							if line != "" && width(line) >= w {
+								t.Fatalf("%s at %dx%d: line %d fills %d columns: %q", name, w, h, i, width(line), line)
+							}
+							if uncoded(colour[i]) != uncoded(line) {
+								t.Fatalf("%s at %dx%d: colour changes the text of line %d", name, w, h, i)
+							}
+							if strings.Contains(line, "\x1b[3") || strings.Contains(line, ";3") {
+								t.Fatalf("%s: colour without permission in %q", name, line)
+							}
 						}
 					}
 				}
@@ -101,25 +104,115 @@ func TestEveryWindowSize(t *testing.T) {
 	}
 }
 
-// Every command is on the screen or in a count, however small the window.
-func TestSmallWindowsCountWhatTheyHide(t *testing.T) {
-	s := example(t, "typical")
-	for h := 11; h < 24; h++ {
-		text := uncoded(strings.Join(screen(view{State: s}, nil, noon, 40, h, pen{}), "\n"))
-		if !strings.Contains(text, "cargo test") && !strings.Contains(text, "Waiting  2 commands") && !strings.Contains(text, "and 1 more") {
-			t.Errorf("40x%d hides a waiting command:\n%s", h, text)
+func TestNoCommandIsHiddenWithoutACount(t *testing.T) {
+	counts := regexp.MustCompile(`and (\d+) more|(?:Running|Waiting)  (\d+)|(\d+) running, (\d+) waiting`)
+	for _, name := range []string{"typical", "crowded", "turns", "first-run"} {
+		s := example(t, name)
+		for i := range s.Jobs {
+			s.Jobs[i].Command = fmt.Sprintf("job%02d", i)
+		}
+		for w := 30; w < 130; w += widthStep() {
+			for h := 2; h < 50; h++ {
+				text := shown(s, w, h)
+				total := strings.Count(text, "job")
+				for _, match := range counts.FindAllStringSubmatch(text, -1) {
+					for _, digits := range match[1:] {
+						n := 0
+						_, _ = fmt.Sscan(digits, &n)
+						total += n
+					}
+				}
+				if total != len(s.Jobs) {
+					t.Fatalf("%s at %dx%d accounts for %d of %d commands:\n%s", name, w, h, total, len(s.Jobs), text)
+				}
+			}
 		}
 	}
 }
 
-// Footprints count compressed memory at full size, so together they can exceed the memory in use.
-func TestLegendShowsWhatWasMeasured(t *testing.T) {
+func TestMemoryBarHasNoFreePartWithoutFreeMemory(t *testing.T) {
+	for name, free := range map[string]bool{"typical": true, "crowded": false, "first-run": false} {
+		if bar := memoryBar(example(t, name), 80, pen{})[0]; strings.Contains(bar, "·") != free {
+			t.Errorf("%s: free memory in the bar should be %v: %s", name, free, bar)
+		}
+	}
+}
+
+func TestMemoryBarSaysWhoHoldsIt(t *testing.T) {
 	s := example(t, "typical")
-	s.Machine.Free, s.ForAgents = 4*sched.GiB, sched.Room(sched.Snapshot{Machine: sched.Machine{CPUs: 10, RAM: 16 * sched.GiB, Free: sched.GiB}})
-	s.Jobs = s.Jobs[:1]
-	s.Jobs[0].Footprint = 14 * sched.GiB
-	text := uncoded(strings.Join(screen(view{State: s}, nil, noon, 100, 24, pen{}), "\n"))
-	if want := "apps and macOS    -   █ agents now 14.0   ▒ agents soon  3.0   · left  1.0"; !strings.Contains(text, want) {
-		t.Errorf("no %q in\n%s", want, text)
+	if text := shown(s, 80, 24); !strings.Contains(text, "▓ apps  7.7   █ agents  3.0   ▒ reserved  2.6   · free  2.7 GB") {
+		t.Errorf("wrong amounts in\n%s", text)
+	}
+
+	compressed := s
+	compressed.Jobs = s.Jobs[:1]
+	compressed.Jobs[0].Footprint = 18 * sched.GiB
+	if text := shown(compressed, 80, 24); !strings.Contains(text, "▓ apps    ?   █ agents 18.0") {
+		t.Errorf("an amount that himem cannot know in\n%s", text)
+	}
+}
+
+func TestStatusOfARunningCommand(t *testing.T) {
+	s := example(t, "typical")
+	j := &s.Jobs[1]
+	for _, c := range []struct {
+		usual time.Duration
+		want  string
+	}{{0, "working"}, {130 * time.Second, "working, <1m left"}, {5 * time.Minute, "working, ~3m left"}, {time.Minute, "working, longer than usual"}} {
+		j.Estimate.Duration = c.usual
+		if got := uncoded(doing(*j, s.Updated, noon, false, pen{})); got != c.want {
+			t.Errorf("usual time %v: %q, want %q", c.usual, got, c.want)
+		}
+	}
+}
+
+func TestEveryReasonHasWords(t *testing.T) {
+	for _, reason := range sched.Reasons {
+		j := state.Job{Decision: sched.Decision{Reason: reason, Position: 1, Wait: 10 * time.Minute}}
+		if text := waitsFor(j, noon, noon, false, pen{}); text != "starts in ~10m" {
+			t.Errorf("%s: %q does not say when", reason, text)
+		}
+		j.Decision.Wait = 0
+		for _, w := range []int{40, 80} {
+			text := uncoded(waitsFor(j, noon, noon, w < phrasesFrom, pen{}))
+			if _, waits := reasons[reason]; waits && width(text) > columnsOf(w).status {
+				t.Errorf("%s: %q does not fit at width %d", reason, text, w)
+			}
+		}
+	}
+}
+
+func TestKeys(t *testing.T) {
+	for _, c := range []struct {
+		keys                string
+		helping, help, quit bool
+	}{
+		{"?", false, true, false}, {"?", true, false, false}, {"h", false, true, false},
+		{"\x1b", true, false, false}, {"\x1b", false, false, false},
+		{"\x1b[A", true, true, false}, {"\x1b[200~q", false, false, false},
+		{"q", false, false, true}, {"q", true, true, true}, {"\x03", false, false, true}, {"x", false, false, false},
+	} {
+		if help, quit := press([]byte(c.keys), c.helping); help != c.help || quit != c.quit {
+			t.Errorf("%q with help %v: help %v, quit %v", c.keys, c.helping, help, quit)
+		}
+	}
+}
+
+func TestColoursKeepTheirMeaning(t *testing.T) {
+	const red, green, yellow, cyan = "\x1b[1;31m", "\x1b[32m", "\x1b[33m", "\x1b[36m"
+	draw := func(name string) string {
+		return strings.Join(screen(view{State: example(t, name)}, nil, noon, 80, 24, false, pen{colour: true}), "\n")
+	}
+	text := draw("typical")
+	for _, want := range []string{green + "●", green + "working", yellow + "slowed", cyan + "█"} {
+		if !strings.Contains(text, want) {
+			t.Errorf("no %q", want)
+		}
+	}
+	if strings.Contains(text, red) {
+		t.Errorf("nothing is wrong here, and yet:\n%q", text)
+	}
+	if text := draw("first-run"); !strings.Contains(text, red+"▲") {
+		t.Errorf("trouble without red:\n%q", text)
 	}
 }

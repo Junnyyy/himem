@@ -131,8 +131,8 @@ func TestUnknownReason(t *testing.T) {
 	if !strings.Contains(text, "Waiting for 20s, position 1 of 1 for now.\n  Expected start: not known yet.\n") {
 		t.Errorf("status explains what it does not know:\n%s", text)
 	}
-	top := uncoded(strings.Join(screen(view{State: s}, nil, noon, 80, 24, pen{}), "\n"))
-	if strings.Contains(top, "First in line") || !strings.Contains(top, "cargo test") {
+	top := uncoded(strings.Join(screen(view{State: s}, nil, noon, 80, 24, false, pen{}), "\n"))
+	if !strings.Contains(top, "unknown") || !strings.Contains(top, "cargo test") {
 		t.Errorf("the dashboard explains what it does not know:\n%s", top)
 	}
 }
@@ -145,7 +145,7 @@ func TestFolderNamesThatMislead(t *testing.T) {
 	} {
 		s.Jobs[0].Folder, s.Recent[0].Folder = folder, folder
 		page(t, folder, status(view{State: s}, noon, sam))
-		page(t, folder, uncoded(strings.Join(screen(view{State: s}, nil, noon, 79, 40, pen{}), "\n")))
+		page(t, folder, uncoded(strings.Join(screen(view{State: s}, nil, noon, 79, 40, false, pen{}), "\n")))
 		var b strings.Builder
 		if err := writeJSON(&b, s, noon); err != nil {
 			t.Fatal(err)
