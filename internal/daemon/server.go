@@ -347,7 +347,11 @@ func (s *server) scan(now time.Time) (bool, error) {
 }
 
 func (s *server) arrive(pid int, project int64, now time.Time, members map[mac.ID]*job) bool {
-	p, err := mac.ReadProcess(pid, "CODEX_THREAD_ID", "CLAUDECODE", "OPENCODE", "CURSOR_AGENT")
+	var variables []string
+	for _, a := range state.Agents {
+		variables = append(variables, a.Variable)
+	}
+	p, err := mac.ReadProcess(pid, variables...)
 	if err != nil || len(p.Argv) == 0 {
 		return false
 	}
@@ -406,18 +410,7 @@ func (s *server) arrive(pid int, project int64, now time.Time, members map[mac.I
 		}
 	}
 	j.log.First = strings.HasPrefix(k.Command, "first/")
-	switch {
-	case p.Env["CODEX_THREAD_ID"] != "":
-		j.Agent = "Codex"
-	case p.Env["CLAUDECODE"] != "":
-		j.Agent = "Claude Code"
-	case p.Env["OPENCODE"] != "":
-		j.Agent = "OpenCode"
-	case p.Env["CURSOR_AGENT"] != "":
-		j.Agent = "Cursor"
-	default:
-		j.Agent = "Shell"
-	}
+	j.Agent = state.AgentOf(p.Env)
 	j.Estimate, j.High = s.history.estimate(k, s.machine.Machine, now)
 	j.log.Estimate = j.Estimate
 	s.jobs[pid] = j

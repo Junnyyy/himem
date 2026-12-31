@@ -273,6 +273,36 @@ A running command cannot receive a new message, because no himem code remains in
 - The summary counts programs that SIGHUP, SIGINT, or SIGTERM ended apart from errors, because a stopped server is not a failure.
 - Two entries show an agent that misread the queue: a command that was stopped while it waited, and a second copy in the same session of a command that was still waiting.
 
+### What happens to a report
+
+A report can hold a password that someone typed as a plain word. No pattern finds such a word, so `tools/reports` does not look for secrets. It rebuilds the report from what is known to be harmless.
+
+- `go run ./tools/reports add FILE` reads the report into the types that himem writes, and saves a copy in `~/himem-reports`.
+- The copy keeps the numbers. It keeps a word of a command only if a list of tools, subcommands, and common script names holds that word. Every other word becomes a label such as `word3`, and the same word gets the same label in the whole report.
+- Only a space or a colon ends a word. If a hyphen did too, `dev` could stay from a password such as `my-dev-pass`.
+- A text field without a rule is saved empty. A field that someone adds to `state.Run` therefore shows nothing until it has a rule.
+- Times keep what the tester's clock showed when the report was made. The time zone goes, because it tells where the tester lives. A time from before a change to or from summer time is therefore an hour off that clock, but each wait and run keeps its length.
+- `add` prints none of the words that it replaced. It does not change the file that the tester sent, and that file still holds everything.
+
+`go run ./tools/reports show NAME` prints the summary, the failed checks, and the five longest waits. For each wait it names the commands that ran meanwhile, also those that had not ended when the report was made. With a time, such as `"29 Dec 15:00"`, it prints each command that waited or ran within 15 minutes of that time. An older himem logged less, and `show` prints `-` for what it did not log.
+
+The copy stays out of git too, because its times and sizes still describe one person's day. `.githooks/guard` refuses a file that holds text of a report or of `show`. It also refuses every kind of file that is not on its list. A log was once pushed as a `.tsv`, and no search for the text of a report would have found it. The made-up report among the tests of `internal/top` is allowed by its content, not by its name. When you change it, add its `git hash-object` to the guard.
+
+| Where | What it checks |
+|---|---|
+| `.gitignore` | keeps `himem-report*`, `runs.jsonl`, `*.tsv`, and `*.csv` out of `git add -A` |
+| Before a commit | every file that the commit would hold |
+| Before a push | the whole history of what is pushed, so also a file that a later commit deletes |
+| CI, on each push to any branch | the whole history of the branch |
+
+`add` copies the hooks into the `hooks` folder of the clone, which all worktrees share. The setting `core.hooksPath` would name a folder of the branch instead, and an older branch without that folder would have no guard. If you have a hook of your own there, `add` leaves it alone and stops until you move it. It writes over the hooks that it put there itself, also when you have edited them.
+
+The guard has these limits:
+
+- `--no-verify` skips the hooks. CI then fails, but the file is on GitHub by that time.
+- The guard does not read commit messages or the text of a pull request.
+- It does not recognise a row that someone copied into Go code, or a report in UTF-16.
+
 ## Getting into the path
 
 himem uses `PATH` shims and never rewrites a command. Rewriting let a denied command run in Claude Code, and broke allow rules in Codex.
@@ -327,6 +357,8 @@ internal/caller     announce, listen, exec, and the table of managed commands
 internal/daemon     event loop, state, history, and message text
 internal/setup      install, uninstall, doctor, hooks
 internal/top        dashboard, status, and report, drawn from the files of the daemon
+tools/reports       takes in the reports of testers. Not part of the himem binary.
+tools/check         what a commit has to pass, here and in CI. Not part of the himem binary.
 ```
 
 himem has one dependency, `golang.org/x/sys`, and builds without cgo.

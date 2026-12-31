@@ -377,7 +377,7 @@ func (s *server) restore() {
 		j.log.Estimate = j.Estimate
 		j.log.Family, _, _ = strings.Cut(j.Command, " ")
 		j.samples.growthBase = old.Highest
-		if !j.Waiting() && old.Estimate.Memory == 0 && !old.Decision.Start {
+		if old.Unscheduled() {
 			j.unscheduled, j.external = true, false
 		}
 		j.delegate()
