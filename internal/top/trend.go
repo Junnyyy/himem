@@ -11,9 +11,11 @@ import (
 )
 
 const (
-	tick       = 15 * time.Second // one row of dots, of which a line has four
+	tick       = 15 * time.Second
 	holds      = 35 * time.Second // the daemon samples every 30 s while all jobs rest, and a write can be late
 	remembered = time.Hour
+
+	ticksPerLine = 4 // a Braille pattern has four rows of dots
 )
 
 type sample struct {
@@ -22,8 +24,8 @@ type sample struct {
 	cores        float64
 }
 
-// sampleOf splits the memory in use. Footprints count compressed memory at full size, so they can
-// exceed what is in use. The part of the apps is then below zero, and not known.
+// Footprints count compressed memory at full size, so they can exceed what is in use. apps is then
+// below zero, which means unknown.
 func sampleOf(s state.State) sample {
 	now := sample{at: s.Updated}
 	for _, j := range s.Jobs {
@@ -38,7 +40,7 @@ func sampleOf(s state.State) sample {
 
 func free(m sched.Machine) sched.Bytes { return min(max(0, m.Free), m.RAM) }
 
-// trend holds what the dashboard read since it was opened, oldest first, one sample for each tick.
+// trend is oldest first, with at most one sample for each tick.
 type trend []sample
 
 func (t trend) with(s sample) trend {
@@ -54,7 +56,7 @@ func (t trend) with(s sample) trend {
 	return append(t, s)
 }
 
-// ticks gives the last n ticks, newest first. One that himem did not see has no time.
+// ticks is newest first. One that himem did not see is the zero sample.
 func (t trend) ticks(n int) []sample {
 	seen := make([]sample, n)
 	if len(t) == 0 {
@@ -73,16 +75,14 @@ func (t trend) ticks(n int) []sample {
 	return seen
 }
 
-// band is one amount on a scale: apps from zero, and agents from there to all. Both are parts of
-// the full width.
-type band struct{ apps, all float64 }
+type band struct{ appsEnd, agentsEnd float64 }
 
 const blank = '\u2800' // the first of the Braille patterns, where each dot is one bit
 
-var dots = [4][2]rune{{0x01, 0x08}, {0x02, 0x10}, {0x04, 0x20}, {0x40, 0x80}}
+var dots = [ticksPerLine][2]rune{{0x01, 0x08}, {0x02, 0x10}, {0x04, 0x20}, {0x40, 0x80}}
 
-// graph draws four ticks in w columns, the newest on top. Apps get every other dot, which tells
-// them from agents without colour. A tick that himem saw has a dot even at zero.
+// Apps get every other dot, which tells them from agents without colour. A tick that himem saw has
+// a dot even at zero.
 func graph(ticks []sample, w int, of func(sample) band, k pen) string {
 	line, run, solid := "", "", false
 	end := func() {
@@ -102,7 +102,7 @@ func graph(ticks []sample, w int, of func(sample) band, k pen) string {
 				continue
 			}
 			b := of(s)
-			apps, all := scale(b.apps, 2*w), max(1, scale(b.all, 2*w))
+			apps, all := scale(b.appsEnd, 2*w), max(1, scale(b.agentsEnd, 2*w))
 			for side, dot := range dots[down] {
 				at := 2*x + side
 				if at < all && (at >= apps || (at+down)%2 == 0) {

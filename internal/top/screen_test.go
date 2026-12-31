@@ -96,10 +96,7 @@ func TestEveryWindowSize(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			past := trendOf(append(examples.Before(s, 45), s)...)
-			for w := 0; w < 250; w++ {
-				if w > 155 { // one layout from here
-					w += 12
-				}
+			for w := range 250 {
 				for _, h := range []int{0, 1, 2, 5, 9, 12, 17, 18, 19, 25, 40, 70} {
 					colour := screen(view{State: s}, past, nil, noon, w, h, pen{colour: true})
 					bare := screen(view{State: s}, past, nil, noon, w, h, pen{})
@@ -177,8 +174,7 @@ func lineWith(t *testing.T, lines []string, text string) string {
 	return ""
 }
 
-// The verdict and the counts are the last to go.
-func TestVerdictAndCountsStay(t *testing.T) {
+func TestVerdictAndCountsAreTheLastToGo(t *testing.T) {
 	for name, counts := range map[string]string{"typical": "3 running, 2 waiting", "crowded": "7 running, 24 waiting", "first-run": "1 running, 2 waiting"} {
 		s := example(t, name)
 		for w := 24; w < 250; w++ {
@@ -204,8 +200,6 @@ func TestRunningAndWaitingComeBeforeThePast(t *testing.T) {
 	}
 }
 
-// The line of the next command ends where the memory begins that himem keeps free. Dashes are what
-// others hold of the memory that it needs.
 func TestNextCommandAgainstTheRoom(t *testing.T) {
 	s := example(t, "typical")
 	first := &s.Jobs[3]
@@ -227,7 +221,7 @@ func TestNextCommandAgainstTheRoom(t *testing.T) {
 		}
 	}
 
-	s.ForAgents = -sched.GiB // everything free is promised
+	s.ForAgents = -sched.GiB
 	s.Machine.Free = sched.GiB / 2
 	if next := lineWith(t, shown(s, nil, 120, 40), "   next  "); strings.ContainsRune(next, '━') {
 		t.Errorf("room that does not exist in %q", next)

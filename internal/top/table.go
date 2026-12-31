@@ -134,11 +134,11 @@ func (t table) section(w int, want [rounds]int, k pen) section {
 }
 
 func (t table) now(w int, k pen) section {
-	return t.section(w, from(runsAndWaits, t.height(w)), k)
+	return t.section(w, wantFrom(runsAndWaits, t.height(w)), k)
 }
 
 func (t table) past(w int, k pen) section {
-	want := from(thePast, t.height(w))
+	want := wantFrom(thePast, t.height(w))
 	want[lastEnded] = min(5, t.height(w))
 	return t.section(w, want, k)
 }
@@ -153,7 +153,7 @@ func runningTable(s state.State, jobs []state.Job, now time.Time, k pen) table {
 		case idle:
 			word = k.dim("idle " + coarse(since(now, last)))
 		case slow:
-			word = k.held(word)
+			word = k.caution(word)
 		case working:
 			word = k.well(word)
 		}
@@ -165,7 +165,7 @@ func runningTable(s state.State, jobs []state.Job, now time.Time, k pen) table {
 			usual = span(j.Estimate.Duration)
 			style := k.well
 			if p == slow || since(now, j.Started) > j.Estimate.Duration {
-				style = k.held
+				style = k.caution
 			}
 			along = bar(float64(since(now, j.Started))/float64(j.Estimate.Duration), 8, "━", style, k)
 		}
@@ -189,7 +189,7 @@ func waitingTable(s state.State, jobs []state.Job, now time.Time, k pen) table {
 		}
 		lacks := waitsFor[j.Decision.Reason]
 		if lacks != itsTurn {
-			lacks = k.held(lacks)
+			lacks = k.caution(lacks)
 		}
 		t.rows = append(t.rows, []string{span(since(now, j.Submitted)), j.Command, lacks, fmt.Sprintf("%-4s", gb(j.Estimate.Memory)), starts, "", "", agent(j), k.folder(j.Folder)})
 	}

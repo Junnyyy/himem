@@ -102,12 +102,11 @@ func fresh(now time.Time) map[string]state.State {
 	}
 }
 
-// Before returns made-up states of the minutes before s, oldest first. The memory of agents rises
-// and falls as builds do. himem saw nothing for two of the minutes.
+// Before returns made-up states of the minutes before s, oldest first.
 func Before(s state.State, minutes int) (past []state.State) {
 	for ago := time.Duration(minutes) * time.Minute; ago > 0; ago -= 15 * time.Second {
 		at := ago.Minutes()
-		if at > 11 && at < 13 {
+		if unseen := at > 11 && at < 13; unseen {
 			continue
 		}
 		busy := math.Abs(math.Sin(at/2.6)) * (1 + 0.3*math.Sin(at*1.9))

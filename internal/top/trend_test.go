@@ -12,8 +12,7 @@ import (
 	"github.com/Junnyyy/himem/internal/top/testdata/examples"
 )
 
-// earlierLines returns the lines below "Earlier" that hold dots, by their label.
-func earlierLines(t *testing.T, lines []string) map[string]string {
+func earlierByLabel(t *testing.T, lines []string) map[string]string {
 	t.Helper()
 	found := map[string]string{}
 	in := false
@@ -30,6 +29,8 @@ func earlierLines(t *testing.T, lines []string) map[string]string {
 	return found
 }
 
+const sampledAtRest = 30 * time.Second
+
 func at(s state.State, ago time.Duration) state.State {
 	s.Updated = noon.Add(-ago)
 	return s
@@ -38,13 +39,13 @@ func at(s state.State, ago time.Duration) state.State {
 func TestEarlierLeavesOutWhatHimemDidNotSee(t *testing.T) {
 	s := example(t, "typical")
 	var states []state.State
-	for ago := 10 * time.Minute; ago >= 0; ago -= 30 * time.Second { // the pace of a daemon whose jobs rest
+	for ago := 10 * time.Minute; ago >= 0; ago -= sampledAtRest {
 		if ago <= 7*time.Minute && ago >= 4*time.Minute {
 			continue
 		}
 		states = append(states, at(s, ago))
 	}
-	lines := earlierLines(t, shown(s, trendOf(states...), 100, 50))
+	lines := earlierByLabel(t, shown(s, trendOf(states...), 100, 50))
 	for _, minute := range []string{"1m", "2m", "3m", "8m", "9m", "10m"} {
 		if !strings.Contains(lines[minute], "⣿") {
 			t.Errorf("%s ago has a hole between two samples: %q", minute, lines[minute])
@@ -59,7 +60,7 @@ func TestEarlierLeavesOutWhatHimemDidNotSee(t *testing.T) {
 
 func TestEarlierShowsAnIdleProcessorAsSeen(t *testing.T) {
 	s := example(t, "quiet")
-	if got := earlierLines(t, shown(s, trendOf(at(s, time.Minute), s), 100, 40))["1m"]; !strings.HasSuffix(got, " ⡅") {
+	if got := earlierByLabel(t, shown(s, trendOf(at(s, time.Minute), s), 100, 40))["1m"]; !strings.HasSuffix(got, " ⡅") {
 		t.Errorf("no dot for zero cores in %q", got)
 	}
 }
@@ -92,7 +93,7 @@ func TestDashboardRemembersWhatItRead(t *testing.T) {
 	dir := himemDir(t, encode(t, s))
 	d := dashboard{dir: dir}
 	d.frame(now, 100, 40)
-	before := len(earlierLines(t, d.lines))
+	before := len(earlierByLabel(t, d.lines))
 
 	s.Updated = now.Add(80 * time.Second)
 	s.Jobs[1].Footprint = 6 * sched.GiB
@@ -100,7 +101,7 @@ func TestDashboardRemembersWhatItRead(t *testing.T) {
 		t.Fatal(err)
 	}
 	d.frame(s.Updated, 100, 40)
-	if after := len(earlierLines(t, d.lines)); before != 1 || after != 2 {
+	if after := len(earlierByLabel(t, d.lines)); before != 1 || after != 2 {
 		t.Errorf("%d and then %d minutes, want 1 and 2:\n%s", before, after, strings.Join(d.lines, "\n"))
 	}
 	if again := d.frame(s.Updated, 100, 40); again != "" {

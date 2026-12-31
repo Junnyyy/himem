@@ -2,8 +2,7 @@ package top
 
 import "strings"
 
-// The lines of a window are dealt out in rounds. What the Mac holds comes first, then what runs
-// and waits, then the last few that ended. What is left goes to the past.
+// The rounds in which stack deals out lines, in order.
 const (
 	theMac = iota
 	runsAndWaits
@@ -12,35 +11,32 @@ const (
 	rounds
 )
 
-// A section is part of the screen. want is the number of lines that it can use by each round, and
-// it takes no fewer than least.
+// want counts the lines that a section can use by each round. It gets at least least, or none.
 type section struct {
 	want  [rounds]int
 	least int
 	draw  func(n int) []string
 }
 
-// from wants n lines in one round and in those after it.
-func from(round, n int) (want [rounds]int) {
+func wantFrom(round, n int) (want [rounds]int) {
 	for ; round < rounds; round++ {
 		want[round] = n
 	}
 	return want
 }
 
-// stack deals h lines out one at a time, so that no section of a round starves another. gap lines
-// go above each section but the first.
-func stack(h, gap int, sections []section) []string {
+// stack deals the lines out one at a time, so that no section of a round starves another.
+func stack(spare, gap int, sections []section) []string {
 	got := make([]int, len(sections))
 	deal := func(i, n int) bool {
 		cost := n
 		if got[i] == 0 && i > 0 {
 			cost += gap
 		}
-		if cost > h {
+		if cost > spare {
 			return false
 		}
-		got[i], h = got[i]+n, h-cost
+		got[i], spare = got[i]+n, spare-cost
 		return true
 	}
 	for round := range rounds {
@@ -62,8 +58,8 @@ func stack(h, gap int, sections []section) []string {
 		if s.want[thePast] == 0 || got[i] == 0 && !deal(i, s.least) {
 			continue
 		}
-		part := s.draw(got[i] + h)
-		h += got[i] - len(part) // the next section can use what this one did not
+		part := s.draw(got[i] + spare)
+		spare += got[i] - len(part)
 		if i > 0 {
 			lines = append(lines, make([]string, gap)...)
 		}
@@ -72,7 +68,6 @@ func stack(h, gap int, sections []section) []string {
 	return lines
 }
 
-// beside joins two columns of the screen.
 func beside(a, b []string, w int) []string {
 	lines := make([]string, max(len(a), len(b)))
 	for i := range lines {
@@ -86,8 +81,7 @@ func beside(a, b []string, w int) []string {
 	return lines
 }
 
-// ledger is the grid of everything that has a scale. The first column holds a time, as it does in
-// the tables. cores is zero when the window has no place for a second scale beside the first.
+// ledger is the widths of the columns of everything that has a scale. One that does not fit is zero.
 type ledger struct{ time, memory, cores int }
 
 func ledgerOf(w int) (l ledger) {
