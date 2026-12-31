@@ -27,14 +27,14 @@ Preconditions: a new lab.
 - **Silent pipe.** Run `$LAB start codex 'make quick-piped 2>&1 | cat'`. It shows no output. `$LAB run person '~/.himem/bin/himem status'` lists `make quick-piped` under `WAITING`.
 - **Stop.** Run `$LAB run codex 'make quick-stopped & sleep 2; kill $!; wait $!; echo "status $?"'`. Stdout is `status 143`, without `quick-stopped ran`. Stderr says ``stopped while still queued. `make quick-stopped` never started``.
 - **Time limit.** Run `$LAB run codex 'perl -e "alarm 2; exec @ARGV" make quick-limit; echo "status $?"'`. It ends in the same way, with `status 142`.
-- **Crash.** Run `$LAB run person 'job=gui/$(id -u)/dev.himem.lab.NAME; launchctl print $job | grep "pid ="; launchctl kill SIGKILL $job; sleep 3; launchctl print $job | grep "pid ="; ~/.himem/bin/himem status'`. The two numbers differ, so the first daemon died. All five commands still wait, and `make hold` still runs.
+- **Crash.** Run `$LAB run person 'job=gui/$(id -u)/dev.himem.lab.NAME; launchctl print $job | grep "pid ="; launchctl kill SIGKILL $job; sleep 3; launchctl print $job | grep "pid ="; ~/.himem/bin/himem status'`. The two process numbers differ, so launchd started a new daemon. All five commands still wait, and `make hold` still runs.
 - **Start.** Run `$LAB run person 'rm holding'`, then `$LAB wait RUN` for each started run. Stderr has a line with `starting` for each command that gave a notice, before its own output. Each `ran` line is there once, and `make fail-one` printed `fail-one went wrong`. The silent pipe holds only `quick-piped ran`. The run with three commands ends with 0, because `wait` hides their exit codes.
 - **Proof.** Run `$LAB run person '~/.himem/bin/himem status'`. `FINISHED` lists each command of this journey once, with the time that it waited. `make fail-one` has `exit 2`, and the two that you stopped have `never ran`. A second `make hold` and `make quick-first` are from `up`.
 
 ## Gotchas
 
 - After a crash, each waiting command prints its first notice again.
-- Sometimes one waiting command starts at once after the crash and says `without scheduling`. That is a known fault of himem, not of the lab: `ring` in `internal/caller/wait.go` gives up when macOS interrupts its `open` of the bell. Delete this line with the fix.
+- Sometimes one waiting command starts at once after the crash and says `without scheduling`. That is a known fault of himem, not of the lab. `ring` in `internal/caller/wait.go` does not repeat an `open` that macOS interrupts. When you fix that, delete this line.
 - `make` turns the exit code 23 of the recipe into its own 2.
 - The expected start is about 10 minutes away, because `up` taught himem that `make hold` takes that long.
 - If memory is short on the Mac, `make quick-free` prints a line that says so. That is correct, and `queue-none` cannot be shown then.

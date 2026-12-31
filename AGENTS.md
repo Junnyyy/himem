@@ -2,7 +2,7 @@
 
 `docs/design.md` says what himem does and why. Change it in the same commit as the behavior. Folders with their own `AGENTS.md` hold what their tests cannot tell you.
 
-To try a change in a real himem, follow `.claude/skills/verify/SKILL.md`. When you change what a user sees, change its feature map in the same commit.
+To try a change in a real himem, follow `.claude/skills/verify/SKILL.md`. When you change what a user sees, change the feature map of that skill in the same commit.
 
 Before you commit, run `go run ./tools/check`. It takes about 90 s. In a new clone, first run `go run ./tools/reports hooks` once.
 

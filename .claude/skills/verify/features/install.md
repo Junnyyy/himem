@@ -10,7 +10,7 @@
 - `install-repair`: install repairs what doctor names.
 - `uninstall-exact`: uninstall gives back every file that nobody changed, byte for byte.
 - `uninstall-edited`: a file that the person edited since keeps the edit.
-- `uninstall-waiting`: a waiting command runs when himem goes.
+- `uninstall-waiting`: a waiting command runs when a person uninstalls himem.
 
 ## How to get to it (user POV)
 

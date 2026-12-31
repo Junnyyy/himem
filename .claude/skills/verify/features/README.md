@@ -4,9 +4,9 @@ Each file here says how to reach one feature, how to drive it in a lab, and what
 
 ## Before each journey
 
-- Make a new lab for each feature file, as in [the skill](../SKILL.md). himem remembers earlier commands, so a used lab gives other results.
+- Make a new lab for each feature file, as in [the skill](../SKILL.md). himem remembers earlier commands, so a used lab gives different results.
 - Do the steps of a file in their order. Each one is a literal command after `LAB=~/Library/Caches/himem-lab/NAME/lab`. Replace `NAME`, and replace `RUN` with the number that `$LAB start` printed.
-- If you repeat a step, use a new name for `make quick-ANY` or `make fail-ANY`. A command that the lab has run before can pass the queue.
+- If you repeat a step, use a new name for `make quick-ANY` or `make fail-ANY`. A command that the lab has run before can skip the queue.
 
 ## Proof
 

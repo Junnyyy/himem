@@ -21,8 +21,8 @@ Commands of a coding agent find himem's shims first. The terminal of a person do
 Preconditions: a new lab.
 
 - **Each agent.** Run `$LAB run claude 'whence -p make himem'`, and the same as `codex` and as `opencode`. Each prints two paths in `~/.himem/bin` of the lab.
-- **Person.** Run `$LAB run person 'whence -p make himem'`. It prints `/usr/bin/make` only, and the exit is 1.
-- **Session text.** Read `~/Library/Caches/himem-lab/NAME/evidence/RUN/session-text`, where `RUN` is the number of the `claude` run. It is JSON for `SessionStart`, and its text explains `himem status`. Run `$LAB run person 'cat ~/.codex/AGENTS.md'`. The same advice stands between `himem:begin` and `himem:end`.
+- **Person.** Run `$LAB run person 'whence -p make himem'`. It prints only `/usr/bin/make`, and the exit is 1.
+- **Session text.** Read `~/Library/Caches/himem-lab/NAME/evidence/RUN/session-text`, where `RUN` is the number of the `claude` run. It is JSON for `SessionStart`, and its text explains `himem status`. Run `$LAB run person 'cat ~/.codex/AGENTS.md'`. The same advice is between `himem:begin` and `himem:end`.
 - **Fill the Mac.** Run `$LAB start codex 'make hold'`.
 - **Light.** Run `$LAB run claude 'make -n quick-light; make --version'`. Both answer at once, without a notice.
 - **Off.** Run `$LAB run claude 'HIMEM=off make quick-off'`. It prints `quick-off ran` at once, without a notice.
@@ -32,5 +32,5 @@ Preconditions: a new lab.
 
 ## Gotchas
 
-- `codex` uses a login shell, so the folders of `/etc/paths` and `/etc/paths.d` come into its path. A tool that is found there has no shim in the lab.
+- `codex` uses a login shell, so the folders of `/etc/paths` and `/etc/paths.d` are in its path. A tool that is found there has no shim in the lab.
 - A Claude session gets its path when it starts. Each `$LAB run claude` is a new session, so it sees a change of the hooks at once. A real session does not.
