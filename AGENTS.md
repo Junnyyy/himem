@@ -9,22 +9,26 @@ Update the [design](docs/design.md) in the same commit as a behavior change. For
 A report can contain passwords. Never open a tester's file. Run `go run ./tools/reports add FILE` and read only the output of `go run ./tools/reports show NAME`.
 
 - Never commit a report, a copy, or a test that requires one. Never use `--no-verify`.
-- Include only totals in commit messages and pull requests. The [guard](.githooks/guard) checks file contents at commit, push, and CI time. It can't check those messages.
+- Include only totals in commit messages and pull requests. The [guard](.githooks/guard) scans files before commits, before pushes, and in CI. It can't check what you open or write in a message.
 - Keep `# himem guard:` and its trailing space on the line after `#!/bin/sh`. [The hook installer](tools/reports/main.go) uses it to recognize hooks it can replace.
 - When you regenerate the synthetic [report summary](internal/top/testdata/golden/report-summary.txt), add the output of `git hash-object internal/top/testdata/golden/report-summary.txt` to `golden_report_blob_ids` in the guard. Keep older IDs so the history check still passes.
 
 ## Code and tests
 
-- Use names and structure to explain the code. Keep comments for external constraints and reasons the code can't express.
 - Don't add a module. [The dependency test](deps_test.go) checks the full module graph.
 - Register agents in `state.Agents` and wait reasons in `sched.Reasons`. Don't duplicate the lists. `TestReasonsAreComplete` checks the reasons.
 - Check new agent-facing text against `words.Denial`. Codex can mistake a failure for a blocked command and run it again. Extend the relevant tests in `internal/daemon`, `internal/setup`, `internal/top`, or `tools/reports`.
-- Show unknown values as unknown. Keep *uncalibrated* simulation inputs separate from measurements.
-- Give tests their own machine data, clock, and directories through fixtures and `setup.Config`. Never use the real `~/.himem`, `~/.claude`, `~/.codex`, or zsh files. Use a unique `dev.himem.lab.` prefix for test jobs and remove them afterward.
+- Show missing values as unknown. Tests in `internal/top` and `tools/reports` cover only the fields they list.
+
+## Check by hand
+
+- Use names and structure to explain the code. Keep comments for external constraints and reasons the code can't express.
+- Distinguish *uncalibrated* simulation inputs from measurements.
+- Give tests their own machine data, clock, and directories through fixtures and `setup.Config`. Never use the real `~/.himem`, `~/.claude`, `~/.codex`, or zsh files. Give each launchd job a unique label starting with `dev.himem.lab.` and remove it afterward.
 
 ## Installation and releases
 
 - The installer on `main` reads output from the latest release. When you change a line prefix in `himem install` or `himem doctor`, make `install.sh` accept both versions. [Script tests](script_test.go) exercise only this checkout.
-- Follow the [release guide](docs/release.md). Release only through the `release` workflow. Never push a tag. Jobs with credentials must never execute repository code.
+- Release only through the `release` workflow. Never push a tag. The [tag ruleset](docs/release.md#set-up-the-repository-once) limits who can create tags. Check by hand that jobs with credentials never execute repository code.
 
 When someone corrects you, fix the mistake and record the rule here. If the rule already exists without enforcement, add a check in the same change.

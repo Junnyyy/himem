@@ -5,7 +5,7 @@ Check a report made with synthetic lab commands. Never open a tester's report. F
 ## Sub-features
 
 - `report-summary` checks counts, wait reasons, failures, and memory estimates.
-- `report-private` checks for flags, URLs, command output, and paths.
+- `report-private` checks for flags, assignments, command output, and paths. `TestMessages` in `internal/daemon` covers URLs.
 - `report-broken` checks diagnostics after damage to the installation.
 
 ## How to get to it (user POV)

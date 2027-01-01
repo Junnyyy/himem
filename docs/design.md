@@ -95,7 +95,9 @@ The [estimates](../internal/sched/estimate.go) below are *uncalibrated*. They co
 | Earlier runs of this command | Use the higher of two values. Compare the highest peak in the last five clean runs with 75% of the 30-day peak. |
 | New arguments, at least three clean runs in the same family | Use the family's 30-day peak if it fits the unknown estimate. Otherwise use the highest recent peak if it exceeds that estimate. If only older runs were large, use the unknown estimate for both memory and CPU. |
 
-Why use 75%? In the rebuild simulation, using half the peak increased time over RAM from 3 to 35 seconds per hour. Using the full peak cut throughput by 5.9% across workloads. The small-job allowance and early starts use the full peak because they let a job skip the queue.
+In the rebuild simulation, lowering the share of the 30-day peak from 75% to 50% increased time over RAM from 3 to 35 seconds per hour. Using the full peak cut throughput by 5.9% across workloads. A job can pass the head only if its full peak fits.
+
+himem adds no margin to the initial peak estimate. In the simulation, multiplying it by `1 + 1/(2n)` after `n` recorded runs cut throughput by 8.0% on average without reducing time over RAM.
 
 A family groups a tool and its subcommand or script within a project. For `go run`, the program matters too. A rare large test would otherwise make every new test in the family wait for its peak. When a run ends, himem updates estimates for waiting commands.
 
