@@ -18,7 +18,7 @@ func Decide(s Snapshot) []Decision {
 	blocked := make([]Job, 0, len(waiting))
 	var h head
 	for _, j := range waiting {
-		d := Decision{PID: j.PID}
+		d := Decision{PID: j.PID, Room: l.room}
 		if len(blocked) == 0 {
 			d.Start, d.Reason = l.admitHead(j)
 			d.Head = d.Start

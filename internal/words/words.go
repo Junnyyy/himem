@@ -21,6 +21,16 @@ var why = map[sched.Reason]string{
 
 func Why(r sched.Reason) string { return why[r] }
 
+var started = map[sched.Reason]string{
+	sched.Fits:    "There was room for it.",
+	sched.Alone:   "No other agent command was running, so waiting would not have helped.",
+	sched.Settled: "Waiting for the running commands would not have helped.",
+	sched.Small:   "It was known to be small.",
+	sched.Early:   "It was short enough to pass the command ahead of it.",
+}
+
+func Started(r sched.Reason) string { return started[r] }
+
 // Denial matches what makes Codex take a failed command for one that was blocked.
 var Denial = regexp.MustCompile(`(?i)sandbox|permission denied|operation not permitted|read-only file system|failed to write file|seccomp|landlock`)
 

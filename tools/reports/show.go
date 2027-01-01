@@ -75,12 +75,12 @@ func entries(r Report) []entry {
 
 func unfinishedAtReport(s state.State) (jobs []entry) {
 	for _, j := range s.Jobs {
-		run := state.Run{Command: j.Command, Submitted: j.Submitted, Reason: j.Decision.Reason, Estimate: j.Estimate, Slowed: j.Slowed}
+		run := state.Run{Command: j.Command, Submitted: j.Submitted, Estimate: j.Estimate, Slowed: j.Slowed}
 		if j.Waiting() {
-			run.Wait, run.Stopped = s.Updated.Sub(j.Submitted), true
+			run.Wait, run.Reason, run.Stopped = s.Updated.Sub(j.Submitted), j.Decision.Reason, true
 		} else {
 			run.Wait, run.Duration, run.Peak = j.Started.Sub(j.Submitted), s.Updated.Sub(j.Started), j.Highest
-			run.Unscheduled = j.Unscheduled()
+			run.StartReason, run.StartRoom, run.Unscheduled = j.Decision.Reason, j.Decision.Room, j.Unscheduled()
 		}
 		jobs = append(jobs, entry{run, true})
 	}
@@ -223,7 +223,7 @@ func timeline(out io.Writer, runs []entry, made time.Time, when string) error {
 		return nil
 	}
 	w := tabwriter.NewWriter(out, 0, 0, 2, ' ', 0)
-	fmt.Fprintln(w, "SUBMITTED\tWAITED\tRAN\tEXIT\tEXPECTED GB\tHIGHEST GB\tLOWEST FREE GB\tSWAP GB\tPRESSURE\tTHERMAL\tSLOWED\tREASON\tCOMMAND")
+	fmt.Fprintln(w, "SUBMITTED\tWAITED\tRAN\tEXIT\tEXPECTED GB\tHIGHEST GB\tLOWEST FREE GB\tSWAP GB\tPRESSURE\tTHERMAL\tSLOWED\tWAITED FOR\tSTARTED\tROOM GB\tCOMMAND")
 	for _, e := range near {
 		fmt.Fprintln(w, strings.Join(e.row(), "\t"))
 	}
@@ -267,8 +267,12 @@ func (e entry) row() []string {
 	if words.Why(e.Reason) == "" {
 		reason = "-"
 	}
+	started, room := cmp.Or(string(e.StartReason), "-"), gb(e.StartRoom)
+	if e.StartRoom == 0 {
+		room = "-"
+	}
 	return []string{e.Submitted.Format(stamp), length(e.Wait), ran, exit, expected, peak, free, swap,
-		cmp.Or(pressure, "-"), cmp.Or(thermal, "-"), slowed, reason, e.Command}
+		cmp.Or(pressure, "-"), cmp.Or(thermal, "-"), slowed, reason, started, room, e.Command}
 }
 
 func moment(when string, made time.Time) (time.Time, error) {

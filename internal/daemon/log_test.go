@@ -3,7 +3,9 @@ package daemon
 import (
 	"bytes"
 	"encoding/json"
+	"maps"
 	"os"
+	"slices"
 	"testing"
 	"time"
 
@@ -84,5 +86,32 @@ func TestTheLogLeavesOutWhatAnIdleHelperSaw(t *testing.T) {
 	s.leftovers(j, now.Add(time.Minute))
 	if row := <-s.log; row.Duration != time.Second || row.LowestFree != 4*sched.GiB || row.SwapOut != 0 {
 		t.Errorf("%+v", row)
+	}
+}
+
+func TestTheLogSaysWhyACommandStarted(t *testing.T) {
+	now := time.Now()
+	s := server{jobs: map[int]*job{}, replies: map[int]int{}, root: t.TempDir(), log: make(chan state.Run, 3), history: loadHistory("")}
+	s.machine.Machine = sched.Machine{CPUs: 10, RAM: 16 * sched.GiB}
+	for pid, needs := range map[int]sched.Bytes{1<<30 + 1: 2 * sched.GiB, 1<<30 + 2: 3 * sched.GiB, 1<<30 + 3: 9 * sched.GiB} {
+		j := &job{}
+		j.PID, j.Submitted = pid, now
+		j.Place = now.Add(time.Duration(pid-1<<30) * time.Millisecond)
+		j.Estimate = sched.Estimate{Memory: needs}
+		s.jobs[pid], s.replies[pid] = j, -1
+	}
+	must(t, s.advance(now, mac.Reading{Free: 10 * sched.GiB, Pressure: mac.PressureNormal}))
+	for _, j := range s.jobs {
+		s.finish(j, now.Add(time.Second))
+	}
+	close(s.log)
+	got := map[sched.Reason][]sched.Bytes{}
+	for row := range s.log {
+		got[row.StartReason] = append(got[row.StartReason], row.StartRoom)
+	}
+	slices.Sort(got[sched.Fits])
+	want := map[sched.Reason][]sched.Bytes{sched.Fits: {7 * sched.GiB, 9 * sched.GiB}, "": {0}}
+	if !maps.EqualFunc(got, want, slices.Equal) {
+		t.Errorf("room by start reason: %v, want %v", got, want)
 	}
 }

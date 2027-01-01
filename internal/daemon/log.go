@@ -36,6 +36,9 @@ func (s *server) record(j *job, now time.Time, run sched.Run) {
 		row.Pressure, row.Thermal = s.machine.last.Pressure, s.machine.last.Thermal
 	} else {
 		row.Wait = j.Started.Sub(j.Submitted)
+		if j.Decision.Start {
+			row.StartReason, row.StartRoom = j.Decision.Reason, j.Decision.Room
+		}
 		row.Run = run
 	}
 	select {

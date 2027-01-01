@@ -148,11 +148,16 @@ func summary(b io.Writer, runs []state.Run, build string) {
 	fmt.Fprintf(b, "%d commands, %s to %s\n", len(runs), first.Format("2 Jan 15:04"), last.Format("2 Jan 15:04"))
 
 	var waits []time.Duration
-	reasons := map[sched.Reason]int{}
+	reasons, starts := map[sched.Reason]int{}, map[sched.Reason]int{}
+	scheduled := 0
 	for _, r := range runs {
 		if queued(r) {
 			waits = append(waits, r.Wait)
 			reasons[r.Reason]++
+		}
+		if !r.Stopped && !r.Unscheduled {
+			scheduled++
+			starts[r.StartReason]++
 		}
 	}
 	fmt.Fprintf(b, "%d waited for 1 s or more", len(waits))
@@ -160,14 +165,10 @@ func summary(b io.Writer, runs []state.Run, build string) {
 		fmt.Fprintf(b, ": median %s, longest %s", span(median(waits)), span(slices.Max(waits)))
 	}
 	fmt.Fprintln(b)
-	for _, why := range slices.SortedFunc(maps.Keys(reasons), func(x, y sched.Reason) int {
-		return cmp.Or(reasons[y]-reasons[x], cmp.Compare(x, y))
-	}) {
-		text := words.Why(why)
-		if text == "" {
-			text = "The reason is not known."
-		}
-		fmt.Fprintf(b, "  %d: %s\n", reasons[why], text)
+	tally(b, reasons, words.Why)
+	if scheduled > 0 {
+		fmt.Fprintf(b, "himem started %d:\n", scheduled)
+		tally(b, starts, words.Started)
 	}
 
 	fmt.Fprintln(b, "How many of the commands:")
@@ -180,6 +181,7 @@ func summary(b io.Writer, runs []state.Run, build string) {
 		{"seen by himem, but ran unscheduled", func(r state.Run) bool { return r.Unscheduled }},
 		{"ended with an error or a crash, or were killed", func(r state.Run) bool { return !r.Stopped && r.Exit > 0 && !state.ToldToEnd(r.Exit) }},
 		{"were told to end, as a server is", func(r state.Run) bool { return !r.Stopped && state.ToldToEnd(r.Exit) }},
+		{"started with less room than himem expected them to need", startedShort},
 		{"met a memory warning of macOS", func(r state.Run) bool { return r.Pressure >= mac.PressureWarning }},
 		{"met critical memory pressure", func(r state.Run) bool { return r.Pressure >= mac.PressureCritical }},
 		{"met a hot Mac (thermal level heavy or higher)", func(r state.Run) bool { return r.Thermal >= mac.ThermalHeavy }},
@@ -194,6 +196,16 @@ func summary(b io.Writer, runs []state.Run, build string) {
 	}
 	fmt.Fprintln(b, "A command that ran while himem did not answer is not counted anywhere. It said so when it started.")
 }
+
+func tally(b io.Writer, reasons map[sched.Reason]int, text func(sched.Reason) string) {
+	for _, r := range slices.SortedFunc(maps.Keys(reasons), func(x, y sched.Reason) int {
+		return cmp.Or(reasons[y]-reasons[x], cmp.Compare(x, y))
+	}) {
+		fmt.Fprintf(b, "  %d: %s\n", reasons[r], cmp.Or(text(r), "The reason is not known."))
+	}
+}
+
+func startedShort(r state.Run) bool { return r.StartRoom != 0 && r.StartRoom < r.Estimate.Memory }
 
 func hasCompletePeak(r state.Run) bool {
 	return !r.Stopped && !r.Unscheduled && !r.Incomplete && r.Peak > 0

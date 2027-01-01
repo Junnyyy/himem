@@ -60,8 +60,11 @@ func TestReport(t *testing.T) {
 	}
 	dir := himemDir(t, encode(t, now))
 	runsFile(t, dir,
-		ran(func(r *state.Run) {}),
-		ran(func(r *state.Run) { r.Wait, r.Reason = 90*time.Second, sched.NeedsMemory }),
+		ran(func(r *state.Run) { r.StartReason, r.StartRoom = sched.Fits, 3*sched.GiB }),
+		ran(func(r *state.Run) {
+			r.Wait, r.Reason = 90*time.Second, sched.NeedsMemory
+			r.StartReason, r.StartRoom = sched.Alone, sched.GiB
+		}),
 		ran(func(r *state.Run) { r.Exit, r.SwapOut, r.Slowed = 143, sched.GiB, true }),
 		ran(func(r *state.Run) { r.Wait, r.Reason = 30*time.Second, sched.NeedsMemory; r.Peak = 5 * sched.GiB }),
 		ran(func(r *state.Run) { r.Incomplete, r.Peak, r.Exit = true, 9*sched.GiB, 1 }),

@@ -141,6 +141,8 @@ The [dashboard](../assets/top.svg) shows which commands are making progress, why
 
 `himem report` writes diagnostics to stdout even if installation checks fail. The daemon records about 2,000 recent commands in `runs.jsonl`, independently of the history used for scheduling. A busy disk can cost a log entry without delaying a start. A command that never reached the daemon leaves no entry.
 
+Each entry keeps the last reason for a wait, the reason for the start, and the room himem saw when it decided. Comparing that room with the estimate separates a command that fit from one that started because waiting would not have helped. Entries from older versions lack the last two, so the summary counts their start reasons as unknown.
+
 The summary separates cancellations, duplicate submissions, and signals that commonly stop servers from failures. A command counts as far below estimate if it used less than half its estimate and at least 1 GiB less. The report flags cases where other processes could explain the difference. An incomplete observation can't establish that a job used less than expected.
 
 The [beta guide](../BETA.md#send-feedback) lists what testers share. A plain command argument can contain a password. Maintainers use `go run ./tools/reports add FILE` without opening the original. The tool leaves the original intact and saves a filtered copy under `~/himem-reports`.

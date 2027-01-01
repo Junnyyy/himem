@@ -98,6 +98,7 @@ type Decision struct {
 	PID      int
 	Start    bool
 	Reason   Reason
+	Room     Bytes
 	Position int
 	Wait     time.Duration
 	Head     bool

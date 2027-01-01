@@ -60,6 +60,8 @@ type Run struct {
 	sched.Run
 	Wait                    time.Duration
 	Reason                  sched.Reason
+	StartReason             sched.Reason
+	StartRoom               sched.Bytes
 	Stopped                 bool
 	Copy                    bool
 	Exit                    int

@@ -259,6 +259,7 @@ func TestErrorsDoNotNameTheFile(t *testing.T) {
 func TestNumbersSurvive(t *testing.T) {
 	run := state.Run{
 		Build: "v0.1.0-beta.1", Command: "cargo test", Submitted: afternoon, Wait: 90 * time.Second, Reason: sched.NeedsMemory,
+		StartReason: sched.Alone, StartRoom: -sched.GiB,
 		Estimate: sched.Estimate{Memory: 2 * sched.GiB}, Run: sched.Run{Peak: 5 * sched.GiB, Duration: time.Minute},
 		Exit: 137, LowestFree: sched.GiB, SwapOut: 3 * sched.MiB, Pressure: 2, Thermal: 1, Slowed: true,
 	}
