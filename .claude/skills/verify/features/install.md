@@ -10,6 +10,8 @@ Compare the lab home with its Git commit from before installation. Use the diff 
 - `install-repair` replaces the missing shim.
 - `uninstall-exact` restores untouched files byte for byte.
 - `uninstall-edited` preserves later edits.
+- `setup-saves` checks saves during install, upgrade, and uninstall.
+- `install-paths` checks that a user can find a file named in an error.
 - `uninstall-waiting` releases queued commands.
 - `version` checks both ways to print the version.
 - `install-script` checks installation, updates, integrity checks, and terminal colours.
@@ -33,6 +35,12 @@ Run `./himem install` from a build or use the [release installer](../../../../RE
 11. Run `$LAB run person 'echo "# mine, later" >> ~/.zshenv; ~/.himem/bin/himem uninstall; cd; git status --short; git diff'`. The only change should be `# mine, later` in `.zshenv`.
 
 Quote the removal check from step 9 and the diff from step 11.
+
+### Saving during setup
+
+Run `go run ./tools/checksaves` at the repository root. The [setup-saves skill](../../../../.agents/skills/setup-saves/SKILL.md) places an editor save at each watched file operation in a temporary home. A pass needs all six cases, zero lost saves, and exit 0. Step 11 checks a change between runs.
+
+For `install-paths`, run `go test -count=1 -run 'TestInstallNamesCompletedStepsWithoutADenial|TestSwapNamesTheFileItCouldNotRemove|TestUninstallWaitsForALinkedFolder' ./internal/setup`. Check that install names the files, uninstall names a broken link and keeps the record for a retry, and zsh reads the recovery path with `RC_QUOTES` both on and off.
 
 ### Test the install script
 

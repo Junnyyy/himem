@@ -4,6 +4,9 @@ Use `plan` and `apply` during install and `clean` during uninstall for files out
 
 ## Records and recovery
 
+- After an exchange or a move, the temporary name can hold the only copy of an editor's save. Check the displaced file before removing it. Run [setup-saves](../../.agents/skills/setup-saves/SKILL.md) for saves after `holds`. `TestAFileThatIsSavedDuringARunStays` saves before `apply`.
+- `TestDoctorWordsAreComplete` checks every string in the setup package, including install and uninstall messages. Check `setupWords` in `tools/reports/words.go` before adding words to a message.
+- A path may itself match `words.Denial`. Use `short` or `shownPath` to name a recovery file. In tests, check the whole displayed path. A temporary parent folder can make himem quote even a plain filename. With `RC_QUOTES` on, zsh reads adjacent single quotes inside a quoted word as an apostrophe. Test both settings.
 - Remove the old entry, save the record, then write the replacement. `TestAStopInsideOneEdit` and `TestARunThatStopsCanBeContinuedOrRemoved` cover interruptions.
 - Store file contents as bytes. `encoding/json` replaces invalid UTF-8 in strings and would corrupt a Latin-1 file.
 - Only `cut` can remove a recorded entry from a file the user changed. Use `has` to report a possible entry or decline an edit. A filename alone never proves ownership outside `~/.himem`.
