@@ -44,7 +44,7 @@ The cache share stands in for memory that macOS can recover without swapping. ma
 
 1. **Fits.** Start the first job if its estimate fits in the available memory and CPU capacity, unless the Mac is hot or short of memory.
 2. **Alone or settled.** If no job [justifies a wait](#what-a-running-job-holds), start the first job regardless of size or pressure. A single build can exceed available RAM. This includes the case where apps use the memory and none of himem's jobs run.
-3. **Small.** A known job that needs at most one core can skip the queue if its full peak fits in the small-job allowance. The allowance totals `RAM / 64` and two cores. Idle jobs count because they can wake together. The first job can use that capacity too, so small jobs can't keep it waiting.
+3. **Small.** A job that needs at most one core can skip the queue if its full peak fits in the small-job allowance. Clean runs of its own or of [its family](#a-new-command-of-a-small-family) show that peak. The allowance totals `RAM / 64` and two cores. Idle jobs count because they can wake together. The first job can use that capacity too, so small jobs can't keep it waiting. While a small job that outgrew the allowance may still grow, no other job can skip the queue this way.
 4. **Early.** A job farther back can pass a blocked job if it fits at its full 30-day peak and meets a [time limit](#passing-the-head).
 
 ### Which session goes next?
@@ -119,6 +119,14 @@ A clean run normally exits with status zero. The following cases need different 
 - **Work in another process.** A drop in free memory beyond the growth of tracked processes can reflect work in Docker. himem uses the smallest unexplained drop in the last three runs so that opening an app once has little effect. The extra allowance can't raise the estimate above the unknown command's memory allowance. Each comparison uses the same file cache calculation even when pressure changes.
 
 The daemon prunes old records after 30 days and keeps about 2,000. Every update rewrites `history.json`, so a longer history costs memory as well as disk space.
+
+#### A new command of a small family
+
+himem learns a linter's memory use from its family, so a run on a new file can use the small-job allowance too. In the [simulation](#what-the-simulation-says), this cut the average wait of such commands from 50 to 26 seconds with 8 GB of apps and from 89 to 41 seconds with 11 GB. Time over RAM rose from 434 to 448 seconds per hour with 11 GB. The small commands didn't cause the rise. Sessions that wait less submit more builds.
+
+A family can be wrong. In a project where `make lint` and `make format` are small, the first `make build` looks small too. Other new targets are then likely to be wrong in the same way, so himem closes the allowance when one job outgrows it. The allowance opens again when that job ends or [settles](#what-a-running-job-holds). The large run then keeps the family out of the allowance for 30 days.
+
+The simulation tests a burst of such targets that need 4 GB each. With 8 GB of apps, time over RAM was 313 seconds per hour when only a command's own runs counted and 323 with the family. Leaving the allowance open gave 1,176. To repeat the comparison, run `go test -count=1 -v -run 'TestANewCommandOfASmallFamily$' ./internal/sched`.
 
 ### Pressure, heat, and priority
 
