@@ -80,14 +80,12 @@ func instrument(source, dest string) error {
 		switch name {
 		case "os.Stat", "os.Lstat", "os.ReadFile", "os.Remove", "filepath.EvalSymlinks", "unix.Stat", "unix.Access", "unix.Clonefile":
 		case "os.Rename", "unix.RenamexNp":
+			call.Args[0] = observe(name+" source", call.Args[0])
 			i = 1
 		default:
 			continue
 		}
-		call.Args[i] = &ast.CallExpr{
-			Fun:  ast.NewIdent("beforeFileOp"),
-			Args: []ast.Expr{&ast.BasicLit{Kind: token.STRING, Value: strconv.Quote(name)}, call.Args[i]},
-		}
+		call.Args[i] = observe(name, call.Args[i])
 	}
 	var out bytes.Buffer
 	if err := format.Node(&out, files, file); err != nil {
@@ -97,4 +95,11 @@ func instrument(source, dest string) error {
 		out.WriteString("\nvar beforeFileOp = func(op, path string) string { return path }\n")
 	}
 	return os.WriteFile(dest, out.Bytes(), 0o600)
+}
+
+func observe(op string, path ast.Expr) ast.Expr {
+	return &ast.CallExpr{
+		Fun:  ast.NewIdent("beforeFileOp"),
+		Args: []ast.Expr{&ast.BasicLit{Kind: token.STRING, Value: strconv.Quote(op)}, path},
+	}
 }

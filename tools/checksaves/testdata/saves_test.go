@@ -20,12 +20,12 @@ type scenario struct {
 
 func TestEditorSaves(t *testing.T) {
 	cases := []scenario{
-		{"install", false, "unix.RenamexNp", 7},
-		{"install", true, "os.Rename", 19},
-		{"upgrade", false, "os.Remove unix.RenamexNp", 21},
-		{"upgrade", true, "os.Rename os.Rename", 30},
-		{"uninstall", false, "os.Remove", 16},
-		{"uninstall", true, "os.Rename", 17},
+		{"install", false, "write", 7},
+		{"install", true, "write", 19},
+		{"upgrade", false, "remove write", 21},
+		{"upgrade", true, "write write", 30},
+		{"uninstall", false, "remove", 16},
+		{"uninstall", true, "write", 17},
 	}
 	finished, checked, lost := 0, 0, 0
 	for _, s := range cases {
@@ -68,8 +68,10 @@ func (s scenario) withoutSave(t *testing.T) []string {
 	var writes []string
 	for _, op := range r.trace {
 		switch op {
-		case "os.Rename", "os.Remove", "unix.RenamexNp":
-			writes = append(writes, op)
+		case "os.Rename", "unix.RenamexNp":
+			writes = append(writes, "write")
+		case "os.Remove", "os.Rename source", "unix.RenamexNp source":
+			writes = append(writes, "remove")
 		}
 	}
 	read := "os.ReadFile"
@@ -77,7 +79,19 @@ func (s scenario) withoutSave(t *testing.T) []string {
 		read = "os.Stat"
 	}
 	if !slices.Contains(r.trace, read) || strings.Join(writes, " ") != s.writes {
-		t.Fatalf("check the overlay: saw %v, want %s and %s", r.trace, read, s.writes)
+		t.Errorf("check the overlay: saw %v, want %s and %s", r.trace, read, s.writes)
+	}
+	data, err := os.ReadFile(r.settings)
+	if s.command != "uninstall" {
+		if err != nil || !currentHooks(string(data)) {
+			t.Fatalf("setup without a save did not install the hooks: %q, %v", data, err)
+		}
+	} else if s.existed {
+		if err != nil || string(data) != `{"model":"old"}` {
+			t.Fatalf("uninstall without a save did not restore the file: %q, %v", data, err)
+		}
+	} else if !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("uninstall without a save did not remove the file: %q, %v", data, err)
 	}
 	return r.trace
 }
