@@ -10,6 +10,8 @@ WAITING, in queue order
   Waiting for 9s, position 2 of 2 for now. Another command is ahead of it in
   the queue.
   Expected start: not known yet.
+Your apps using the most memory now: Browser 8.6 GB, Design Studio 3.3 GB, Chat
+1.3 GB. Only the person at this Mac should quit an app.
 A waiting command starts by itself. Keep it running and do not start a second
 copy.
 

@@ -45,7 +45,11 @@ func Status(out io.Writer, dir string, asJSON bool) error {
 		var at place
 		at.home, _ = os.UserHomeDir()
 		at.dir, _ = unix.Getwd() // the daemon has the path without links, and os.Getwd can give $PWD
-		text = status(see(s, now), now, at)
+		v := see(s, now)
+		if !s.Stale(now) && appsHoldBack(v.Jobs) {
+			v.apps = appsBesides(v.Jobs, mac.ReadApps)
+		}
+		text = status(v, now, at)
 	}
 	_, err = io.WriteString(out, text)
 	return err
@@ -70,7 +74,7 @@ func status(s view, now time.Time, at place) string {
 			b.WriteString(" himem is holding nothing back.")
 		}
 		b.WriteString("\n")
-		queue(&b, s.State, waiting, now, at)
+		queue(&b, s, waiting, now, at)
 		progress(&b, s.State, running, now, at)
 	}
 	finished(&b, s.Recent, now, at)
@@ -102,7 +106,7 @@ func endedSince(n int) string {
 	return fmt.Sprintf("The processes of %d more commands have ended since, but others that they started may still run.", n)
 }
 
-func queue(b *strings.Builder, s state.State, waiting []state.Job, now time.Time, at place) {
+func queue(b *strings.Builder, s view, waiting []state.Job, now time.Time, at place) {
 	if len(waiting) == 0 {
 		return
 	}
@@ -139,6 +143,9 @@ func queue(b *strings.Builder, s state.State, waiting []state.Job, now time.Time
 		b.WriteString(fold("  ", "Expected start: "+start(j, s.Updated, now)))
 	}
 	more(b, hidden)
+	if text := appsText(s.apps); text != "" && appsHoldBack(waiting) {
+		b.WriteString(fold("", text))
+	}
 	b.WriteString(fold("", "A waiting command starts by itself. Keep it running and do not start a second copy."))
 }
 

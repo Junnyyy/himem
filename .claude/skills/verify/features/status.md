@@ -9,6 +9,7 @@ Compare `himem status` with `himem status --json` while commands wait, run, and 
 - `status-running` checks progress and resource use.
 - `status-finished` checks exit codes, waits, and durations.
 - `status-json` checks the command order and session IDs.
+- `status-apps` checks that the largest apps are named only while apps or short memory hold a command back.
 
 ## How to get to it (user POV)
 
@@ -26,6 +27,7 @@ Agents run `himem status` or `himem status --json`. In your own terminal use `~/
 
 ## Gotchas
 
+- A lab can't make a command wait for apps without real memory pressure. Check that steps 1 and 3 print no `Your apps` line. `go run ./internal/top/testdata/look status crowded` shows the line, with an example queue and this Mac's real apps. Replace their names before you quote them.
 - `make hold` takes a few seconds to show progress.
 - `up` leaves earlier entries for `make hold` and `make quick-first` in `FINISHED`.
 - If step 1 shows an old snapshot, run `$LAB run codex 'himem status --json'` before step 2. Expect `current` to be false, `machine` to be null, and both job lists to be empty. Starting `make hold` refreshes the snapshot.

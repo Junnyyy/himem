@@ -33,7 +33,7 @@ func screen(s view, fault error, now time.Time, w, h int, helping bool, k pen) [
 	case s.State.Stale(now):
 		body = asleep(s, now, w, k)
 	default:
-		body = live(s.State, now, w, h, k)
+		body = live(s, now, w, h, k)
 	}
 	lines := make([]string, h)
 	for i := range min(h, len(body)) {
@@ -55,19 +55,23 @@ func message(verdict, text string, w int, k pen) []string {
 	return append([]string{header(k.bold(verdict), screenKeys, w, k), ""}, wrap(text, min(w, 76))...)
 }
 
-func live(s state.State, now time.Time, w, h int, k pen) []string {
+func live(s view, now time.Time, w, h int, k pen) []string {
 	waiting, running := split(s.Jobs)
-	lines := []string{header(verdict(s, k), screenKeys, w, k)}
+	lines := []string{header(verdict(s.State, k), screenKeys, w, k)}
 	if h < listsFrom {
-		return append(append(lines, fmt.Sprintf("%d running, %d waiting", len(running), len(waiting))), memoryBar(s, w, k)...)
+		return append(append(lines, fmt.Sprintf("%d running, %d waiting", len(running), len(waiting))), memoryBar(s.State, w, k)...)
 	}
 	var gap []string
 	if h >= blankLinesFrom {
 		gap = []string{""}
 	}
-	lines = append(append(append(lines, gap...), memoryBar(s, w, k)...), gap...)
+	lines = append(append(lines, gap...), memoryBar(s.State, w, k)...)
+	if appsHoldBack(s.Jobs) {
+		lines = append(lines, appsLine(s.apps, w, k)...)
+	}
+	lines = append(lines, gap...)
 	if len(s.Jobs) == 0 {
-		return append(lines, wrap(quiet(s, now), min(w, 76))...)
+		return append(lines, wrap(quiet(s.State, now), min(w, 76))...)
 	}
 	runs, waits := runningList(running, s.Updated, now, w, k), waitingList(waiting, s.Updated, now, w, k)
 	if len(running) == 0 || len(waiting) == 0 {

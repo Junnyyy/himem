@@ -8,6 +8,7 @@ Check the live queue, keyboard controls, and terminal state after `himem top` ex
 - `top-live` refreshes the screen without a keypress.
 - `top-help` toggles help with `?` and `h`. Escape closes it.
 - `top-small` fits the available rows and columns.
+- `top-apps` names the largest apps under the memory bar while apps or short memory hold a command back.
 - `top-leave` restores the terminal on `q` and Ctrl-C.
 - `top-no-terminal` suggests a command that works without a terminal.
 
@@ -29,6 +30,7 @@ Quote the queue and live updates from `screens`. For colour changes, also follow
 
 ## Gotchas
 
+- A lab can't show `top-apps`. Use `go run ./internal/top/testdata/look top crowded`, which reads this Mac's real apps. The line should change at most every five seconds.
 - The lab's high estimate for `make hold` can trigger a yellow memory warning.
 - The lab treats each character as one cell. Check wide characters in a real terminal.
 - The lab treats `\x1b[A` as one arrow key. It closes the dashboard if the keys leave it open.

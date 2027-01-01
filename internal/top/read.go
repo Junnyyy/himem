@@ -64,6 +64,7 @@ func parse(data []byte) (state.State, error) {
 type view struct {
 	state.State
 	ended int
+	apps  mac.Apps // read only for a command that apps hold back
 }
 
 func see(s state.State, now time.Time) view {
@@ -75,7 +76,7 @@ func see(s state.State, now time.Time) view {
 		u, err := mac.ReadUsage(j.PID)
 		return err != nil || u.Start != j.ProcessStart
 	})
-	return view{s, all - len(s.Jobs)}
+	return view{State: s, ended: all - len(s.Jobs)}
 }
 
 func observe(dir string) (state.State, error) {

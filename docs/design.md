@@ -158,6 +158,15 @@ If the last update is over 90 seconds old, `current` is false and `machine` is n
 
 The [dashboard](../assets/top.svg) shows which commands are making progress, why others are waiting, and what could free enough memory for them to start. The bar separates what agents use now from what they may still need. **Reserved** includes the floor for macOS. **Free** is the room left for new commands. Labels and patterns carry the same information with `NO_COLOR` set.
 
+"Quit an app" is no help without a name. While a command waits for apps to free memory, or because macOS reports that memory is short, `status` and the dashboard name the three apps of this user that hold the most. No other wait shows them. The `status` or `top` process takes the reading when a person or an agent asks, and the dashboard repeats it every five seconds. The daemon does no extra work.
+
+- A process counts under the app of its [responsible process](../internal/mac/apps.go), as macOS attributes it. This includes helpers and the services that launchd starts for an app, such as web page processes, which the path of the executable alone would miss. It also includes what was started from the app, so a terminal's figure includes the agents in it. The function is private to macOS. Without it, each process counts under its own path.
+- A figure is the sum of physical footprints, which Activity Monitor shows per process. It can exceed the app's share of the memory in use, because a footprint counts compressed memory at full size. A virtual machine counts under the app responsible for it.
+- The commands that himem runs and their children are left out, because they are listed already. So are programs outside an app bundle, such as a server started from a shell, and the parts of macOS under `/System/Library`. The list is therefore not all the memory that agents can't use.
+- himem reads only this user's processes. If some can't be read, the text says that others may hold more. If none of the apps can be read, as in a sandbox, there is no list and no error.
+- `status` is also what agents read, so it says that only the person at the Mac should quit an app.
+- App names are private. They aren't in `state.json`, the logs, `himem report`, or `status --json`. That document is the daemon's state for scripts, which tend to store it, and no script needs the names to follow the queue.
+
 ## What happens to a report
 
 `himem report` writes diagnostics to stdout even if installation checks fail. The daemon records about 2,000 recent commands in `runs.jsonl`, independently of the history used for scheduling. A busy disk can cost a log entry without delaying a start. A command that never reached the daemon leaves no entry.

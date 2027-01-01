@@ -19,7 +19,7 @@ import (
 
 func TestStatus(t *testing.T) {
 	for name := range examples.All(noon) {
-		text := status(view{State: example(t, name)}, noon, sam)
+		text := status(view{State: example(t, name), apps: someApps}, noon, sam)
 		golden(t, "status-"+name+".txt", text)
 		page(t, name, text)
 	}

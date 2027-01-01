@@ -11,6 +11,7 @@ import (
 
 	"golang.org/x/sys/unix"
 
+	"github.com/Junnyyy/himem/internal/mac"
 	"github.com/Junnyyy/himem/internal/state"
 )
 
@@ -63,7 +64,7 @@ func Run(dir string) error {
 	}()
 
 	home, _ := os.UserHomeDir()
-	d := dashboard{dir: dir, pen: pen{colour: os.Getenv("NO_COLOR") == "", home: home}}
+	d := dashboard{dir: dir, pen: pen{colour: os.Getenv("NO_COLOR") == "", home: home}, readApps: mac.ReadApps}
 	for {
 		size, err := unix.IoctlGetWinsize(out, unix.TIOCGWINSZ)
 		if err != nil {
@@ -128,11 +129,24 @@ type dashboard struct {
 
 	lines []string
 	w, h  int
+
+	readApps func([]mac.ID) (mac.Apps, error)
+	apps     mac.Apps
+	appsAt   time.Time // zero when the apps were not needed at the last frame
 }
 
 func (d *dashboard) frame(now time.Time, w, h int) string {
 	d.read()
 	s := see(d.last, now)
+	switch {
+	case d.readApps == nil || d.err != nil || s.Stale(now) || !appsHoldBack(s.Jobs):
+		d.appsAt = time.Time{}
+	case now.Sub(d.appsAt) >= appsEvery:
+		d.apps, d.appsAt = appsBesides(s.Jobs, d.readApps), now
+	}
+	if !d.appsAt.IsZero() {
+		s.apps = d.apps
+	}
 	lines := screen(s, d.err, now, w, h, d.helping, d.pen)
 	redraw := w != d.w || h != d.h
 	var b strings.Builder

@@ -42,7 +42,7 @@ In your terminal, run `~/.himem/bin/himem top`. Press `?` for help or `q` to qui
 
 | Command | What it shows |
 |---|---|
-| `himem status` | What each command is waiting for, what is running, and how recent commands ended |
+| `himem status` | What each command is waiting for, what is running, and how recent commands ended. When apps hold a command back, it names the largest. |
 | `himem status --json` | The full lists for scripts. Check `current` before using a snapshot. |
 | `himem doctor` | Installation checks and repair instructions |
 | `himem report` | A [report to review before sharing](BETA.md#send-feedback). It stays on your Mac. |
