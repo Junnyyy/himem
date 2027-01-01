@@ -258,6 +258,16 @@ func TestANewCommandOfASmallFamily(t *testing.T) {
 			}
 		}
 	})
+	staysOpen := himem.with("stays open", func(a *arm) {
+		a.decide = func(_ *world, s Snapshot) []Decision {
+			for i, j := range s.Jobs {
+				if !j.Waiting() && j.peak() > s.Machine.laneSize() {
+					s.Jobs[i].Estimate.Most = 0
+				}
+			}
+			return Decide(s)
+		}
+	})
 	check := kind{
 		name: "check", full: cost{0.1, 0.6}, partial: cost{0.1, 0.5}, fullShare: 0.5,
 		cores: 0.6, shape: ramp(0.3), weight: 4, newArguments: 0.8,
@@ -267,13 +277,14 @@ func TestANewCommandOfASmallFamily(t *testing.T) {
 		cores: 0.9, shape: ramp(0.5), weight: 1, newArguments: 1,
 	}
 	checks := append(slices.Clone(mixed), check)
+	targets := slices.Repeat([]session{{kinds: []kind{target}, startsSmall: true}}, 10)
 	workloads := []scenario{
 		{name: "8 GB, new checks", person: 8, servers: idleServers, sessions: lone(8, checks...)},
 		{name: "11 GB, new checks", person: 11, servers: idleServers, sessions: lone(8, checks...)},
-		{name: "8 GB, targets turn large", person: 8, sessions: append(lone(2, mixed...), lone(10, target)...), rebase: true},
-		{name: "11 GB, targets turn large", person: 11, sessions: append(lone(2, mixed...), lone(10, target)...), rebase: true},
+		{name: "8 GB, targets turn large", person: 8, sessions: append(lone(2, mixed...), targets...), rebase: true},
+		{name: "11 GB, targets turn large", person: 11, sessions: append(lone(2, mixed...), targets...), rebase: true},
 	}
-	all := simulateAll([]arm{waitsForItsOwnRuns, himem}, workloads, manySeeds)
+	all := simulateAll([]arm{waitsForItsOwnRuns, himem, staysOpen}, workloads, manySeeds)
 	for k, sc := range workloads {
 		meanWait := func(runs []outcome) (mean float64) {
 			waits := spreadOf(runs, func(r result) bool { return r.kind == check.name }, waited)
@@ -282,11 +293,19 @@ func TestANewCommandOfASmallFamily(t *testing.T) {
 			}
 			return mean
 		}
-		before, ours := all[0][k], all[1][k]
-		t.Logf("%-26s %4.0f jobs/h and %4.0f s/h over RAM, a check waits %3.0f s; if only its own runs count %4.0f, %4.0f and %3.0f", sc.name,
-			perHour(ours, jobs), perHour(ours, overRAM), meanWait(ours), perHour(before, jobs), perHour(before, overRAM), meanWait(before))
-		if got, limit := perHour(ours, overRAM), 1.1*perHour(before, overRAM)+5; got > limit {
+		before, ours, open := all[0][k], all[1][k], all[2][k]
+		t.Logf("%-26s %4.0f jobs/h and %4.0f s/h over RAM, a check waits %3.0f s; if only its own runs count %4.0f, %4.0f and %3.0f; if the allowance stays open %4.0f and %4.0f", sc.name,
+			perHour(ours, jobs), perHour(ours, overRAM), meanWait(ours), perHour(before, jobs), perHour(before, overRAM), meanWait(before), perHour(open, jobs), perHour(open, overRAM))
+		margin := 1.1
+		if sc.rebase {
+			margin = 1.5
+		}
+		limit := margin*perHour(before, overRAM) + 5
+		if got := perHour(ours, overRAM); got > limit {
 			t.Errorf("%s: %.0f s/h over RAM, want at most %.0f", sc.name, got, limit)
+		}
+		if got := perHour(open, overRAM); sc.rebase && got < 2*limit {
+			t.Errorf("%s: %.0f s/h over RAM with an allowance that stays open, so this workload no longer shows why it closes", sc.name, got)
 		}
 		if got, limit := meanWait(ours), 0.6*meanWait(before); got > limit {
 			t.Errorf("%s: a check waits %.0f s, want at most %.0f", sc.name, got, limit)

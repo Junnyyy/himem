@@ -124,11 +124,11 @@ The daemon prunes old records after 30 days and keeps about 2,000. Every update 
 
 #### A new command of a small family
 
-himem learns a linter's memory use from its family, so a run on a new file can use the small-job allowance too. In the [simulation](#what-the-simulation-says), this cut the average wait of such commands from 50 to 26 seconds with 8 GB of apps and from 89 to 41 seconds with 11 GB. Time over RAM rose from 434 to 448 seconds per hour with 11 GB. The small commands didn't cause the rise. Sessions that wait less submit more builds.
+himem learns a linter's memory use from its family. After three clean small runs of the family, a run on a new file can use the small-job allowance too. In the [simulation](#what-the-simulation-says), this cut the average wait of such commands from 41 to 14 seconds with 8 GB of apps and from 86 to 29 seconds with 11 GB. Time over RAM barely changed, from 444 to 447 seconds per hour with 11 GB.
 
 A family can be wrong. In a project where `make lint` and `make format` are small, the first `make build` looks small too. Other new targets are then likely to be wrong in the same way, so himem closes the allowance when one job outgrows it. The allowance opens again when that job ends or [settles](#what-a-running-job-holds). The large run then keeps the family out of the allowance for 30 days.
 
-The simulation tests a burst of such targets that need 4 GB each. With 8 GB of apps, time over RAM was 313 seconds per hour when only a command's own runs counted and 323 with the family. Leaving the allowance open gave 1,176. To repeat the comparison, run `go test -count=1 -v -run 'TestANewCommandOfASmallFamily$' ./internal/sched`.
+The simulation tests this with ten agents whose targets stay small until a rebase, then need 4 GB each. With 8 GB of apps, time over RAM was 302 seconds per hour when only a command's own runs counted and 330 with the family. Leaving the allowance open gave 1,345. With 11 GB the figures were 370, 429 and 1,952. Trusting the family has a cost here. Over 384 seeds it added 54 seconds per hour with 8 GB, with a standard error of 22. To repeat the comparison, run `go test -count=1 -v -run 'TestANewCommandOfASmallFamily$' ./internal/sched`.
 
 ### Pressure, heat, and priority
 

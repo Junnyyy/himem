@@ -69,11 +69,12 @@ var (
 )
 
 type session struct {
-	kinds     []kind
-	heavy     float64
-	subagents [2]int
-	each      int
-	tests     tests
+	kinds       []kind
+	heavy       float64
+	subagents   [2]int
+	each        int
+	tests       tests
+	startsSmall bool // has nothing to build until a rebase
 }
 
 // tests follow each build of a session. A command with little to build then outlasts the peak of one that builds a lot.
@@ -340,7 +341,7 @@ func (w *world) draw(a *agent) *task {
 	if !w.arrival {
 		t.Session = strconv.Itoa(a.session)
 	}
-	if full || !built {
+	if full || !built && !s.startsSmall {
 		t.cost = k.full
 	}
 	command := family
