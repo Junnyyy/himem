@@ -88,7 +88,7 @@ func brokenProperty(s Snapshot, verdicts []Decision) string {
 	if again := Decide(s); (again == nil) != (verdicts == nil) || !slices.Equal(again, verdicts) {
 		return "the same snapshot gets the same verdicts"
 	}
-	progress := slices.ContainsFunc(s.Jobs, func(j Job) bool { return !j.Waiting() && j.progressing(s.Now) })
+	progress := slices.ContainsFunc(s.Jobs, func(j Job) bool { return !j.Waiting() && j.progressing(s.Machine, s.Now) })
 	if len(verdicts) > 0 && !progress && !verdicts[0].Start {
 		return "the head starts when nothing makes progress"
 	}

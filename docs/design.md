@@ -41,7 +41,7 @@ room  = free memory - floor - sum of outstanding claims
 The [free memory estimate](../internal/mac/machine.go) includes free, speculative, and purgeable pages. At normal pressure it also includes half the remaining file cache. The floor leaves room for macOS. A *claim* covers memory a running job expects to use beyond its current footprint.
 
 1. **Fits.** Start the first job if its estimate fits in the available memory and CPU capacity, unless the Mac is hot or short of memory.
-2. **Alone or settled.** If no active job [justifies a wait](#what-a-running-job-holds), start the first job regardless of size or pressure. A single build can exceed available RAM.
+2. **Alone or settled.** If no job [justifies a wait](#what-a-running-job-holds), start the first job regardless of size or pressure. A single build can exceed available RAM. This includes the case where apps use the memory and none of himem's jobs run.
 3. **Small.** A known job that needs at most one core can skip the queue if its full peak fits in the small-job allowance. The allowance totals `RAM / 64` and two cores. Idle jobs count because they can wake together. The first job can use that capacity too, so small jobs can't keep it waiting.
 4. **Early.** A job farther back can pass a blocked job if it fits at its full 30-day peak and meets a [time limit](#passing-the-head).
 
@@ -83,6 +83,10 @@ For the first 15 seconds, himem uses estimated CPU demand. After that it uses ob
 
 Jobs within the small-job allowance can't block the head. Neither can a settled job with no claim and less than one core of demand. After ten minutes of waiting, the head also stops waiting for other settled jobs. A busy job whose peak is still growing can block it longer.
 
+Low CPU use proves little when memory is tight. A job that waits for macOS to read its pages back from swap can use as little CPU as an idle one. Another command beside it takes more memory and can slow both. So while memory is short or less than the floor is free, a job keeps its claim and can block the head for its first five minutes, even if it looks idle or light. This applies only to a job that has held more than `RAM / 64`. Waiting for a smaller job would free too little.
+
+After those five minutes, an idle server or a pipeline that waits for the queued command stops blocking the head. In the [simulation](#what-the-simulation-says), ten minutes gave about the same time over RAM and more time with nothing running. The limit is *uncalibrated*.
+
 ### What a command is expected to need
 
 [History](../internal/sched/history.go) groups commands by project, tool, and arguments. Git worktrees share two records for a command, one for first runs in a folder and one for repeats. Even a failed first build may have compiled the whole project. Repeats still count its peak, so one incremental build can't hide the cost of rebuilding after a rebase.
@@ -95,7 +99,7 @@ The [estimates](../internal/sched/estimate.go) below are *uncalibrated*. They co
 | Earlier runs of this command | Use the higher of two values. Compare the highest peak in the last five clean runs with 75% of the 30-day peak. |
 | New arguments, at least three clean runs in the same family | Use the family's 30-day peak if it fits the unknown estimate. Otherwise use the highest recent peak if it exceeds that estimate. If only older runs were large, use the unknown estimate for both memory and CPU. |
 
-In the rebuild simulation, lowering the share of the 30-day peak from 75% to 50% increased time over RAM from 3 to 35 seconds per hour. Using the full peak cut throughput by 5.9% across workloads. A job can pass the head only if its full peak fits.
+In the rebuild simulation, lowering the share of the 30-day peak from 75% to 50% increased time over RAM from 5 to 44 seconds per hour. Using the full peak cut throughput by 5.8% across workloads. A job can pass the head only if its full peak fits.
 
 himem adds no margin to the initial peak estimate. In the simulation, multiplying it by `1 + 1/(2n)` after `n` recorded runs cut throughput by 8.0% on average without reducing time over RAM.
 
@@ -223,14 +227,14 @@ These checks happen after publication. A draft can still change, and a release c
 
 The [model](../internal/sched/model_test.go) simulates a 16 GB Mac with ten cores. It assumes costs for builds, swapping, and heat. Each of 12 workloads runs for two simulated hours with 48 seeds. The table shows hourly averages for three workloads. The two-command limit excludes development servers.
 
-While the simulated Mac is over RAM, a job shows 2% of its CPU demand. It waits for pages that macOS wrote to disk, and himem can't tell that wait from idleness. The 2% is *uncalibrated*. A process blocked on page faults from a file measured 0.10 to 0.13 cores for its one thread, and a fault can take longer on a Mac that is swapping.
+While the simulated Mac is over RAM, a job shows 2% of its CPU demand. It waits for pages that macOS wrote to disk, and himem can't tell that wait from idleness. The 2% is *uncalibrated*. A process blocked on page faults from a file measured 0.10 to 0.13 cores for its one thread, and a fault can take longer on a Mac that is swapping. Without the [five-minute rule](#what-a-running-job-holds), the stalls raise himem's time over RAM in the second workload from 438 to 739 seconds per hour and cut its commands from 154 to 147.
 
 | Workload | Per hour | No limit | Two at a time | himem |
 |---|---|---:|---:|---:|
 | Apps use 8 GB, idle servers | Commands finished | 56 | 275 | 214 |
 | | Seconds over RAM | 3,345 | 75 | 1 |
-| Apps use 11 GB, idle servers | Commands finished | 23 | 189 | 147 |
-| | Seconds over RAM | 3,583 | 1,820 | 739 |
+| Apps use 11 GB, idle servers | Commands finished | 23 | 189 | 154 |
+| | Seconds over RAM | 3,583 | 1,820 | 438 |
 | Burst of subagents, half heavy | Commands finished | 31 | 165 | 175 |
 | | Seconds over RAM | 3,194 | 3 | 2 |
 
@@ -254,7 +258,7 @@ To repeat the first three checks on a quiet Mac, run `HIMEM_TARGETS=1 go test -c
 
 The simulation has two separate targets.
 
-- **Memory.** Stay within RAM at least 99% of the time for commands with history. Counting first runs too, himem missed the target in both workloads with 11 GB of apps. It stayed within RAM about 80% of the time in each.
+- **Memory.** Stay within RAM at least 99% of the time for commands with history. Counting first runs too, himem missed the target in both workloads with 11 GB of apps. It stayed within RAM about 88% of the time in each.
 - **Waits.** During a burst, keep other sessions' 95th percentile wait at or below 60% of their wait in arrival order. The simulations gave 29% to 42%. The original target used the median, which was zero under both policies. The percentile target came after that first simulation.
 
 The measurements don't cover a fanless Mac, a 16 GB Mac, real memory exhaustion, or sustained heat. Tests use stand-ins for Docker, Bazel, Gradle, and Maven builds.

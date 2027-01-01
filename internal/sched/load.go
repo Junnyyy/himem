@@ -10,6 +10,7 @@ const (
 	quiet     = time.Minute
 	quietBusy = 5 * time.Minute
 	fade      = time.Minute
+	unproven  = 5 * time.Minute
 	laneCores = 2
 )
 
@@ -72,19 +73,19 @@ func (l *load) start(j Job) {
 }
 
 func (l *load) add(j Job) {
-	claim, cores := j.claim(l.now), j.demand(l.now)
+	claim, cores := j.claim(l.machine, l.now), j.demand(l.now)
 	s := share{held: j.Footprint + claim, cores: cores}
 	if l.laneTakes(j) {
 		s.lane = lane{peak: j.peak(), held: s.held, cores: cores}
 	}
 	switch {
-	case !j.progressing(l.now):
+	case !j.progressing(l.machine, l.now):
 		s.standing = idle
 	case s.lane.peak > 0:
 		s.standing = light
 	case j.settledFor(l.now) < 0:
 		s.standing = busy
-	case claim == 0 && cores < 1:
+	case claim == 0 && cores < 1 && !j.mayStall(l.machine, l.now):
 		s.standing = light
 	default:
 		s.standing = settled
@@ -161,8 +162,13 @@ func (j Job) demand(now time.Time) float64 {
 	return j.Demand
 }
 
-func (j Job) progressing(now time.Time) bool {
-	return j.Delegates || now.Sub(later(j.Started, j.ProgressAt)) < recently
+func (j Job) progressing(m Machine, now time.Time) bool {
+	return j.Delegates || now.Sub(later(j.Started, j.ProgressAt)) < recently || j.mayStall(m, now)
+}
+
+// A job that waits for swapped pages can use as little CPU as an idle one.
+func (j Job) mayStall(m Machine, now time.Time) bool {
+	return m.tight() && now.Sub(j.Started) < unproven && max(j.Highest, j.Footprint) > m.RAM/64
 }
 
 func (j Job) settledFor(now time.Time) time.Duration {
@@ -182,11 +188,11 @@ func (j Job) Expected() Bytes {
 	return j.Estimate.Memory
 }
 
-func (j Job) claim(now time.Time) Bytes {
+func (j Job) claim(m Machine, now time.Time) Bytes {
 	rest := max(0, j.Expected()-j.Footprint)
 	since := j.settledFor(now)
 	switch {
-	case !j.progressing(now) || since >= fade:
+	case !j.progressing(m, now) || since >= fade:
 		return 0
 	case since > 0:
 		return rest - Bytes(float64(rest)*since.Seconds()/fade.Seconds())

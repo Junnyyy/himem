@@ -108,7 +108,7 @@ func unknownIs(memory Bytes, cores float64) func(Machine, Record, Record, time.T
 }
 
 func halfTheRoom(s Snapshot, j *Job) {
-	if j.High == 0 && !slices.ContainsFunc(s.Jobs, func(k Job) bool { return !k.Waiting() && k.progressing(s.Now) }) {
+	if j.High == 0 && !slices.ContainsFunc(s.Jobs, func(k Job) bool { return !k.Waiting() && k.progressing(s.Machine, s.Now) }) {
 		j.Estimate.Memory = max(GiB/2, min(j.Estimate.Memory, Room(s)/2))
 	}
 }
