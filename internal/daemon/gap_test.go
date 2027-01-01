@@ -1,0 +1,160 @@
+package daemon
+
+import (
+	"os/exec"
+	"syscall"
+	"testing"
+	"time"
+
+	"golang.org/x/sys/unix"
+
+	"github.com/Junnyyy/himem/internal/mac"
+	"github.com/Junnyyy/himem/internal/sched"
+	"github.com/Junnyyy/himem/internal/state"
+)
+
+// A build that has run for a while, and a command that fits only once the build holds no claim.
+type pair struct {
+	*server
+	t           *testing.T
+	build, next *job
+	stop        func()
+}
+
+func besideABuild(t *testing.T, start time.Time, sinceGrowth time.Duration, cores float64) pair {
+	t.Helper()
+	process := exec.Command("/bin/sh", "-c", "for i in 1 2 3; do while :; do :; done & done; wait")
+	process.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	must(t, process.Start())
+	t.Cleanup(func() {
+		unix.Kill(-process.Process.Pid, unix.SIGKILL)
+		process.Wait()
+	})
+	usage, err := mac.ReadUsage(process.Process.Pid)
+	must(t, err)
+
+	p := pair{t: t, build: &job{}, next: &job{}}
+	p.stop = func() { must(t, unix.Kill(-process.Process.Pid, unix.SIGSTOP)) }
+	b, n := p.build, p.next
+	b.PID, b.ProcessStart, b.Session, b.Command = usage.PID, usage.Start, "a", "make all"
+	b.Started, b.GrewAt, b.ProgressAt = start.Add(-10*time.Minute), start.Add(-sinceGrowth), start
+	b.Submitted, b.Place = b.Started, b.Started
+	b.Estimate = sched.Estimate{Memory: 6 * sched.GiB, Cores: 1, Duration: time.Minute}
+	b.Highest, b.samples.growthBase = sched.GiB, sched.GiB
+	b.Demand, b.samples.last = cores, start
+	n.PID, n.Session, n.Submitted, n.Place = 1<<30, "b", start, start
+	n.Estimate = sched.Estimate{Memory: 3 * sched.GiB, Cores: 1}
+	p.server = &server{
+		jobs: map[int]*job{b.PID: b, n.PID: n}, replies: map[int]int{n.PID: -1},
+		root: t.TempDir(), log: make(chan state.Run, 2), history: loadHistory(""),
+	}
+	p.machine.Machine = sched.Machine{CPUs: 10, RAM: 16 * sched.GiB}
+
+	p.at(start)
+	seen := start.Add(often / 10)
+	p.server.next = seen
+	eventually(t, "enough work", func() bool {
+		trees, err := new(mac.Trees).Snapshot([]mac.ID{b.id()})
+		var cpu time.Duration
+		for _, u := range trees[b.id()] {
+			cpu += u.CPU
+		}
+		return err == nil && cpu.Seconds() > cores*seen.Sub(start).Seconds()
+	})
+	p.at(seen)
+	if !b.ProgressAt.Equal(seen) || b.Demand < cores || !n.Waiting() {
+		t.Fatalf("before the gap: %+v, next %+v", b.Job, n.Decision)
+	}
+	return p
+}
+
+func (p pair) at(now time.Time) {
+	p.t.Helper()
+	must(p.t, p.advance(now, mac.Reading{Free: 8 * sched.GiB, FreeAtNormal: 8 * sched.GiB, Pressure: mac.PressureNormal}))
+}
+
+func (p pair) waitsForAWindowAfter(back time.Time) {
+	p.t.Helper()
+	for since := time.Duration(0); since < window; since += often {
+		if p.at(back.Add(since)); !p.next.Waiting() {
+			p.t.Fatalf("the next command started as %q when himem had watched for %v", p.next.Decision.Reason, since)
+		}
+	}
+	if p.at(back.Add(window)); p.next.Waiting() {
+		p.t.Error("15 seconds of samples show that the build is idle, and the next command still waits")
+	}
+}
+
+func TestABuildKeepsItsClaimThroughMissedSamples(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]struct {
+		sinceGrowth time.Duration
+		cores       float64
+	}{
+		"it grew lately":             {0, 0.15},
+		"it is flat, but still busy": {3 * time.Minute, 1.1},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			start := time.Now()
+			p := besideABuild(t, start, c.sinceGrowth, c.cores)
+			p.stop()
+			p.waitsForAWindowAfter(start.Add(time.Minute))
+		})
+	}
+}
+
+func TestABuildKeepsItsClaimThroughARestart(t *testing.T) {
+	t.Parallel()
+	start := time.Now()
+	p := besideABuild(t, start.Add(-time.Minute), 0, 0.15)
+	p.stop()
+	kq, err := unix.Kqueue()
+	must(t, err)
+	defer unix.Close(kq)
+	again := &server{root: p.root, kq: kq, jobs: map[int]*job{}, replies: p.replies, log: p.log, history: p.history}
+	again.machine.Machine = p.machine.Machine
+	again.restore()
+	p.build = again.jobs[p.build.PID]
+	if p.build == nil {
+		t.Fatal("the new daemon does not know the build")
+	}
+	again.jobs[p.next.PID] = p.next
+	p.server = again
+	p.waitsForAWindowAfter(time.Now())
+}
+
+func TestABuildLeftBehindKeepsItsReservationThroughMissedSamples(t *testing.T) {
+	t.Parallel()
+	start := time.Now()
+	p := besideABuild(t, start, 0, 0.15)
+	p.build.exited = true
+	p.at(p.server.next)
+	p.stop()
+	p.at(p.server.next)
+	p.waitsForAWindowAfter(start.Add(time.Minute))
+}
+
+func TestSwappingCountsAcrossMissedSamples(t *testing.T) {
+	now := time.Now()
+	for name, c := range map[string]struct {
+		gap     time.Duration
+		swapped sched.Bytes
+		short   bool
+	}{
+		"as fast as before": {40 * time.Second, sched.GiB, true},
+		"it subsided":       {40 * time.Second, 200 * sched.MiB, false},
+		"a slow trickle":    {time.Hour, sched.GiB, false},
+	} {
+		var m machine
+		m.update(now, mac.Reading{Pressure: mac.PressureWarning})
+		m.update(now.Add(10*time.Second), mac.Reading{Pressure: mac.PressureWarning, SwapOut: 512 * sched.MiB})
+		if !m.MemoryShort {
+			t.Fatal(name, "memory was not short before the gap")
+		}
+		m.update(now.Add(10*time.Second+c.gap), mac.Reading{Pressure: mac.PressureWarning, SwapOut: 512*sched.MiB + c.swapped})
+		if m.MemoryShort != c.short {
+			t.Errorf("%s: %d MiB in %v, memory short: %t", name, c.swapped/sched.MiB, c.gap, m.MemoryShort)
+		}
+	}
+}
