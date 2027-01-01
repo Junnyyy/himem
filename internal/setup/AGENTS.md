@@ -1,6 +1,6 @@
 # Editing a person's files
 
-- Change files outside `~/.himem` only through `plan` and `apply` in install and `clean` in uninstall. They end in `swap`, which stops when a file no longer holds what himem last saw.
+- Change files outside `~/.himem` only through `plan` and `apply` in install and `clean` in uninstall. They end in `swap`. An editor can still save after `holds` and before the rename or removal. Use [setup-saves](../../.agents/skills/setup-saves/SKILL.md) to check that gap. `TestAFileThatIsSavedDuringARunStays` saves before `apply`.
 - `apply` takes the old entry out, saves the record, and writes the new entry, in that order. A file then never holds an entry that the record does not know. `TestAStopInsideOneEdit` and `TestARunThatStopsCanBeContinuedOrRemoved` cover each stop.
 - Only `cut` may choose what to delete from a file that a person changed, and it goes by the record. `has` goes by sight. Use it to name an entry or to decline an edit, never to delete.
 - The record keeps texts as bytes. `encoding/json` replaces bytes in a string that are not UTF-8, so a string would not give a Latin-1 dotfile back.

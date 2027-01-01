@@ -12,19 +12,20 @@ import (
 )
 
 type scenario struct {
-	command string
-	existed bool
-	writes  string
+	command      string
+	existed      bool
+	writes       string
+	minPositions int
 }
 
 func TestEditorSaves(t *testing.T) {
 	cases := []scenario{
-		{"install", false, "unix.RenamexNp"},
-		{"install", true, "os.Rename"},
-		{"upgrade", false, "os.Remove unix.RenamexNp"},
-		{"upgrade", true, "os.Rename os.Rename"},
-		{"uninstall", false, "os.Remove"},
-		{"uninstall", true, "os.Rename"},
+		{"install", false, "unix.RenamexNp", 7},
+		{"install", true, "os.Rename", 19},
+		{"upgrade", false, "os.Remove unix.RenamexNp", 21},
+		{"upgrade", true, "os.Rename os.Rename", 30},
+		{"uninstall", false, "os.Remove", 16},
+		{"uninstall", true, "os.Rename", 17},
 	}
 	finished, checked, lost := 0, 0, 0
 	for _, s := range cases {
@@ -34,6 +35,9 @@ func TestEditorSaves(t *testing.T) {
 		}
 		t.Run(s.command+"/"+origin, func(t *testing.T) {
 			control := s.withoutSave(t)
+			if len(control) < s.minPositions {
+				t.Errorf("coverage fell to %d save positions, want at least %d: %v", len(control), s.minPositions, control)
+			}
 			for i := range control {
 				r := s.run(t, i)
 				if i >= len(r.trace) || !slices.Equal(r.trace[:i+1], control[:i+1]) {
