@@ -44,7 +44,7 @@ The cache share stands in for memory that macOS can recover without swapping. ma
 
 1. **Fits.** Start the first job if its estimate fits in the available memory and CPU capacity, unless the Mac is hot or short of memory.
 2. **Alone or settled.** If no job [justifies a wait](#what-a-running-job-holds), start the first job regardless of size or pressure. A single build can exceed available RAM. This includes the case where apps use the memory and none of himem's jobs run.
-3. **Small.** A job that needs at most one core can skip the queue if its full peak fits in the small-job allowance. Clean runs of its own or of [its family](#a-new-command-of-a-small-family) show that peak. The allowance totals `RAM / 64` and two cores. Idle jobs count because they can wake together. The first job can use that capacity too, so small jobs can't keep it waiting. While a small job that outgrew the allowance may still grow, no other job can skip the queue this way.
+3. **Small.** A job that needs at most one core can skip the queue if its full peak fits in the small-job allowance. Clean runs of its own or of [its family](#a-new-command-of-a-small-family) show that peak. The allowance totals `RAM / 64` and two cores. Idle jobs count because they can wake together. The first job can use that capacity too, so small jobs can't keep it waiting. While a job that outgrew the allowance may still grow, no other job can skip the queue this way.
 4. **Early.** A job farther back can pass a blocked job if it fits at its full 30-day peak and meets a [time limit](#passing-the-head).
 
 ### Which session goes next?
@@ -87,9 +87,9 @@ A busy Mac can keep the daemon from sampling, and a new daemon has no samples. N
 
 Jobs within the small-job allowance can't block the head. Neither can a settled job with no claim and less than one core of demand. After ten minutes of waiting, the head also stops waiting for other settled jobs. A busy job whose peak is still growing can block it longer.
 
-Low CPU use proves little when memory is tight. A job that waits for macOS to read its pages back from swap can use as little CPU as an idle one. Another command beside it takes more memory and can slow both. So while memory is short or less than the floor is free, a job keeps its claim and can block the head for its first five minutes, even if it looks idle or light. This applies only to a job that has held more than `RAM / 64`. Waiting for a smaller job would free too little.
+Low CPU use proves little when memory is tight. A job that waits for macOS to read its pages back from swap can use as little CPU as an idle one. Another command beside it takes more memory and can slow both. Its peak stays flat too, because it can't grow. So while memory is short or less than the floor is free, a job can't settle in its first five minutes. It keeps its claim and blocks the head, even if it looks idle or light. This applies only to a job that has held more than `RAM / 64`. Waiting for a smaller job would free too little.
 
-After those five minutes, an idle server or a pipeline that waits for the queued command stops blocking the head. In the [simulation](#what-the-simulation-says), ten minutes gave about the same time over RAM and more time with nothing running. The limit is *uncalibrated*.
+After those five minutes, an idle server or a pipeline that waits for the queued command stops blocking the head. In the [simulation](#what-the-simulation-says), ten minutes cut time over RAM by another 15% across 25 workloads, almost all of it in the five that swap most. But some agents stop any command after ten minutes, so a pipeline that waits for its own queued command would never finish. The limit is *uncalibrated*.
 
 ### What a command is expected to need
 
@@ -124,11 +124,11 @@ The daemon prunes old records after 30 days and keeps about 2,000. Every update 
 
 #### A new command of a small family
 
-himem learns a linter's memory use from its family. After three clean small runs of the family, a run on a new file can use the small-job allowance too. In the [simulation](#what-the-simulation-says), this cut the average wait of such commands from 41 to 14 seconds with 8 GB of apps and from 86 to 29 seconds with 11 GB. Time over RAM barely changed, from 444 to 447 seconds per hour with 11 GB.
+himem learns a linter's memory use from its family. After three clean small runs of the family, a run on a new file can use the small-job allowance too. In the [simulation](#what-the-simulation-says), this cut the average wait of such commands from 47 to 18 seconds with 8 GB of apps and from 88 to 31 seconds with 11 GB. Time over RAM barely changed, from 442 to 450 seconds per hour with 11 GB.
 
-A family can be wrong. In a project where `make lint` and `make format` are small, the first `make build` looks small too. Other new targets are then likely to be wrong in the same way, so himem closes the allowance when one job outgrows it. The allowance opens again when that job ends or [settles](#what-a-running-job-holds). The large run then keeps the family out of the allowance for 30 days.
+A family can be wrong. In a project where `make lint` and `make format` are small, the first `make build` looks small too. Other new targets are then likely to be wrong in the same way, so himem closes the allowance when one job outgrows it. A job that started on its family's word closes it earlier, as soon as 120% of its peak exceeds the allowance. Waiting for the peak itself added 52 seconds per hour over RAM to the test below with 8 GB of apps and 100 with 11 GB. A command with runs of its own closes the allowance only when its peak exceeds it. The allowance opens again when that job ends or [settles](#what-a-running-job-holds). The large run then keeps the family out of the allowance for 30 days.
 
-The simulation tests this with ten agents whose targets stay small until a rebase, then need 4 GB each. With 8 GB of apps, time over RAM was 302 seconds per hour when only a command's own runs counted and 330 with the family. Leaving the allowance open gave 1,345. With 11 GB the figures were 370, 429 and 1,952. Trusting the family has a cost here. Over 384 seeds it added 54 seconds per hour with 8 GB, with a standard error of 22. To repeat the comparison, run `go test -count=1 -v -run 'TestANewCommandOfASmallFamily$' ./internal/sched`.
+The simulation tests this with ten agents whose targets stay small until a rebase, then need 4 GB each. With 8 GB of apps, time over RAM was 306 seconds per hour when only a command's own runs counted and 336 with the family. Leaving the allowance open gave 1,330. With 11 GB the figures were 368, 460 and 1,904. Trusting the family has a cost here. Over 384 seeds it added 64 seconds per hour with 8 GB and 75 with 11 GB, with standard errors of 21 and 34. To repeat the comparison, run `go test -count=1 -v -run 'TestANewCommandOfASmallFamily$' ./internal/sched`.
 
 ### Pressure, heat, and priority
 
@@ -260,11 +260,11 @@ These checks happen after publication. A draft can still change, and a release c
 
 The [model](../internal/sched/model_test.go) simulates a 16 GB Mac with ten cores. It assumes costs for builds, swapping, and heat. Each of 12 workloads runs for two simulated hours with 48 seeds. The table shows hourly averages for three workloads. The two-command limit excludes development servers.
 
-While the simulated Mac is over RAM, a job shows 2% of its CPU demand. It waits for pages that macOS wrote to disk, and himem can't tell that wait from idleness. The 2% is *uncalibrated*. A process blocked on page faults from a file measured 0.10 to 0.13 cores for its one thread, and a fault can take longer on a Mac that is swapping. Without the [five-minute rule](#what-a-running-job-holds), the stalls raise himem's time over RAM in the second workload from 431 to 745 seconds per hour and cut its commands from 155 to 147.
+While the simulated Mac is over RAM, a job shows 2% of its CPU demand. It waits for pages that macOS wrote to disk, and himem can't tell that wait from idleness. The 2% is *uncalibrated*. A process blocked on page faults from a file measured 0.10 to 0.13 cores for its one thread, and a fault can take longer on a Mac that is swapping. Without the [five-minute rule](#what-a-running-job-holds), the stalls raise himem's time over RAM in the second workload from 431 to 747 seconds per hour and cut its commands from 155 to 147.
 
 | Workload | Per hour | No limit | Two at a time | himem |
 |---|---|---:|---:|---:|
-| Apps use 8 GB, idle servers | Commands finished | 56 | 275 | 222 |
+| Apps use 8 GB, idle servers | Commands finished | 56 | 275 | 221 |
 | | Seconds over RAM | 3,345 | 75 | 0 |
 | Apps use 11 GB, idle servers | Commands finished | 23 | 189 | 155 |
 | | Seconds over RAM | 3,583 | 1,820 | 431 |
@@ -277,10 +277,10 @@ Projects stay the same in these workloads, so himem soon knows them. Four more w
 
 A second set of workloads has longer runs and tests how long a [claim](#what-a-running-job-holds) should last.
 
-- **Peaks near the end.** Some builds need most of their memory after eight minutes. With 11 GB of apps, letting a busy job settle after three minutes without growth instead of five raises time over RAM from 529 to 646 seconds per hour. A bundler on one core shows why a job must also outlast twice its usual duration. Without that condition, time over RAM rises from 47 to 134 seconds.
-- **Peaks near the start.** A test command sometimes builds for a minute before it runs tests for three. A run with little to build keeps the claim for a build that never comes, because it ends before twice its usual duration. himem finishes 67 commands per hour. It would finish 87 if it knew each run's peak.
+- **Peaks near the end.** Some builds need most of their memory after eight minutes. With 11 GB of apps, letting a busy job settle after three minutes without growth instead of five raises time over RAM from 325 to 455 seconds per hour. A bundler on one core shows why a job must also outlast twice its usual duration. Without that condition, time over RAM rises from 46 to 132 seconds.
+- **Peaks near the start.** A test command sometimes builds for a minute before it runs tests for three. A run with little to build keeps the claim for a build that never comes, because it ends before twice its usual duration. himem finishes 69 commands per hour. It would finish 88 if it knew each run's peak.
 
-[Run the simulations](../internal/sched/AGENTS.md) to compare scheduling policies. The test of session order uses eight seeds. For ten simultaneous builds, taking turns cuts the other sessions' 95th percentile wait from 307 to 121 seconds. The session that submitted the builds waits longer, from 552 to 742 seconds at the same percentile.
+[Run the simulations](../internal/sched/AGENTS.md) to compare scheduling policies. The test of session order uses eight seeds. For ten simultaneous builds, taking turns cuts the other sessions' 95th percentile wait from 310 to 122 seconds. The session that submitted the builds waits longer, from 552 to 742 seconds at the same percentile.
 
 ## Targets
 
@@ -299,6 +299,6 @@ To repeat the first three checks on a quiet Mac, run `HIMEM_TARGETS=1 go test -c
 The simulation has two separate targets.
 
 - **Memory.** Stay within RAM at least 99% of the time for commands with history. Counting first runs too, himem missed the target in both workloads with 11 GB of apps. It stayed within RAM about 88% of the time in each.
-- **Waits.** During a burst, keep other sessions' 95th percentile wait at or below 60% of their wait in arrival order. The simulations gave 30% to 54%. The original target used the median, which was zero under both policies. The percentile target came after that first simulation.
+- **Waits.** During a burst, keep other sessions' 95th percentile wait at or below 60% of their wait in arrival order. The simulations gave 29% to 54%. The original target used the median, which was zero under both policies. The percentile target came after that first simulation.
 
 The measurements don't cover a fanless Mac, a 16 GB Mac, real memory exhaustion, or sustained heat. Tests use stand-ins for Docker, Bazel, Gradle, and Maven builds.

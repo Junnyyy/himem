@@ -87,9 +87,10 @@ func TestPropertiesOfRandomSnapshots(t *testing.T) {
 	}
 }
 
-func outgrew(size Bytes) func(Job) bool {
+func outgrew(m Machine) func(Job) bool {
+	size := m.laneSize()
 	return func(j Job) bool {
-		return !j.Waiting() && !j.Settled(now) && j.Estimate.Most > 0 && j.Estimate.Most <= size && j.Footprint > size
+		return !j.Waiting() && !j.Settled(m, now) && j.Estimate.Most > 0 && j.Estimate.Most <= size && j.Footprint > size
 	}
 }
 
@@ -180,7 +181,7 @@ func brokenProperty(s Snapshot, verdicts []Decision) string {
 		if lanePeak > s.Machine.RAM/64 || laneCores > 2 {
 			return "small jobs stay inside their lane"
 		}
-		if d.Reason == Small && slices.ContainsFunc(s.Jobs, outgrew(s.Machine.RAM/64)) {
+		if d.Reason == Small && slices.ContainsFunc(s.Jobs, outgrew(s.Machine)) {
 			return "no small job starts while one has outgrown the lane"
 		}
 		progress = true

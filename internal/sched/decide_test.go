@@ -121,6 +121,10 @@ func TestRules(t *testing.T) {
 			verdicts(queued(NeedsApps))},
 		{"so may one that looks like a light watcher", short(air), jobs{runs(1, 4*time.Minute, grew(3*time.Minute), demands(0.3)), waits(2, 0)},
 			verdicts(queued(MemoryShort))},
+		{"its flat peak proves nothing then, even to a head that has waited long", short(air), jobs{runs(1, 2*time.Minute, grew(70*time.Second), stopped(70*time.Second)), waits(2, 11*time.Minute)},
+			verdicts(queued(MemoryShort))},
+		{"and it keeps the small lane closed if it outgrew that", short(air), jobs{runs(1, 2*time.Minute, small, knownByFamily, holds(3*GiB), grew(70*time.Second), stopped(70*time.Second)), waits(2, 0), waits(3, 0, small, knownByFamily)},
+			verdicts(queued(MemoryShort), queued(MemoryShort))},
 		{"but not after 5 minutes", short(air), jobs{runs(1, 5*time.Minute, stopped(4*time.Minute)), waits(2, 0)},
 			verdicts(started(Alone))},
 		{"nor when it holds too little to matter", short(air), jobs{runs(1, 50*time.Second, holds(256*MiB), stopped(40*time.Second)), waits(2, 0)},
@@ -343,6 +347,16 @@ func TestANewCommandOfASmallFamilyIsSmallUntilOneRunIsLarge(t *testing.T) {
 			if got := reason(first); got != MemoryShort {
 				t.Errorf("%s: after a large run of the family: %q, want %q", name, got, MemoryShort)
 			}
+		}
+	}
+}
+
+func TestASmallJobClosesTheLaneOnlyWhenItOutgrowsIt(t *testing.T) {
+	for held, want := range map[Bytes]Reason{217 * MiB: Small, 256 * MiB: Small, 257 * MiB: NeedsMemory} {
+		linter := runs(1, 30*time.Second, holds(held), highest(held), demands(0.9), often(40*time.Second), needs(215*MiB), most(215*MiB))
+		s := Snapshot{Now: now, Machine: withFree(air, 2*GiB), Jobs: []Job{linter, runs(2, time.Minute, holds(2*GiB)), waits(3, time.Minute), waits(4, 0, small, tiny)}}
+		if got := Decide(s)[1].Reason; got != want {
+			t.Errorf("beside a linter that holds %d MiB: %q, want %q", held/MiB, got, want)
 		}
 	}
 }

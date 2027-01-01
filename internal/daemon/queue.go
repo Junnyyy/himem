@@ -93,7 +93,7 @@ func (s *server) expect(j *job, now time.Time) {
 
 func (j *job) outcome(now time.Time, unseen bool, m sched.Machine) sched.Run {
 	run := j.samples.result(j.Job, now, j.exit == 0 && !unseen, m)
-	stoppedAtPeak := !unseen && state.ToldToEnd(j.exit) && j.Settled(now)
+	stoppedAtPeak := !unseen && state.ToldToEnd(j.exit) && j.Settled(m, now)
 	run.Served = j.keys.Server && (run.Clean || stoppedAtPeak)
 	return run
 }

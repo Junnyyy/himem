@@ -26,6 +26,6 @@ go run ./tools/reports show NAME replay | diff -y -W 240 "$TMPDIR/before" -
 - Keep a job's start tag fixed. Otherwise short jobs from the same session can push a large build back indefinitely.
 - `Decide` takes a snapshot by value, but the slice of jobs and all three maps in `Turns` still share their storage with the caller. When adding a reference to the snapshot, copy and compare it in `TestPropertiesOfRandomSnapshots`.
 - Test a command that ends before the first sample while another arrives in that snapshot. Refunding its full cost would let one session run for free.
-- The 12 workloads have no small family with new arguments, so they don't show a change in who may skip the queue. `TestANewCommandOfASmallFamily` does. Its second pair of workloads shows the damage when a family is wrong.
+- The 12 workloads have no small family with new arguments, so they don't show a change in who may skip the queue. `TestANewCommandOfASmallFamily` does. Its second pair of workloads shows the damage when a family is wrong. Closing the allowance a second later passed every test and still added up to 100 seconds per hour over RAM there, so compare the same seeds too.
 - The [small-job allowance](../../docs/design.md#admission) limits jobs that skip the queue. Other jobs still consume room. Count idle jobs against the allowance because they can wake together.
 - Each simulated Mac reuses the slice of jobs for its next snapshot. An arm that needs the jobs after it returns must copy them.
