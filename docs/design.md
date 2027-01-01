@@ -261,6 +261,11 @@ The fixed limit finishes more commands in eight of the twelve workloads. Reservi
 
 Projects stay the same in these workloads, so himem soon knows them. Four more workloads send every agent to a new project each 20 minutes. Peaks differ between projects by a factor with a log-normal spread of 0.5, which is *uncalibrated*. If the same script needed the same memory in every project, any guess from another project would look right.
 
+A second set of workloads has longer runs and tests how long a [claim](#what-a-running-job-holds) should last.
+
+- **Peaks near the end.** Some builds need most of their memory after eight minutes. With 11 GB of apps, letting a busy job settle after three minutes without growth instead of five raises time over RAM from 529 to 646 seconds per hour. A bundler on one core shows why a job must also outlast twice its usual duration. Without that condition, time over RAM rises from 47 to 134 seconds.
+- **Peaks near the start.** A test command sometimes builds for a minute before it runs tests for three. A run with little to build keeps the claim for a build that never comes, because it ends before twice its usual duration. himem finishes 67 commands per hour. It would finish 87 if it knew each run's peak.
+
 [Run the simulations](../internal/sched/AGENTS.md) to compare scheduling policies. The test of session order uses eight seeds. For ten simultaneous builds, taking turns cuts the other sessions' 95th percentile wait from 307 to 121 seconds. The session that submitted the builds waits longer, from 552 to 742 seconds at the same percentile.
 
 ## Targets

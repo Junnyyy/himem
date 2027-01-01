@@ -61,6 +61,9 @@ var (
 	large      = kind{"large", cost{5.5, 90}, cost{5.5, 90}, 0.5, 6, ramp(0.5), 1, 0, 0}
 	halfCached = kind{"cargo test", cost{2.5, 40}, cost{0.1, 2}, 0.3, 6, lateLink, 1, 0.6, 0}
 	little     = kind{"little", cost{1.2, 15}, cost{1.2, 15}, 0.5, 1, ramp(0.5), 1, 0, 0}
+	longBuild  = kind{"long build", cost{4, 600}, cost{1, 250}, 0.4, 4, lateLink, 1, 0, 0}
+	oneCore    = kind{"bundle on one core", cost{3.5, 240}, cost{0.8, 120}, 0.4, 0.9, lateLink, 1, 0, 0}
+	cargoTest  = kind{"cargo test", cost{4, 60}, cost{0.4, 4}, 0.25, 6, lateLink, 1, 0, 0}
 
 	mixed = []kind{xcodebuild, cargoBuild, vitest, pytest, tsc, playwright, lint, format, docker}
 )
@@ -70,6 +73,15 @@ type session struct {
 	heavy     float64
 	subagents [2]int
 	each      int
+	tests     tests
+}
+
+// tests follow each build of a session. A command with little to build then outlasts the peak of one that builds a lot.
+type tests struct {
+	cost
+	cores      float64
+	slowBuilds float64 // share of the full builds that take three times as long
+	latePeaks  float64 // share of the test runs that end as high as a full build
 }
 
 const burstPause = 400.0
@@ -100,6 +112,22 @@ type scenario struct {
 	shape    shape
 	rebase   bool
 	move     float64 // seconds until every agent goes to a project that himem has not seen
+}
+
+var longRuns = []scenario{
+	{name: "long builds, 8 GB", person: 8, sessions: besideThree(4, session{kinds: []kind{longBuild}})},
+	{name: "long builds, 11 GB", person: 11, sessions: besideThree(4, session{kinds: []kind{longBuild}})},
+	{name: "one core, 11 GB", person: 11, sessions: besideThree(5, session{kinds: []kind{oneCore}})},
+	{name: "long tests, 8 GB", person: 8, sessions: besideThree(5, runsTests(0, 0))},
+	{name: "odd tests, 11 GB", person: 11, sessions: besideThree(5, runsTests(0.3, 0.1))},
+}
+
+func besideThree(n int, s session) []session {
+	return append(lone(3, mixed...), slices.Repeat([]session{s}, n)...)
+}
+
+func runsTests(slowBuilds, latePeaks float64) session {
+	return session{kinds: []kind{cargoTest}, tests: tests{cost{1, 200}, 1.5, slowBuilds, latePeaks}}
 }
 
 var scenarios = []scenario{
@@ -139,6 +167,7 @@ type arm struct {
 	adjust  func(s Snapshot, waiting *Job)
 	machine func(*Machine)
 	oracle  bool
+	peaks   bool
 }
 
 type agent struct {
@@ -163,12 +192,43 @@ type task struct {
 	elsewhere float64
 	position  int
 	overtaken int
+	tests     tests
+	latePeak  bool
 }
 
 func (t *task) server() bool          { return t.agent == nil }
-func (t *task) progress() float64     { return t.done / t.cost.work }
-func (t *task) memory() float64       { return t.cost.peak * t.kind.shape(t.progress()) }
+func (t *task) progress() float64     { return t.done / (t.cost.work + t.tests.work) }
+func (t *task) testing() bool         { return t.done >= t.cost.work && t.tests.work > 0 }
 func (t *task) elsewhereNow() float64 { return t.kind.elsewhere * t.kind.shape(t.progress()) }
+
+func (t *task) memory() float64 {
+	if !t.testing() {
+		return t.cost.peak * t.kind.shape(t.done/t.cost.work)
+	}
+	if t.latePeak && t.progress() > 0.9 {
+		return t.kind.full.peak
+	}
+	return t.tests.peak
+}
+
+func (t *task) highest() float64 {
+	if t.latePeak {
+		return t.kind.full.peak
+	}
+	return max(t.cost.peak, t.tests.peak)
+}
+
+func (t *task) cores() float64 {
+	if t.testing() {
+		return t.tests.cores
+	}
+	return t.kind.cores
+}
+
+func (t *task) usualCores() float64 {
+	building := t.cost.work / (t.cost.work + t.tests.work)
+	return building*t.kind.cores + (1-building)*t.tests.cores
+}
 
 type result struct {
 	session   int
@@ -296,6 +356,13 @@ func (w *world) draw(a *agent) *task {
 	}
 	t.cost.peak *= noise * size
 	t.cost.work *= noise
+	if s.tests.work > 0 {
+		t.tests, t.latePeak = s.tests, a.Float64() < s.tests.latePeaks
+		t.tests.work *= noise
+		if slow := a.Float64() < s.tests.slowBuilds; slow && (full || !built) {
+			t.cost.work *= 3
+		}
+	}
 	return t
 }
 
@@ -352,7 +419,7 @@ func (w *world) advance() {
 	wanted := 0.0
 	for _, t := range w.tasks {
 		if !t.Waiting() {
-			wanted += t.kind.cores
+			wanted += t.cores()
 		}
 	}
 	w.heat += (min(1, wanted/airCores) - w.heat) * step / 240
@@ -389,7 +456,7 @@ func (w *world) advance() {
 func (w *world) finish(t *task) {
 	w.changed = true
 	end := at(w.now + step)
-	run := Run{Peak: t.Highest, Elsewhere: gb(t.elsewhere), Cores: t.kind.cores, Duration: end.Sub(t.Started), Clean: t.length == 1}
+	run := Run{Peak: t.Highest, Elsewhere: gb(t.elsewhere), Cores: t.usualCores(), Duration: end.Sub(t.Started), Clean: t.length == 1}
 	m := Machine{RAM: gb(airRAM), CPUs: airCores}
 	w.history.Learn(t.keys, run, m, end)
 	w.finished++
@@ -420,6 +487,9 @@ func (w *world) decide(m Machine, unexplained float64) {
 	for _, t := range w.tasks {
 		if !t.Waiting() && (sample || w.now-seconds(t.Started) <= 1) {
 			t.measure(w.now, w.swapped && !w.oracle)
+			if w.peaks {
+				t.GrewAt = at(w.now)
+			}
 		}
 	}
 	if !sample && !w.changed {
@@ -466,6 +536,10 @@ func (w *world) decide(m Machine, unexplained float64) {
 		if d.Start {
 			w.turns.Start(m, t.Job, d)
 			t.Started, t.before = s.Now, unexplained
+			if w.peaks {
+				t.Estimate.Memory = gb(t.highest())
+				t.Estimate.Most = t.Estimate.Memory
+			}
 		}
 	}
 }
@@ -476,7 +550,7 @@ func (t *task) measure(now float64, stalled bool) {
 	if t.Highest > t.grownTo*105/100 {
 		t.grownTo, t.GrewAt = t.Highest, at(now)
 	}
-	t.Demand = t.kind.cores
+	t.Demand = t.cores()
 	if stalled {
 		t.Demand *= stalledShare
 	}

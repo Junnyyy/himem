@@ -294,6 +294,28 @@ func TestANewCommandOfASmallFamily(t *testing.T) {
 	}
 }
 
+func TestALongRunKeepsItsClaimUntilALatePeak(t *testing.T) {
+	if testing.Short() {
+		t.Skip("simulates many hours")
+	}
+	knowsPeaks := himem.with("knows peaks", func(a *arm) { a.peaks = true })
+	arms := []arm{twoAtOnce, knowsPeaks, himem}
+	all := simulateAll(arms, longRuns, manySeeds)
+	shareOfTwoAtOnce := map[string]float64{"long builds, 11 GB": 1, "one core, 11 GB": 0.25}
+	for k, sc := range longRuns {
+		for i, a := range arms {
+			runs := all[i][k]
+			t.Logf("%-18s %-13s %4.0f jobs/h, 95th percentile wait %4.0f s, %4.0f s/h over RAM", sc.name, a.name,
+				perHour(runs, jobs), spreadOf(runs, everyone, waited).at(0.95), perHour(runs, overRAM))
+		}
+		if share, limited := shareOfTwoAtOnce[sc.name]; limited {
+			if got, limit := perHour(all[2][k], overRAM), share*perHour(all[0][k], overRAM); got > limit {
+				t.Errorf("%s: %.0f s/h over RAM, want at most %.0f", sc.name, got, limit)
+			}
+		}
+	}
+}
+
 func TestARareLargeTestDoesNotHoldBackTheOthers(t *testing.T) {
 	if testing.Short() {
 		t.Skip("simulates many hours")
