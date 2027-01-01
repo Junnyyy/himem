@@ -10,6 +10,7 @@
 - `install-repair`: install repairs what doctor names.
 - `uninstall-exact`: uninstall gives back every file that nobody changed, byte for byte.
 - `uninstall-edited`: a file that the person edited since keeps the edit.
+- `setup-saves`: a save that races with install, upgrade or uninstall survives, even when setup stops.
 - `uninstall-waiting`: a waiting command runs when a person uninstalls himem.
 - `version`: `himem version` and `himem --version` say which himem it is.
 - `install-script`: `install.sh` installs himem, updates it, and checks the setup. It uses colour only on a terminal.
@@ -38,6 +39,10 @@ Preconditions: a new lab. The build that `up` installed is at `~/../himem` of th
 - **New install.** Run `$LAB run person '~/../himem install; ~/.himem/bin/himem doctor'`. Every line of doctor starts with `ok`.
 - **Edited file.** Run `$LAB run person 'echo "# mine, later" >> ~/.zshenv; ~/.himem/bin/himem uninstall; cd; git status --short; git diff'`. The only change is the added line `# mine, later` in `.zshenv`.
 - **Proof.** Quote the output of **Exact** and the diff of **Edited file**.
+
+## Saving during setup
+
+Run `go run ./tools/checksaves` at the repository root. The [setup-saves skill](../../../../.agents/skills/setup-saves/SKILL.md) places an editor save at each watched file operation in a temporary home. A pass needs all six cases, zero lost saves and exit 0. The lab's edited file checks a change between runs.
 
 ## Driving the install script
 

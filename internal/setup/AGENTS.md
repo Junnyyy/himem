@@ -1,6 +1,6 @@
 # Editing a person's files
 
-- Change files outside `~/.himem` only through `plan` and `apply` in install and `clean` in uninstall. They end in `swap`. An editor can still save after `holds` and before the rename or removal. Use [setup-saves](../../.agents/skills/setup-saves/SKILL.md) to check that gap. `TestAFileThatIsSavedDuringARunStays` saves before `apply`.
+- Change files outside `~/.himem` only through `plan` and `apply` in install and `clean` in uninstall. They end in `swap`. After an exchange or a move, the temporary name can hold the only copy of an editor's save. Check the displaced file before removing it. Run [setup-saves](../../.agents/skills/setup-saves/SKILL.md) for saves after `holds`. `TestAFileThatIsSavedDuringARunStays` saves before `apply`.
 - `apply` takes the old entry out, saves the record, and writes the new entry, in that order. A file then never holds an entry that the record does not know. `TestAStopInsideOneEdit` and `TestARunThatStopsCanBeContinuedOrRemoved` cover each stop.
 - Only `cut` may choose what to delete from a file that a person changed, and it goes by the record. `has` goes by sight. Use it to name an entry or to decline an edit, never to delete.
 - The record keeps texts as bytes. `encoding/json` replaces bytes in a string that are not UTF-8, so a string would not give a Latin-1 dotfile back.
@@ -13,6 +13,8 @@
 - `jsontext.WithIndent` panics on anything but spaces and tabs. Take `\r` out of an indentation first.
 - A forked child holds a copy of a `flock` until it execs. Unlock explicitly before you close the file.
 - Doctor's cures are tested by following them. Give a new failure a case in `TestDoctorNamesTheProblemAndTheCure`.
+- `TestDoctorWordsAreComplete` checks every string in the setup package, including install and uninstall messages. Check `setupWords` in `tools/reports/words.go` before adding words to a message.
+- A path may itself match `words.Denial`. Use `short` or `shownPath` to name a recovery file. With `RC_QUOTES` on, zsh reads adjacent single quotes inside a quoted word as an apostrophe. Test both settings.
 - Add a file that can hold an entry to `everywhere`. The search for entries at the end of uninstall and the search for stray copies go by it.
 - A `leave` from `takeOut` means that the person changed the entry or the text around it. Uninstall names what to delete and drops the record. A `leave` from `swap` means that the file itself is closed for now. Then `clean` has to fail, or the record goes while himem could still restore every byte. `TestObstacles` covers each one.
 - `access` with `W_OK` on a folder also asks for the right to make folders and to delete. Ask for the single right that an edit needs, by its bit from `sys/unistd.h`.

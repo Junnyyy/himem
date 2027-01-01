@@ -90,9 +90,9 @@ func (c Config) say(format string, args ...any) {
 
 func (c Config) short(path string) string {
 	if rest, ok := strings.CutPrefix(path, c.Home+"/"); ok {
-		return "~/" + rest
+		return "~/" + shownPath(rest)
 	}
-	return path
+	return shownPath(path)
 }
 
 // find looks for a tool the way a shell would if himem were not there.

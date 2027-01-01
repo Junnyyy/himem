@@ -7,8 +7,12 @@ import (
 	"math/rand/v2"
 	"os"
 	"path/filepath"
+	"strings"
+	"syscall"
 
 	"golang.org/x/sys/unix"
+
+	"github.com/Junnyyy/himem/internal/words"
 )
 
 const (
@@ -52,68 +56,163 @@ func read(path string) (content, error) {
 	return content{exists: err == nil, text: string(data)}, err
 }
 
-// swap takes a file from one content to another, and only while it holds what himem last saw in
-// it. It writes through a link, by rename, so a running copy is never cut short. The mode is for a
-// new file.
 func swap(path string, from, to content, mode fs.FileMode) error {
 	if from == to {
 		return nil
 	}
-	target := path
+	target, source := path, path
+	var before fs.FileInfo
 	if from.exists {
 		var err error
 		if target, err = filepath.EvalSymlinks(path); err != nil {
-			return err
+			return fileError(err)
 		}
 		if err := editable(target); err != nil {
-			return fmt.Errorf("%s: %w", path, err)
+			return fmt.Errorf("%s: %w", shownPath(path), err)
+		}
+		if to.exists {
+			source = target
+		}
+		before, err = os.Lstat(source)
+		if err != nil {
+			return fileError(err)
+		}
+		if !before.Mode().IsRegular() {
+			return changedFile(path)
 		}
 	}
 	temp := fmt.Sprintf("%s.himem-%d", target, rand.Uint32())
+	var staged fs.FileInfo
+	ownsTemp := false
+	defer func() {
+		if ownsTemp {
+			_ = os.Remove(temp)
+		}
+	}()
 	if to.exists {
 		create := os.O_EXCL | os.O_CREATE
 		if from.exists {
-			info, err := os.Stat(target)
-			if err != nil {
-				return err
-			}
-			mode = info.Mode()
+			mode = before.Mode()
 			// A clone keeps the access list and the extended attributes. It never replaces a file.
 			if unix.Clonefile(target, temp, cloneACL) == nil {
+				ownsTemp = true
 				create = os.O_TRUNC
 			}
 		}
-		f, err := os.OpenFile(temp, os.O_WRONLY|create, 0o600)
+		f, err := os.OpenFile(temp, os.O_WRONLY|unix.O_NOFOLLOW|create, 0o600)
 		if err != nil {
-			return err
+			return fileError(err)
 		}
-		defer os.Remove(temp)
+		ownsTemp = true
 		_, err = f.WriteString(to.text)
 		if err := errors.Join(err, f.Chmod(mode), f.Sync(), f.Close()); err != nil {
 			return err
 		}
+		if from.exists {
+			staged, err = os.Lstat(temp)
+			if err != nil {
+				return fileError(err)
+			}
+		}
 	}
 	if !holds(path, target, from) {
-		return fmt.Errorf("%s changed while himem was working, so himem left it as it is", path)
+		return changedFile(path)
 	}
+	var err error
 	switch {
 	case !from.exists:
-		if err := unix.RenamexNp(temp, path, unix.RENAME_EXCL); err != nil { // or a file has appeared
-			return fmt.Errorf("%s: %w", path, err)
-		}
-		return nil
+		err = unix.RenamexNp(temp, path, unix.RENAME_EXCL)
 	case to.exists:
-		return os.Rename(temp, target)
+		err = unix.RenamexNp(temp, source, unix.RENAME_SWAP)
+	default:
+		err = unix.RenamexNp(source, temp, unix.RENAME_EXCL)
 	}
-	return os.Remove(path)
+	if err != nil {
+		return fmt.Errorf("%s: %w", shownPath(path), fileError(err))
+	}
+	ownsTemp = false
+	if !from.exists {
+		return nil
+	}
+	return finishSwap(path, source, temp, from, before, staged)
+}
+
+func finishSwap(path, source, temp string, from content, before, staged fs.FileInfo) error {
+	displaced, err := os.Lstat(temp)
+	if err == nil && os.SameFile(before, displaced) && displaced.Sys().(*syscall.Stat_t).Nlink == 1 &&
+		(staged == nil || leadsTo(path, source)) && holds(temp, temp, from) {
+		return fileError(os.Remove(temp))
+	}
+
+	kept := func(err error) error {
+		message := fmt.Sprintf("%s changed while himem was working. Look for your last edit there or in %s", shownPath(path), shownPath(temp))
+		if err != nil {
+			return fmt.Errorf("%s: %w", message, fileError(err))
+		}
+		return errors.New(message)
+	}
+	if staged == nil {
+		if err := unix.RenamexNp(temp, source, unix.RENAME_EXCL); err != nil {
+			return kept(err)
+		}
+		return changedFile(path)
+	}
+
+	expected := staged
+	for {
+		live, err := os.Lstat(source)
+		if err != nil || !os.SameFile(live, expected) {
+			return kept(err)
+		}
+		if err := unix.RenamexNp(temp, source, unix.RENAME_SWAP); err != nil {
+			return kept(err)
+		}
+		moved, err := os.Lstat(temp)
+		if err != nil {
+			return kept(err)
+		}
+		if os.SameFile(moved, staged) {
+			return errors.Join(changedFile(path), fileError(os.Remove(temp)))
+		}
+		if os.SameFile(moved, expected) {
+			return kept(nil)
+		}
+		expected, displaced = displaced, moved
+	}
+}
+
+func fileError(err error) error {
+	if err == nil || !words.Denial.MatchString(err.Error()) {
+		return err
+	}
+	if e, ok := err.(*os.PathError); ok {
+		return &os.PathError{Op: e.Op, Path: shownPath(e.Path), Err: fileError(e.Err)}
+	}
+	return errors.New("no access")
+}
+
+func shownPath(path string) string {
+	if !words.Denial.MatchString(path) {
+		return path
+	}
+	return words.Denial.ReplaceAllStringFunc(quote(path), func(phrase string) string {
+		return strings.Join(strings.SplitN(phrase, "", 2), `'""'`)
+	})
+}
+
+func changedFile(path string) error {
+	return fmt.Errorf("%s changed while himem was working, so himem left it as it is", shownPath(path))
+}
+
+func leadsTo(path, target string) bool {
+	now, err := filepath.EvalSymlinks(path)
+	return err == nil && now == target
 }
 
 // holds reports whether path still leads to target, with that content.
 func holds(path, target string, want content) bool {
-	if want.exists {
-		if now, err := filepath.EvalSymlinks(path); err != nil || now != target {
-			return false
-		}
+	if want.exists && !leadsTo(path, target) {
+		return false
 	}
 	now, err := read(target)
 	return err == nil && now == want
@@ -176,8 +275,6 @@ func obstacle(what, path string, no error) error {
 	return leave{what + " has an access list that forbids the change", "Run `chmod -N " + quote(path) + "`, which removes the list"}
 }
 
-// nameStrays names what a killed run may have left beside these files: the new text, on its way to
-// the name. A name does not prove who made a file, so himem does not delete it.
 func (c Config) nameStrays(files []target) {
 	for _, file := range files {
 		paths := []string{file.path}
@@ -189,7 +286,7 @@ func (c Config) nameStrays(files []target) {
 			entries, _ := os.ReadDir(dir)
 			for _, e := range entries {
 				if e.Type().IsRegular() && temporary.MatchString(e.Name()) && temporary.ReplaceAllString(e.Name(), "") == name {
-					c.say("%s looks like a copy of %s that a stopped run of himem left. If you do not need it, delete it.", c.short(dir+e.Name()), name)
+					c.say("%s looks like a copy of %s. Look for your last edit in this copy before you delete it.", c.short(dir+e.Name()), shownPath(name))
 				}
 			}
 		}

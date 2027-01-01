@@ -9,6 +9,8 @@ import (
 	"testing"
 
 	"golang.org/x/sys/unix"
+
+	"github.com/Junnyyy/himem/internal/words"
 )
 
 // Each obstacle is lifted by the command that himem prints. Until then install leaves the file
@@ -163,6 +165,133 @@ func TestSpecialModeBitsStay(t *testing.T) {
 	}
 	m.uninstall()
 	m.same("uninstall", before)
+}
+
+func TestSwapRecoversAnEditorSave(t *testing.T) {
+	t.Parallel()
+	for _, action := range []string{"replace", "remove"} {
+		for _, edit := range []string{"save", "same bytes", "in place", "link", "hard link", "newer save", "closed folder"} {
+			t.Run(action+"/"+edit, func(t *testing.T) {
+				name := "settings"
+				if edit == "closed folder" {
+					name = "sandbox settings"
+				}
+				m := newMac(t, map[string]string{name: "old"})
+				path := m.Home + "/" + name
+				temp := path + ".himem-1"
+				info := func(name string) os.FileInfo {
+					t.Helper()
+					f, err := os.Lstat(name)
+					if err != nil {
+						t.Fatal(err)
+					}
+					return f
+				}
+				before := info(path)
+				save := func(text string) {
+					t.Helper()
+					m.write(path+".editor", text, 0o640)
+					if err := os.Rename(path+".editor", path); err != nil {
+						t.Fatal(err)
+					}
+				}
+				switch edit {
+				case "same bytes":
+					save("old")
+				case "in place":
+					m.write(path, "saved", 0o644)
+				case "link":
+					if err := errorsOf(os.Rename(path, path+".mine"), os.Symlink("settings.mine", path)); err != nil {
+						t.Fatal(err)
+					}
+				case "hard link":
+					if err := os.Link(path, path+".mine"); err != nil {
+						t.Fatal(err)
+					}
+				default:
+					save("saved")
+				}
+				want := m.tree()
+				var staged os.FileInfo
+				if action == "replace" {
+					m.write(temp, "himem", 0o600)
+					staged = info(temp)
+					if err := unix.RenamexNp(temp, path, unix.RENAME_SWAP); err != nil {
+						t.Fatal(err)
+					}
+				} else if err := unix.RenamexNp(path, temp, unix.RENAME_EXCL); err != nil {
+					t.Fatal(err)
+				}
+				switch edit {
+				case "newer save":
+					save("newer")
+					want = m.tree()
+				case "closed folder":
+					if err := os.Chmod(m.Home, 0o555); err != nil {
+						t.Fatal(err)
+					}
+					t.Cleanup(func() { _ = os.Chmod(m.Home, 0o755) })
+					want = m.tree()
+				}
+				err := finishSwap(path, path, temp, content{true, "old"}, before, staged)
+				if err == nil || !strings.Contains(err.Error(), "changed while himem was working") || words.Denial.MatchString(err.Error()) {
+					t.Fatalf("editing gave %v", err)
+				}
+				if edit == "newer save" || edit == "closed folder" {
+					if !strings.Contains(err.Error(), shownPath(path)+" changed") || !strings.Contains(err.Error(), "there or in "+shownPath(temp)) {
+						t.Errorf("did not name both files: %v", err)
+					}
+				}
+				m.same("after the conflict", want)
+				if edit == "hard link" && !os.SameFile(info(path), info(path+".mine")) {
+					t.Error("the hard links were parted")
+				}
+				if edit == "link" && action == "remove" {
+					if err := swap(path, content{true, "old"}, content{}, 0); err == nil {
+						t.Fatal("removal accepted a symbolic link")
+					}
+					m.same("after retry", want)
+				}
+			})
+		}
+	}
+}
+
+func TestSwapNamesTheFileItCouldNotRemove(t *testing.T) {
+	t.Parallel()
+	const name = "sandbox/Settings Landlock"
+	m := newMac(t, map[string]string{name: "old"})
+	path := m.Home + "/" + name
+	temp := path + ".himem-1"
+	dir := filepath.Dir(path)
+	before, err := os.Lstat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := errorsOf(os.Rename(path, temp), os.Chmod(dir, 0o555)); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(dir, 0o755) })
+	err = finishSwap(path, path, temp, content{true, "old"}, before, nil)
+	if err == nil || !strings.Contains(err.Error(), shownPath(temp)) || words.Denial.MatchString(err.Error()) {
+		t.Fatalf("cleanup gave %v", err)
+	}
+	if text := m.read(name + ".himem-1"); text != "old" {
+		t.Errorf("kept %q, want old", text)
+	}
+	m.nameStrays([]target{{path, "claude"}})
+	if out := m.out.String(); words.Denial.MatchString(out) || !strings.Contains(out, m.short(temp)) {
+		t.Errorf("unexpected advice about the copy: %q", out)
+	}
+	for _, arg := range []string{shownPath(temp), m.short(temp)} {
+		for _, option := range []string{"rcquotes", "norcquotes"} {
+			cmd := exec.Command("/bin/zsh", "-f", "-o", option, "-c", "print -rn -- "+arg)
+			cmd.Env = []string{"HOME=" + m.Home, "ZDOTDIR=" + m.Home}
+			if out, err := cmd.Output(); err != nil || string(out) != temp {
+				t.Errorf("with %s, zsh read %q as %q, want %q: %v", option, arg, out, temp, err)
+			}
+		}
+	}
 }
 
 func TestSwapDoesNotFollowALinkThatMoved(t *testing.T) {

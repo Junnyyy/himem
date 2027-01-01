@@ -15,6 +15,8 @@ import (
 	"testing"
 
 	"golang.org/x/sys/unix"
+
+	"github.com/Junnyyy/himem/internal/words"
 )
 
 // mac is a throwaway home folder and a launchd that only remembers.
@@ -509,8 +511,6 @@ func TestUninstallNamesEveryEntryItLeaves(t *testing.T) {
 	}
 }
 
-// A run that is killed while it writes leaves the new text beside the file, under another name. A
-// person's backup can have such a name too, so himem only names it.
 func TestStrayCopiesAreNamedAndStay(t *testing.T) {
 	t.Parallel()
 	const link = "dotfiles/zshenv"
@@ -538,6 +538,9 @@ func TestStrayCopiesAreNamedAndStay(t *testing.T) {
 		}
 		if n := strings.Count(out, "looks like a copy"); n != 3 {
 			t.Errorf("%d copies were named:\n%s", n, out)
+		}
+		if !strings.Contains(out, "your last edit") || words.Denial.MatchString(out) {
+			t.Errorf("unexpected advice about a copy:\n%s", out)
 		}
 	}
 	m.uninstall()
@@ -900,6 +903,21 @@ func TestAFailedStepSaysWhatIsInPlace(t *testing.T) {
 	}
 }
 
+func TestInstallNamesCompletedStepsWithoutADenial(t *testing.T) {
+	t.Parallel()
+	m := newMac(t, map[string]string{"sandbox/AGENTS.md": "# Mine\n", ".claude/settings.json/x": ""})
+	m.CodexDir = m.Home + "/sandbox"
+	err := m.Install()
+	if err == nil || !strings.Contains(err.Error(), "Install stopped at ~/.claude/settings.json") {
+		t.Fatalf("install gave %v", err)
+	}
+	for _, text := range []string{err.Error(), m.out.String()} {
+		if words.Denial.MatchString(text) || !strings.Contains(text, m.short(m.codexFile().path)) {
+			t.Errorf("unexpected path in %q", text)
+		}
+	}
+}
+
 func TestAForeignJobStopsInstall(t *testing.T) {
 	t.Parallel()
 	const plist = "/Library/LaunchAgents/dev.himem.plist"
@@ -956,7 +974,7 @@ func TestAFileThatIsSavedDuringARunStays(t *testing.T) {
 	m.write(settings, theirs, 0o644)
 	in := installer{Config: m.Config, rec: &record{Version: recordVersion}}
 	m.write(m.at("x"), "", 0o600)
-	if err := in.apply(change); err == nil || !strings.Contains(err.Error(), settings+" changed while himem was working") {
+	if err := in.apply(change); err == nil || !strings.Contains(err.Error(), shownPath(settings)+" changed while himem was working") {
 		t.Errorf("apply gave %v", err)
 	}
 	if got := m.read(".claude/settings.json"); got != theirs {
