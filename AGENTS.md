@@ -23,4 +23,6 @@ Before you commit, run `go run ./tools/check`. It takes about 90 s. In a new clo
 | Explain code with names and structure. Write a comment only for a rule that comes from outside this repository, such as one of macOS, git, or Go, or for a reason that the code cannot show. | Nothing |
 | Values marked *uncalibrated* in the design come from a simulation. Do not describe them as measured. | Nothing |
 
+The installer tests give each case its own home, HTTPS server and process group. Keep the process groups separate because one stand-in sends TERM to its whole group. In `tools/reports`, set the Git environment in `TestMain`. Go forbids `t.Setenv` in parallel tests, even when each has its own repository and remote.
+
 When someone corrects you, fix the mistake and add its rule here. If the rule is here already and nothing enforces it, add a check in the same change.

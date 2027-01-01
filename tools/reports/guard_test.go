@@ -48,6 +48,7 @@ func refused(t *testing.T, repo string, args ...string) {
 }
 
 func TestGuardRefuses(t *testing.T) {
+	t.Parallel()
 	run := state.Run{Command: "make", Submitted: afternoon, Run: sched.Run{Peak: sched.GiB, Duration: time.Minute}}
 	report := reportText(t, made, nil, "", run)
 	run.Wait = time.Minute
@@ -82,6 +83,7 @@ func TestGuardRefuses(t *testing.T) {
 		"deep/down/" + name + ".json": saved,
 	} {
 		t.Run(file, func(t *testing.T) {
+			t.Parallel()
 			repo := guarded(t)
 			head := git(t, repo, "rev-parse", "HEAD")
 			write(t, filepath.Join(repo, file), text)
@@ -106,6 +108,7 @@ func TestGuardRefuses(t *testing.T) {
 }
 
 func TestGuardCoversOlderBranches(t *testing.T) {
+	t.Parallel()
 	repo, tree := guarded(t), filepath.Join(t.TempDir(), "tree")
 	git(t, repo, "worktree", "add", "-q", "-b", "older", tree)
 	write(t, filepath.Join(tree, "sub", "log.tsv"), "1\t2\n")
@@ -116,6 +119,7 @@ func TestGuardCoversOlderBranches(t *testing.T) {
 }
 
 func TestGuardLetsWorkThrough(t *testing.T) {
+	t.Parallel()
 	repo := guarded(t)
 	fixture, err := os.ReadFile(filepath.Join("..", "..", madeUpReport))
 	if err != nil {
@@ -136,6 +140,7 @@ func TestGuardLetsWorkThrough(t *testing.T) {
 }
 
 func TestGuardLooksAtWhatGitSends(t *testing.T) {
+	t.Parallel()
 	report := reportText(t, made, nil, "", state.Run{Command: "make"})
 	for name, hide := range map[string]func(repo string){
 		"replaced object": func(repo string) {
@@ -146,6 +151,7 @@ func TestGuardLooksAtWhatGitSends(t *testing.T) {
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			repo := guarded(t)
 			write(t, filepath.Join(repo, "report.md"), report)
 			git(t, repo, "add", "report.md")
@@ -157,6 +163,7 @@ func TestGuardLooksAtWhatGitSends(t *testing.T) {
 }
 
 func TestGuardFailsWhenItCannotLook(t *testing.T) {
+	t.Parallel()
 	repo := guarded(t)
 	for _, args := range [][]string{nil, {"--no-such-option"}, {"no-such-commit"}} {
 		cmd := exec.Command(filepath.Join(githooks(t), "guard"), args...)
@@ -173,8 +180,8 @@ func TestGuardFailsWhenItCannotLook(t *testing.T) {
 }
 
 func TestHistoryOfThisRepository(t *testing.T) {
+	t.Parallel()
 	guard := filepath.Join(githooks(t), "guard")
-	alone(t)
 	shallow, err := exec.Command("git", "rev-parse", "--is-shallow-repository").Output()
 	if err != nil || strings.TrimSpace(string(shallow)) != "false" {
 		t.Skip("the history is not all here")
