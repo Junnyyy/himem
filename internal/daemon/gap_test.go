@@ -161,10 +161,37 @@ func TestAnIdleBuildIsSeenAlthoughSamplesKeepComingLate(t *testing.T) {
 	}
 }
 
+func TestDemandFallsAlthoughSamplesKeepComingLate(t *testing.T) {
+	for _, every := range []time.Duration{often, 8 * time.Second, 12 * time.Second, 32 * time.Second} {
+		start := time.Now()
+		var s samples
+		var j state.Job
+		j.Started, j.GrewAt, j.ProgressAt = start, start, start
+		used, now := mac.Usage{ID: mac.ID{PID: 1, Start: 1}}, start
+		sample := func(after time.Duration, cores float64) {
+			now = now.Add(after)
+			used.CPU += time.Duration(cores * float64(after))
+			if late := after - often; late > time.Second {
+				s.late(&j, now, now.Add(-late))
+			}
+			s.observe(&j, now, 10, []mac.Usage{used})
+		}
+		for range 10 {
+			sample(often, 8)
+		}
+		for slowed := now; now.Sub(slowed) < 2*time.Minute; {
+			sample(every, 0.5)
+		}
+		if j.Demand > 1 {
+			t.Errorf("a sample every %v: two minutes after a build dropped from 8 cores to 0.5, himem counts %.1f", every, j.Demand)
+		}
+	}
+}
+
 func TestAnIdleHelperIsLeftBehindAlthoughSamplesKeepComingLate(t *testing.T) {
 	now := time.Now()
 	j := &job{exited: true}
-	j.PID, j.Started, j.GrewAt = 5, now, now
+	j.PID, j.Started, j.GrewAt, j.ProgressAt = 5, now, now, now
 	s := &server{jobs: map[int]*job{j.PID: j}, log: make(chan state.Run, 1), history: loadHistory("")}
 	for n := 1; len(s.jobs) > 0; n++ {
 		if n > 3 {

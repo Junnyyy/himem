@@ -77,8 +77,8 @@ func (s *samples) late(j *state.Job, now, due time.Time) {
 	s.missed = true
 	// Go's clock pauses while the Mac sleeps, so only the time until the sample was due is certain to have been watched.
 	j.GrewAt = now.Add(-max(0, due.Sub(j.GrewAt)))
-	// A Mac that samples late again and again must still find out which jobs are idle.
-	if idle := !s.restarted.IsZero() && !j.ProgressAt.After(s.restarted); !idle && now.Round(0).Sub(due.Round(0)) >= longGap {
+	progressedSinceRestart, watchedSinceRestart := j.ProgressAt.After(s.restarted), now.Sub(s.restarted) >= 2*window
+	if now.Round(0).Sub(due.Round(0)) >= longGap && progressedSinceRestart && watchedSinceRestart {
 		s.restart(j, now)
 	}
 }
@@ -186,7 +186,6 @@ func (s *samples) observe(j *state.Job, now time.Time, cpus int, tree []mac.Usag
 	}
 }
 
-// Merging steps of less than half again keeps the log entry of a long run small.
 func (s *samples) grew(step state.Growth) {
 	if n := len(s.growth); n > 1 && s.growth[n-1].Highest < s.growth[n-2].Highest*3/2 {
 		s.growth = s.growth[:n-1]
