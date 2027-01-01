@@ -190,11 +190,11 @@ func TestDemandFallsAlthoughSamplesKeepComingLate(t *testing.T) {
 			b.sample(often, 8)
 		}
 		slowed := b.now
-		for i := 0; b.now.Sub(slowed) < 6*time.Minute; i++ {
+		for i := 0; b.now.Sub(slowed) < 3*time.Minute; i++ {
 			b.sample(time.Duration(seconds[i%len(seconds)])*time.Second, 0.5)
 		}
 		if b.Demand > 1 {
-			t.Errorf("samples after %v seconds, repeated: six minutes after a build dropped from 8 cores to 0.5, himem counts %.1f", seconds, b.Demand)
+			t.Errorf("samples after %v seconds, repeated: three minutes after a build dropped from 8 cores to 0.5, himem counts %.1f", seconds, b.Demand)
 		}
 	}
 }
@@ -217,6 +217,31 @@ func TestABuildStaysBusyThroughASecondStall(t *testing.T) {
 		if idle := b.now.Sub(b.ProgressAt); b.Demand < 1 || idle > 0 {
 			t.Errorf("stalled again for %v after %v: himem counts %.2f cores and %v without progress for a build that was busy whenever it watched", c.stall, c.watched, b.Demand, idle)
 		}
+	}
+}
+
+func TestWorkDuringAStallCounts(t *testing.T) {
+	for _, c := range []struct{ stall, watched time.Duration }{
+		{10 * time.Second, 6 * time.Second},
+		{20 * time.Second, 4 * time.Second},
+		{time.Minute, often},
+	} {
+		b := newSampledBuild(3 * time.Minute)
+		for range 10 {
+			b.sample(often, 2.5)
+		}
+		for stalls := 1; stalls <= 20; stalls++ {
+			b.sample(c.stall, 2.5)
+			for range c.watched / often {
+				if b.sample(often, 0.15); b.Demand < 1 {
+					t.Fatalf("himem counts %.2f cores after %d stalls of %v in which the build used 2.5", b.Demand, stalls, c.stall)
+				}
+			}
+		}
+	}
+	b := newSampledBuild(0)
+	if b.sample(9*time.Second, 4); b.Demand < 3.9 {
+		t.Errorf("the first sample of a job came late: himem counts %.1f cores for one that used 4", b.Demand)
 	}
 }
 

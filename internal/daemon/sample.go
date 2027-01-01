@@ -2,6 +2,7 @@ package daemon
 
 import (
 	"os"
+	"slices"
 	"time"
 
 	"github.com/Junnyyy/himem/internal/mac"
@@ -59,6 +60,7 @@ type interval struct {
 	from, to    time.Time
 	cpu, demand time.Duration
 	input       sched.Bytes
+	unwatched   bool
 }
 
 type samples struct {
@@ -70,30 +72,34 @@ type samples struct {
 	work, cpu                                        time.Duration
 	growth                                           []state.Growth
 	restarted                                        time.Time
-	watched                                          time.Duration
-	demandBefore, demandSince                        float64
-	busy, missed                                     bool
+	demandBefore, demandMeasured                     float64
+	busy, missed, stalled                            bool
 }
 
 func (s *samples) late(j *state.Job, now, due time.Time) {
 	s.missed = true
 	// Go's clock pauses while the Mac sleeps, so only the time until the sample was due is certain to have been watched.
 	j.GrewAt = now.Add(-max(0, due.Sub(j.GrewAt)))
-	progressedSinceRestart := j.ProgressAt.After(s.restarted)
-	if now.Round(0).Sub(due.Round(0)) >= longGap && progressedSinceRestart {
-		s.restart(j, now)
+	if s.last.IsZero() {
+		s.last = j.Started
+	}
+	progressedSince := j.ProgressAt.After(s.restarted)
+	if now.Round(0).Sub(due.Round(0)) >= longGap && progressedSince {
+		s.stalled = true
+		s.watchAgain(j, now)
 	}
 }
 
 func (s *samples) restart(j *state.Job, now time.Time) {
 	s.missed = true
-	if s.restarted.IsZero() {
-		s.demandBefore = j.Demand
-	} else {
-		share := s.watched.Seconds() / window.Seconds()
-		s.demandBefore = share*s.demandSince + (1-share)*s.demandBefore
-	}
-	s.restarted, s.last, s.recent, s.watched = now, time.Time{}, nil, 0
+	s.last = time.Time{}
+	s.demandMeasured = j.Demand
+	s.recent = []interval{{from: now.Add(-2 * window), to: now.Add(-window), demand: time.Duration(j.Demand * float64(window))}}
+	s.watchAgain(j, now)
+}
+
+func (s *samples) watchAgain(j *state.Job, now time.Time) {
+	s.restarted, s.demandBefore = now, s.demandMeasured
 	j.ProgressAt = now
 }
 
@@ -128,7 +134,8 @@ func (s *samples) observe(j *state.Job, now time.Time, cpus int, tree []mac.Usag
 			s.last = now
 		}
 	}
-	i := interval{from: s.last, to: now}
+	i := interval{from: s.last, to: now, unwatched: s.stalled}
+	s.stalled = false
 	next := make(map[mac.ID]mac.Usage, len(tree))
 	for _, u := range tree {
 		next[u.ID] = u
@@ -168,30 +175,62 @@ func (s *samples) observe(j *state.Job, now time.Time, cpus int, tree []mac.Usag
 	s.busy = progress(i.demand.Seconds()/seconds, float64(i.input)/seconds)
 	s.recent = append(s.recent, i)
 	windowStart := now.Add(-window)
-	for len(s.recent) > 0 && !s.recent[0].to.After(windowStart) {
-		s.recent = s.recent[1:]
-	}
+	s.forget(windowStart)
 	var cpu, demand, input float64
+	var span time.Duration
 	for _, p := range s.recent {
+		if !p.to.After(windowStart) {
+			continue
+		}
+		span = max(span, min(window, now.Sub(p.from)))
 		fraction := min(1, float64(p.to.Sub(windowStart))/float64(p.to.Sub(p.from)))
 		cpu += float64(p.cpu) * fraction
 		demand += float64(p.demand) * fraction
 		input += float64(p.input) * fraction
 	}
-	span := min(window, now.Sub(s.recent[0].from))
 	j.Cores = cpu / float64(span)
 	j.Demand = demand / float64(span)
 	j.Slowed = j.Demand >= .1 && j.Cores < min(j.Demand, float64(cpus))*.5
-	s.watched, s.demandSince = span, j.Demand
 	progressed := progress(j.Demand, input/span.Seconds())
-	if now.Sub(s.restarted) < window {
+	// CPU time used during a stall shows that a job is busy. CPU time not used shows nothing, because the whole Mac may have been stuck.
+	s.demandMeasured = max(j.Demand, s.demandWhileWatched())
+	j.Demand = s.demandMeasured
+	justRestarted := now.Sub(s.restarted) < window
+	if justRestarted {
 		j.Demand = max(j.Demand, s.demandBefore)
+		progressed = progressed || s.busy
 	}
 	if progressed {
 		j.ProgressAt = now
-	} else if span == window && j.ProgressAt.After(windowStart) {
+	} else if span == window && !justRestarted && j.ProgressAt.After(windowStart) {
 		j.ProgressAt = windowStart
 	}
+}
+
+func (s *samples) forget(windowStart time.Time) {
+	var watched time.Duration
+	for n, p := range slices.Backward(s.recent) {
+		if watched >= window && !p.to.After(windowStart) {
+			s.recent = s.recent[n+1:]
+			return
+		}
+		if !p.unwatched {
+			watched += p.to.Sub(p.from)
+		}
+	}
+}
+
+func (s *samples) demandWhileWatched() float64 {
+	var demand float64
+	var watched time.Duration
+	for _, p := range slices.Backward(s.recent) {
+		if length := p.to.Sub(p.from); !p.unwatched {
+			part := min(length, window-watched)
+			demand += float64(p.demand) * float64(part) / float64(length)
+			watched += part
+		}
+	}
+	return demand / float64(max(1, watched))
 }
 
 func (s *samples) grew(step state.Growth) {
