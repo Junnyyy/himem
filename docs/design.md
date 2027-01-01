@@ -40,6 +40,8 @@ room  = free memory - floor - sum of outstanding claims
 
 The [free memory estimate](../internal/mac/machine.go) includes free, speculative, and purgeable pages. At normal pressure it also includes half the remaining file cache. The floor leaves room for macOS. A *claim* covers memory a running job expects to use beyond its current footprint.
 
+The cache share stands in for memory that macOS can recover without swapping. macOS [tries to keep a minimum file cache](https://github.com/apple-oss-distributions/xnu/blob/xnu-12377.121.6/osfmk/vm/vm_pageout.c#L2695) and prefers to compress inactive memory when the cache is smaller. Once free pages run out, the estimate therefore falls by less than a job allocates. In one trial on a 48 GB Mac, a program took 3.5 GiB while the estimate fell by 0.6 GiB, without swapping. The estimate can't show how close macOS is to a warning. When a warning begins, half of the minimum cache is about 9% of the memory that isn't wired. The floor offsets most of it.
+
 1. **Fits.** Start the first job if its estimate fits in the available memory and CPU capacity, unless the Mac is hot or short of memory.
 2. **Alone or settled.** If no job [justifies a wait](#what-a-running-job-holds), start the first job regardless of size or pressure. A single build can exceed available RAM. This includes the case where apps use the memory and none of himem's jobs run.
 3. **Small.** A known job that needs at most one core can skip the queue if its full peak fits in the small-job allowance. The allowance totals `RAM / 64` and two cores. Idle jobs count because they can wake together. The first job can use that capacity too, so small jobs can't keep it waiting.
@@ -118,6 +120,7 @@ The daemon prunes old records after 30 days and keeps about 2,000. Every update 
 
 The core limit of 1.5 times the number of cores and the swap thresholds are *uncalibrated*.
 
+- The pressure level follows the compressor's share of memory that isn't wired. In the [macOS 26 kernel source](https://github.com/apple-oss-distributions/xnu/blob/xnu-12377.121.6/osfmk/vm/vm_pageout.c#L10747), a warning begins at 50% and clears below 40%. macOS starts swapping for space at 60%, and critical pressure begins at 66%. At a warning, macOS meets new demand by compressing more, so himem stops counting the file cache as free.
 - Critical pressure means memory is short. A warning counts only after macOS writes at least 256 MiB to swap in 20 seconds. The threshold drops to 128 MiB until swapping subsides. Normal pressure resets the count, since macOS can swap in the background.
 - Thermal levels `trapping` and `sleeping` count as hot. Neither occurred in the original measurements. A fanless Mac can sustain `heavy` under [load](https://github.com/uliano/maccorespeed) at a lower clock speed. Stopping new work at that level could leave short commands waiting indefinitely.
 
