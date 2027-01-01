@@ -90,7 +90,7 @@ func TestPropertiesOfRandomSnapshots(t *testing.T) {
 func outgrew(m Machine) func(Job) bool {
 	size := m.laneSize()
 	return func(j Job) bool {
-		return !j.Waiting() && !j.Settled(m, now) && j.Estimate.Most > 0 && j.Estimate.Most <= size && j.Footprint > size
+		return !j.Waiting() && j.settledFor(m, now) < 0 && j.Estimate.Most > 0 && j.Estimate.Most <= size && j.Footprint > size
 	}
 }
 

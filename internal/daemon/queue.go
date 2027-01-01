@@ -92,7 +92,7 @@ func (s *server) expect(j *job, now time.Time) {
 
 func (j *job) outcome(now time.Time, m sched.Machine) sched.Run {
 	run := j.samples.result(j.Job, now, j.exit == 0 && !j.log.Incomplete, m)
-	stoppedAtPeak := !j.log.Incomplete && state.ToldToEnd(j.exit) && j.Settled(m, now)
+	stoppedAtPeak := !j.log.Incomplete && state.ToldToEnd(j.exit) && j.Settled(now)
 	run.Served = j.keys.Server && (run.Clean || stoppedAtPeak)
 	return run
 }
@@ -168,8 +168,7 @@ func (s *server) sample(now time.Time) error {
 		}
 	}
 	// Use wall time too. The monotonic clock can pause during system sleep.
-	late := now.Round(0).Sub(s.next.Round(0))
-	gap := !s.next.IsZero() && late > time.Second
+	gap := !s.next.IsZero() && now.Round(0).Sub(s.next.Round(0)) > time.Second
 	var growth sched.Bytes
 	for _, j := range s.jobs {
 		if j.Waiting() {
@@ -189,7 +188,7 @@ func (s *server) sample(now time.Time) error {
 			}
 		}
 		if gap {
-			j.samples.late(&j.Job, now, late)
+			j.samples.late(&j.Job, now, s.next)
 		}
 		if j.exited && (len(tree) == 0 || len(tree) == 1 && tree[0].ID == j.id()) {
 			end := now
@@ -370,7 +369,7 @@ func (s *server) restore() {
 		}
 		j := &job{Job: old, notice: old.Submitted.Add(time.Second)}
 		j.external = old.Delegates || caller.External(strings.Fields(old.Command + " -")[0])
-		j.samples.late(&j.Job, now, max(0, now.Sub(saved.Updated)))
+		j.samples.late(&j.Job, now, saved.Updated)
 		j.samples.restart(&j.Job, now)
 		j.log.Estimate = j.Estimate
 		j.log.Family, _, _ = strings.Cut(j.Command, " ")

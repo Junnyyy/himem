@@ -138,6 +138,7 @@ func TestAnIdleBuildIsSeenAlthoughSamplesKeepComingLate(t *testing.T) {
 		"one in five": {5, 1100 * time.Millisecond},
 		"all":         {1, 1100 * time.Millisecond},
 		"all by far":  {1, longGap},
+		"all by 40 s": {1, 40 * time.Second},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -146,14 +147,14 @@ func TestAnIdleBuildIsSeenAlthoughSamplesKeepComingLate(t *testing.T) {
 			p.build.Estimate.Duration = time.Hour
 			p.stop()
 			at := start
-			for i := 1; p.next.Waiting() && at.Sub(start) < time.Minute; i++ {
+			for i := 1; p.next.Waiting() && i < 20; i++ {
 				at = p.server.next
 				if i%c.every == 0 {
 					at = at.Add(c.late)
 				}
 				p.at(at)
 			}
-			if waited := at.Sub(start); p.next.Waiting() || waited < window || waited > 2*window {
+			if waited := at.Sub(start); p.next.Waiting() || waited < window || waited > 2*window+2*c.late {
 				t.Errorf("after %v, the next command waits: %t", waited, p.next.Waiting())
 			}
 		})
@@ -165,12 +166,13 @@ func TestAnIdleHelperIsLeftBehindAlthoughSamplesKeepComingLate(t *testing.T) {
 	j := &job{exited: true}
 	j.PID, j.Started, j.GrewAt = 5, now, now
 	s := &server{jobs: map[int]*job{j.PID: j}, log: make(chan state.Run, 1), history: loadHistory("")}
-	for late := 4 * time.Second; len(s.jobs) > 0; late += 4 * time.Second {
-		if late > 2*window {
-			t.Fatalf("still counted as running after %v", late)
+	for n := 1; len(s.jobs) > 0; n++ {
+		if n > 3 {
+			t.Fatalf("still counted as running after %d late samples", n)
 		}
-		j.samples.late(&j.Job, now.Add(late), longGap)
-		s.leftovers(j, now.Add(late))
+		at := now.Add(time.Duration(n) * 40 * time.Second)
+		j.samples.late(&j.Job, at, at.Add(-38*time.Second))
+		s.leftovers(j, at)
 	}
 }
 

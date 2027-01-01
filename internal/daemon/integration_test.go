@@ -202,7 +202,7 @@ func served(l *lab) {
 	for try := 1; try == 1 || row.Incomplete && try <= 3; try++ {
 		var c *exec.Cmd
 		c, before = serve()
-		settled := func(j state.Job) bool { return j.Settled(l.state().Machine, time.Now().Add(-time.Second)) }
+		settled := func(j state.Job) bool { return j.Settled(time.Now().Add(-time.Second)) }
 		for jobs := l.state().Jobs; len(jobs) == 1 && !settled(jobs[0]); jobs = l.state().Jobs {
 			time.Sleep(50 * time.Millisecond)
 		}

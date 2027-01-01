@@ -73,11 +73,12 @@ type samples struct {
 	busy, missed                                     bool
 }
 
-func (s *samples) late(j *state.Job, now time.Time, by time.Duration) {
+func (s *samples) late(j *state.Job, now, due time.Time) {
 	s.missed = true
-	j.GrewAt = j.GrewAt.Add(min(by, now.Sub(j.GrewAt)))
+	// Go's clock pauses while the Mac sleeps, so only the time until the sample was due is certain to have been watched.
+	j.GrewAt = now.Add(-max(0, due.Sub(j.GrewAt)))
 	// A Mac that samples late again and again must still find out which jobs are idle.
-	if by >= longGap && now.Sub(s.restarted) >= 2*window {
+	if idle := !s.restarted.IsZero() && !j.ProgressAt.After(s.restarted); !idle && now.Round(0).Sub(due.Round(0)) >= longGap {
 		s.restart(j, now)
 	}
 }

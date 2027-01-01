@@ -80,7 +80,7 @@ func (l *load) add(j Job) {
 	switch {
 	case small:
 		s.lane = lane{peak: j.peak(), held: s.held, cores: cores}
-	case j.outgrew(l.machine) && !j.Settled(l.machine, l.now):
+	case j.outgrew(l.machine) && j.settledFor(l.machine, l.now) < 0:
 		s.lane.outgrown = 1
 	}
 	switch {
@@ -196,6 +196,10 @@ func (j Job) settledFor(m Machine, now time.Time) time.Duration {
 	if j.MayStall(m, now) {
 		return -1
 	}
+	return j.flatFor(now)
+}
+
+func (j Job) flatFor(now time.Time) time.Duration {
 	flat := quiet
 	if j.demand(now) >= 1 {
 		flat = quietBusy
@@ -203,7 +207,7 @@ func (j Job) settledFor(m Machine, now time.Time) time.Duration {
 	return min(now.Sub(j.Started)-2*j.Estimate.Duration, now.Sub(later(j.Started, j.GrewAt))-flat)
 }
 
-func (j Job) Settled(m Machine, now time.Time) bool { return j.settledFor(m, now) >= 0 }
+func (j Job) Settled(now time.Time) bool { return j.flatFor(now) >= 0 }
 
 func (j Job) Expected() Bytes {
 	if highest := max(j.Highest, j.Footprint); j.Estimate.Memory > 0 && highest > j.Estimate.Memory {
