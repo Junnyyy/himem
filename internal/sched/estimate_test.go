@@ -52,7 +52,9 @@ func TestExpectedMemory(t *testing.T) {
 		{"new arguments after a large run of the family", Record{}, record(noop, noop, huge), 12 * GiB},
 		{"a large run that the family has left behind", Record{}, record(huge, noop, noop, noop, noop, noop), 3 * GiB},
 		{"a large run of the family that someone stopped", Record{}, record(noop, noop, noop, failed(12*GiB, 7*time.Minute)), 3 * GiB},
-		{"a family needs three clean runs", Record{}, record(noop, noop, failed(MiB, time.Hour)), 3 * GiB},
+		{"one clean run of the family", Record{}, record(clean(GiB, time.Minute)), GiB},
+		{"one large clean run of the family", Record{}, record(huge), 12 * GiB},
+		{"failed runs of the family", Record{}, record(failed(MiB, time.Hour), failed(MiB, time.Hour), failed(MiB, time.Hour)), 3 * GiB},
 		{"a command's own record goes before the family's", record(noop), record(full, full, full), 8 * MiB},
 		{"work done elsewhere counts", record(thin, thin, thin), Record{}, 2*GiB + 20*MiB},
 		{"an app that opened during one run does not", record(thin, thinNoApp), Record{}, 20 * MiB},
@@ -84,6 +86,16 @@ func TestMostRestsOnAllOfTheThirtyDayPeak(t *testing.T) {
 	e = Expect(air, Record{}, record(clean(12*GiB, time.Minute), noop, noop, noop, noop, noop), now)
 	if e.Most != 12*GiB {
 		t.Errorf("new arguments: %d MiB", e.Most/MiB)
+	}
+}
+
+func TestMostRestsOnAFamilyOnlyAfterThreeCleanRuns(t *testing.T) {
+	var family Record
+	for n, want := range []Bytes{3 * GiB, 3 * GiB, 3 * GiB, 64 * MiB} {
+		if got := Expect(air, Record{}, family, now).Most; got != want {
+			t.Errorf("%d runs: %d MiB, want %d MiB", n, got/MiB, want/MiB)
+		}
+		family = family.Add(clean(64*MiB, time.Second), air, now)
 	}
 }
 
