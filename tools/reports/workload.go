@@ -132,7 +132,7 @@ type shape struct {
 	at   func(done float64) float64
 }
 
-// The log holds only the peak of a run. These are two of the shapes in internal/sched/model_test.go.
+// Logs of older versions hold only the peak of a run. These are two of the shapes in internal/sched/model_test.go.
 var shapes = []shape{
 	{"IF MEMORY GROWS EVENLY FOR HALF OF A RUN", func(done float64) float64 { return min(1, max(0.05, 2*done)) }},
 	{"IF MEMORY JUMPS FROM 35% TO ITS PEAK NEAR THE END", func(done float64) float64 {
@@ -143,6 +143,15 @@ var shapes = []shape{
 func (t task) footprint(s shape, age time.Duration) sched.Bytes {
 	if t.Stopped || age < 0 || age >= t.Duration {
 		return 0
+	}
+	if len(t.Growth) > 0 {
+		var held sched.Bytes
+		for _, g := range t.Growth {
+			if g.After <= age {
+				held = g.Highest
+			}
+		}
+		return held
 	}
 	return sched.Bytes(float64(t.Peak) * s.at(float64(age)/float64(t.Duration)))
 }

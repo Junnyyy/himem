@@ -140,6 +140,45 @@ func TestReplayRepeatsWhatHimemDid(t *testing.T) {
 	}
 }
 
+func TestReplayFollowsTheLoggedGrowth(t *testing.T) {
+	compared := func(runs []state.Run) (even, late []float64) {
+		_, _, store, name := added(t, reportText(t, made, nil, "", runs...))
+		all := tables(t, shown(t, store, name, "replay"))
+		const over = "over RAM because runs overlapped, GB-s"
+		return all[0][over], all[1][over]
+	}
+	runs := busyDay(t)
+	if even, late := compared(runs); slices.Equal(even, late) {
+		t.Error("the assumed shapes make no difference:", even)
+	}
+	for i, r := range runs {
+		runs[i].Growth = []state.Growth{{After: time.Second, Highest: r.Peak / 3}, {After: r.Duration / 2, Highest: r.Peak}}
+	}
+	if even, late := compared(runs); !slices.Equal(even, late) || even[unlimited] == 0 {
+		t.Error("the replay assumes a shape for runs whose growth it knows:", even, late)
+	}
+}
+
+func TestReplayCountsWhatAClaimHoldsBackInVain(t *testing.T) {
+	now := afternoon
+	w := workload{machine: sched.Machine{CPUs: 10, RAM: 16 * sched.GiB}, edge: sched.GiB, before: sched.NewHistory()}
+	for i, k := range []struct{ expected, peak sched.Bytes }{{8 * sched.GiB, sched.GiB}, {4 * sched.GiB, 4 * sched.GiB}} {
+		keys := sched.KeysOf(false, fmt.Sprint(i), fmt.Sprint(i))
+		w.before.Learn(keys, sched.Run{Peak: k.expected, Cores: 2, Duration: 100 * time.Second, Clean: true}, w.machine, now)
+		w.tasks = append(w.tasks, task{keys: keys, after: -1, entry: entry{Run: state.Run{
+			Agent: fmt.Sprint(i), Submitted: now.Add(time.Duration(i) * time.Second),
+			Run: sched.Run{Peak: k.peak, Cores: 2, Duration: 100 * time.Second, Clean: true},
+		}}})
+	}
+	o := w.replay(supply{{now, 10 * sched.GiB}}, shapes[0], sched.Decide, 0)
+	if want := 7.0 * 99; o.waits[1] != 99*time.Second || o.unused < 0.98*want || o.unused > 1.02*want {
+		t.Errorf("the second command waited %s while %.0f GB-s were held back in vain, want 1m39s and %.0f", o.waits[1], o.unused, want)
+	}
+	if o := w.replay(supply{{now, 10 * sched.GiB}}, shapes[0], noLimit, 0); o.unused != 0 {
+		t.Error("nothing waits, but it counts", o.unused)
+	}
+}
+
 func TestReplayFindsWhatAppsLeft(t *testing.T) {
 	runs := busyDay(t)
 	w, err := workloadOf(Report{Cores: testerMac.CPUs, GB: 16, Runs: runs})

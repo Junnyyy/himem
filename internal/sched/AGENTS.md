@@ -15,6 +15,7 @@ go run ./tools/reports show NAME replay > "$TMPDIR/before"
 go run ./tools/reports show NAME replay | diff -y -W 240 "$TMPDIR/before" -
 ```
 
+- Before you release a claim because earlier runs had peaked by now, check in the `Growth` of a tester's runs that peak times repeat. A prototype ruled out an earlier run once a job had run 1.5 times as long as that run took to peak. It finished 76 instead of 67 commands per hour in the long tests workload, and the twelve main workloads barely changed. Nothing has measured yet how much peak times vary. CPU time was a worse clock, because tests after a build use fewer cores.
 - Count the waits of commands still running when the simulation ends.
 - If an `arm` can't vary a constant, experiment in a copy of the package. Keep test switches out of the production code.
 - Judge a change to what himem guesses without history in `newProjects` too. In the other workloads, unknown commands soon run out. Keep `sizeSpread` above zero, or a guess from another project looks free.

@@ -44,6 +44,7 @@ type outcome struct {
 	startsOver, estimates int
 	finished              int
 	last                  time.Time
+	unused                float64 // GB-seconds
 }
 
 type excess struct {
@@ -79,6 +80,7 @@ type world struct {
 	turns  sched.Turns
 	free   sched.Bytes
 	beside sched.Bytes
+	spare  sched.Bytes
 }
 
 // replay runs the commands again in simulated time. Without a policy they start when the log says.
@@ -105,6 +107,7 @@ func (w workload) replay(s supply, sh shape, p policy, seed uint64) outcome {
 		r.arrive()
 		r.measure()
 		r.start()
+		r.spare = r.claimedInVain()
 	}
 	for _, j := range r.jobs {
 		if j.Waiting() {
@@ -137,6 +140,7 @@ func (w *world) advance() bool {
 	passed := next.Sub(w.now)
 	w.over.add(w.edge-w.free, passed)
 	w.overlapped.add(min(w.edge-w.free, w.beside), passed)
+	w.unused += float64(w.spare) / float64(sched.GiB) * passed.Seconds()
 	w.now = next
 	return true
 }
@@ -263,6 +267,23 @@ func (w *world) start() {
 			w.run(j)
 		}
 	}
+}
+
+// claimedInVain is what himem holds back for growth that will not come while another command waits.
+func (w *world) claimedInVain() (sum sched.Bytes) {
+	if !slices.ContainsFunc(w.jobs, func(j *running) bool { return j.Waiting() && !j.task.Stopped }) {
+		return 0
+	}
+	s := sched.Snapshot{Now: w.now, Machine: w.machine}
+	empty := sched.Room(s)
+	for _, j := range w.jobs {
+		if !j.Waiting() {
+			s.Jobs = []sched.Job{j.Job}
+			claim, growth := empty-sched.Room(s), max(0, j.task.Peak-j.Footprint)
+			sum += max(0, claim-growth)
+		}
+	}
+	return sum
 }
 
 func (w *world) asLogged(s sched.Snapshot) (plan []sched.Decision) {
