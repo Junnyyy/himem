@@ -93,7 +93,7 @@ After those five minutes, an idle server or a pipeline that waits for the queued
 
 ### What a command is expected to need
 
-[History](../internal/sched/history.go) groups commands by project, tool, and arguments. Git worktrees share two records for a command, one for first runs in a folder and one for repeats. Even a failed first build may have compiled the whole project. Repeats still count its peak, so one incremental build can't hide the cost of rebuilding after a rebase.
+[History](../internal/sched/history.go) groups commands by project, tool, and arguments. Git worktrees share two records for a command, one for first runs in a folder and one for repeats. Even a failed first build may have compiled the whole project. Each record also counts the other's peak. One incremental build then can't hide the cost of rebuilding after a rebase, and a large rebuild counts for new commands too.
 
 The [estimates](../internal/sched/estimate.go) below are *uncalibrated*. They come from simulations and haven't been tested on a 16 GB MacBook Air. A 16 GB Mac with ten cores gives an unknown command an estimate of 3 GiB and 7.5 cores.
 
@@ -103,15 +103,15 @@ The [estimates](../internal/sched/estimate.go) below are *uncalibrated*. They co
 | Earlier runs of this command | Use the higher of two values. Compare the highest peak in the last five clean runs with 75% of the 30-day peak. |
 | New arguments, a clean run in the same family | Use the family's 30-day peak if it fits the unknown estimate. Otherwise use the highest recent peak if it exceeds that estimate. If only older runs were large, use the unknown estimate for both memory and CPU. |
 
-In the rebuild simulation, lowering the share of the 30-day peak from 75% to 50% increased time over RAM from 5 to 44 seconds per hour. Using the full peak cut throughput by 5.9% across workloads. A job can pass the head only if its full peak fits.
+In the rebuild simulation, lowering the share of the 30-day peak from 75% to 50% increased time over RAM from 4 to 52 seconds per hour. Using the full peak cut throughput by 5.8% across workloads. A job can pass the head only if its full peak fits.
 
 himem adds no margin to the initial peak estimate. In the simulation, multiplying it by `1 + 1/(2n)` after `n` recorded runs cut throughput by 8.5% on average without reducing time over RAM.
 
 A family groups a tool and its subcommand or script within a project. For `go run`, the program matters too. A rare large test would otherwise make every new test in the family wait for its peak. When a run ends, himem updates estimates for waiting commands.
 
-One clean run is enough for a family's estimate. In the simulation, ignoring a family until its third clean run cut throughput by 1.2% across 16 workloads. It didn't measurably reduce time over RAM in any of them over 384 seeds. Until the third run, a job that outgrows its estimate claims at least as much as an unknown command.
+One clean run of two seconds or more is enough for a family's estimate. A shorter one, such as `make clean` or a build with nothing to do, says little about the next command, and six heavy builds could start together on its word. himem then waits for the third clean run. In the simulation, ignoring every family until its third clean run cut throughput by 1.1% across 16 workloads. It didn't measurably reduce time over RAM in any of them over 384 seeds. Until the third run, a job that outgrows its estimate claims at least as much as an unknown command.
 
-himem doesn't guess from other projects. With 8 GB of apps and [a new project every 20 minutes](#what-the-simulation-says), limiting an unknown command to the 30-day peak of its tool finished 5% more commands but raised time over RAM from 184 to 210 seconds per hour over 192 seeds. Lowering the unknown estimate from 3 to 1.5 GiB raised it to 411 seconds.
+himem doesn't guess from other projects. With 8 GB of apps and [a new project every 20 minutes](#what-the-simulation-says), limiting an unknown command to the 30-day peak of its tool finished 5% more commands but raised time over RAM by 14% over 192 seeds. Lowering the unknown estimate from 3 to 1.5 GiB more than doubled it.
 
 A clean run normally exits with status zero. The following cases need different treatment.
 

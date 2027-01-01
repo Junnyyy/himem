@@ -53,6 +53,8 @@ func TestExpectedMemory(t *testing.T) {
 		{"a large run that the family has left behind", Record{}, record(huge, noop, noop, noop, noop, noop), 3 * GiB},
 		{"a large run of the family that someone stopped", Record{}, record(noop, noop, noop, failed(12*GiB, 7*time.Minute)), 3 * GiB},
 		{"one clean run of the family", Record{}, record(clean(GiB, time.Minute)), GiB},
+		{"one clean run of the family too quick to watch", Record{}, record(noop), 3 * GiB},
+		{"three of them", Record{}, record(noop, noop, noop), 8 * MiB},
 		{"one large clean run of the family", Record{}, record(huge), 12 * GiB},
 		{"failed runs of the family", Record{}, record(failed(MiB, time.Hour), failed(MiB, time.Hour), failed(MiB, time.Hour)), 3 * GiB},
 		{"a command's own record goes before the family's", record(noop), record(full, full, full), 8 * MiB},

@@ -513,7 +513,7 @@ func (w *world) decide(m Machine, unexplained float64) {
 	tasks := map[int]*task{}
 	for i, t := range w.tasks {
 		if t.Waiting() {
-			command, family := w.history.withFirstRuns(t.keys.Command, s.Now), w.history.withFirstRuns(t.keys.Family, s.Now)
+			command, family := w.history.record(t.keys.Command, s.Now), w.history.record(t.keys.Family, s.Now)
 			t.Estimate = expect(m, command, family, s.Now)
 			if w.adjust != nil {
 				w.adjust(s, &t.Job)

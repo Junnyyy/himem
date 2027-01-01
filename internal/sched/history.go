@@ -30,23 +30,22 @@ func KeysOf(first bool, command, family string) Keys {
 }
 
 func (h History) Estimate(k Keys, m Machine, now time.Time) Estimate {
-	return Expect(m, h.withFirstRuns(k.Command, now), h.withFirstRuns(k.Family, now), now)
+	return Expect(m, h.record(k.Command, now), h.record(k.Family, now), now)
 }
 
-func (h History) withFirstRuns(key string, now time.Time) Record {
-	r := h.Records[key]
-	first := h.Records[firstRuns(key)]
-	if len(r.Runs) == 0 && len(first.Runs) > 0 {
-		return first.Raised(r, now)
+func (h History) record(key string, now time.Time) Record {
+	r, other := h.Records[key], h.Records[otherRuns(key)]
+	if strings.HasPrefix(key, "again/") && len(r.Runs) == 0 && len(other.Runs) > 0 {
+		r, other = other, r
 	}
-	return r.Raised(first, now)
+	return r.Raised(other, now)
 }
 
-func firstRuns(key string) string {
+func otherRuns(key string) string {
 	if later, ok := strings.CutPrefix(key, "again/"); ok {
 		return "first/" + later
 	}
-	return key
+	return "again/" + strings.TrimPrefix(key, "first/")
 }
 
 func (h History) Learn(k Keys, run Run, m Machine, now time.Time) {
@@ -57,8 +56,8 @@ func (h History) Learn(k Keys, run Run, m Machine, now time.Time) {
 	}
 	for _, key := range taught {
 		if failed := !run.Clean && !run.Served; failed && len(h.Records[key].Runs) == 0 {
-			if first := firstRuns(key); len(h.Records[first].Runs) > 0 {
-				key = first
+			if other := otherRuns(key); len(h.Records[other].Runs) > 0 {
+				key = other
 			}
 		}
 		if r := h.Records[key].Add(run, m, now); len(r.Peaks) > 0 {

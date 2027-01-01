@@ -46,11 +46,10 @@ func TestLearning(t *testing.T) {
 		t.Fatal("saved secret")
 	}
 	h = loadHistory(path)
-	if most := h.Estimate(again, m, now).Most; most != 700*sched.MiB {
-		t.Fatal(most)
-	}
-	if most := h.Estimate(first, m, now).Most; most != m.RAM/64 {
-		t.Fatal(most)
+	for _, k := range []sched.Keys{first, again} {
+		if most := h.Estimate(k, m, now).Most; most != 700*sched.MiB {
+			t.Fatal(most)
+		}
 	}
 	s.outside(100*sched.MiB, 100*sched.MiB)
 	s.outside(900*sched.MiB, 100*sched.MiB)

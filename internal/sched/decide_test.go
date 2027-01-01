@@ -322,24 +322,28 @@ func TestAJobThatOutgrewTheSmallLaneLeavesIt(t *testing.T) {
 }
 
 func TestANewCommandOfASmallFamilyIsSmallUntilOneRunIsLarge(t *testing.T) {
-	h := NewHistory()
-	learn := func(command string, peak Bytes) {
-		h.Learn(KeysOf(false, command, "lint"), Run{Peak: peak, Cores: 0.5, Duration: time.Second, Clean: true}, air, now)
-	}
-	reason := func() Reason {
-		j := waits(2, 0)
-		j.Estimate = h.Estimate(KeysOf(false, "lint new", "lint"), air, now)
-		return Decide(Snapshot{Now: now, Machine: short(air), Jobs: []Job{runs(1, time.Minute), j}})[0].Reason
-	}
-	for i, want := range []Reason{MemoryShort, MemoryShort, MemoryShort, Small} {
-		if got := reason(); got != want {
-			t.Errorf("after %d small runs of the family: %q, want %q", i, got, want)
+	for name, largeIsFirst := range map[string]bool{"first run": true, "repeat after a rebase": false} {
+		h := NewHistory()
+		learn := func(first bool, command string, peak Bytes) {
+			h.Learn(KeysOf(first, command, "lint"), Run{Peak: peak, Cores: 0.5, Duration: time.Second, Clean: true}, air, now)
 		}
-		learn("lint "+strconv.Itoa(i), 80*MiB)
-	}
-	learn("lint all", 2*GiB)
-	if got := reason(); got != MemoryShort {
-		t.Errorf("after a large run of the family: %q, want %q", got, MemoryShort)
+		reason := func(first bool) Reason {
+			j := waits(2, 0)
+			j.Estimate = h.Estimate(KeysOf(first, "lint new", "lint"), air, now)
+			return Decide(Snapshot{Now: now, Machine: short(air), Jobs: []Job{runs(1, time.Minute), j}})[0].Reason
+		}
+		for i, want := range []Reason{MemoryShort, MemoryShort, MemoryShort, Small} {
+			if got := reason(true); got != want {
+				t.Errorf("%s: after %d small runs of the family: %q, want %q", name, i, got, want)
+			}
+			learn(true, "lint "+strconv.Itoa(i), 80*MiB)
+		}
+		learn(largeIsFirst, "lint 0", 2*GiB)
+		for _, first := range []bool{true, false} {
+			if got := reason(first); got != MemoryShort {
+				t.Errorf("%s: after a large run of the family: %q, want %q", name, got, MemoryShort)
+			}
+		}
 	}
 }
 
