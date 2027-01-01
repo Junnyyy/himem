@@ -9,7 +9,6 @@ import (
 	"time"
 )
 
-// randomSnapshot draws from values that sit on and beside the limits of the rules.
 func randomSnapshot(r *rand.Rand) Snapshot {
 	pick := func(d ...time.Duration) time.Duration { return d[r.IntN(len(d))] }
 	size := func(b ...Bytes) Bytes { return b[r.IntN(len(b))] }
@@ -29,7 +28,7 @@ func randomSnapshot(r *rand.Rand) Snapshot {
 			High: size(0, 45*MiB, 100*MiB, 256*MiB, GiB, 6*GiB, 20*GiB),
 		}
 		if j.High > 0 {
-			j.Estimate.Memory = j.High * Bytes(3+r.IntN(2)) / 4 // a command that was cheap lately counts less
+			j.Estimate.Memory = j.High * Bytes(3+r.IntN(2)) / 4
 			j.Estimate.Most = j.High
 			often(j.Estimate.Duration)(&j)
 		}
@@ -84,7 +83,6 @@ func TestPropertiesOfRandomSnapshots(t *testing.T) {
 	}
 }
 
-// brokenProperty names the first property that the verdicts break.
 func brokenProperty(s Snapshot, verdicts []Decision) string {
 	if !reflect.DeepEqual(verdicts, Decide(s)) {
 		return "the same snapshot gets the same verdicts"
@@ -119,7 +117,6 @@ func brokenProperty(s Snapshot, verdicts []Decision) string {
 
 	var head *Job
 	position, byRule2 := 0, false
-	// Small jobs that were started because they fit are not in the lane. They count against the room.
 	var lanePeak Bytes
 	var laneCores float64
 	for _, d := range verdicts {

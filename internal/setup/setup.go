@@ -1,5 +1,3 @@
-// Package setup puts himem in the path of coding agents and takes it out again.
-// It edits files that belong to a person, so every edit is one it can reverse byte for byte.
 package setup
 
 import (
@@ -13,17 +11,16 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// Config is everything setup needs from outside. Folders are absolute.
 type Config struct {
 	Home      string
-	ClaudeDir string // CLAUDE_CONFIG_DIR, or ~/.claude
-	CodexDir  string // CODEX_HOME, or ~/.codex
-	ZshDir    string // ZDOTDIR, or the home folder
-	Label     string // launchd job
-	Binary    string // the himem to install
+	ClaudeDir string
+	CodexDir  string
+	ZshDir    string
+	Label     string
+	Binary    string
 	Tools     []string
-	Path      string                                          // where to look for the tools
-	Launchctl func(args ...string) (output string, err error) // the error of exec.Cmd, for its exit code
+	Path      string
+	Launchctl func(args ...string) (output string, err error)
 	Out       io.Writer
 }
 
@@ -39,8 +36,6 @@ func (c Config) check() error {
 	return nil
 }
 
-// realFolders fails when a folder of himem is something else, such as a link to a folder of the
-// person. Everything below it would then be theirs, the record included.
 func (c Config) realFolders() error {
 	for _, own := range ownFolders {
 		if info, err := os.Lstat(c.at(own.name)); err == nil && !info.IsDir() {
@@ -50,8 +45,6 @@ func (c Config) realFolders() error {
 	return nil
 }
 
-// begin checks the configuration and the folders, and keeps other installs and uninstalls out until
-// release. A lock on the home folder itself needs no file, and ends with the process.
 func (c Config) begin() (release func(), err error) {
 	if err := c.check(); err != nil {
 		return nil, err
@@ -79,7 +72,6 @@ func (c Config) begin() (release func(), err error) {
 	return release, nil
 }
 
-// at names a path inside himem's own folder.
 func (c Config) at(elem ...string) string {
 	return filepath.Join(append([]string{c.Home, ".himem"}, elem...)...)
 }
@@ -95,7 +87,6 @@ func (c Config) short(path string) string {
 	return path
 }
 
-// find looks for a tool the way a shell would if himem were not there.
 func (c Config) find(tool string) (string, bool) {
 	himem, _ := os.Stat(c.at("bin", "himem"))
 	for _, dir := range filepath.SplitList(c.Path) {

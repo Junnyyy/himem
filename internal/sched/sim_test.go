@@ -13,7 +13,6 @@ import (
 	"time"
 )
 
-// Eight seeds suffice to compare two values. A rare event, such as three full builds at once, needs more.
 const seeds, manySeeds = 8, 48
 
 var (
@@ -22,7 +21,6 @@ var (
 	twoAtOnce = arm{name: "two at a time", decide: startUpTo(2)}
 )
 
-// startUpTo is a fixed limit. It does not count the dev servers, or two of them would end all work.
 func startUpTo(limit int) func(*world, Snapshot) []Decision {
 	return func(w *world, s Snapshot) (verdicts []Decision) {
 		running, position := 0, 0
@@ -46,7 +44,6 @@ func startUpTo(limit int) func(*world, Snapshot) []Decision {
 	}
 }
 
-// alternatives change one value of the design each.
 var alternatives = []arm{
 	himem.with("full 30-day peak", func(a *arm) { a.expect = peakTimes(4.0 / 3) }),
 	himem.with("half 30-day peak", func(a *arm) { a.expect = peakTimes(2.0 / 3) }),
@@ -71,7 +68,6 @@ func (a arm) with(name string, change func(*arm)) arm {
 	return a
 }
 
-// peakTimes scales what counts of the 30-day peak. The design uses three quarters of it.
 func peakTimes(factor float64) func(Machine, Record, Record, time.Time) Estimate {
 	return func(m Machine, command, family Record, now time.Time) Estimate {
 		e := Expect(m, command, family, now)
@@ -111,14 +107,12 @@ func unknownIs(memory Bytes, cores float64) func(Machine, Record, Record, time.T
 	}
 }
 
-// halfTheRoom lets two unknown commands start together on an empty Mac that has little room.
 func halfTheRoom(s Snapshot, j *Job) {
 	if j.High == 0 && !slices.ContainsFunc(s.Jobs, func(k Job) bool { return !k.Waiting() && k.progressing(s.Now) }) {
 		j.Estimate.Memory = max(GiB/2, min(j.Estimate.Memory, Room(s)/2))
 	}
 }
 
-// orders compare fair turns with arrival order, also when the run times on record are wrong.
 var orders = []arm{
 	himem.with("arrival", func(a *arm) { a.arrival = true }),
 	himem.with("arrival, 4x off", func(a *arm) { a.arrival, a.adjust = true, runTimesOff(4) }),
@@ -127,7 +121,6 @@ var orders = []arm{
 	himem.with("turns, 4x off", func(a *arm) { a.adjust = runTimesOff(4) }),
 }
 
-// runTimesOff makes the expected run time of each command wrong by up to factor, either way.
 func runTimesOff(factor float64) func(Snapshot, *Job) {
 	return func(_ Snapshot, j *Job) {
 		off := math.Pow(factor, 2*rand.New(rand.NewPCG(uint64(j.PID), 0)).Float64()-1)
@@ -139,10 +132,9 @@ func runTimesOff(factor float64) func(Snapshot, *Job) {
 	}
 }
 
-// simulateAll returns the outcomes by arm, scenario, and seed.
 func simulateAll(arms []arm, scenarios []scenario, seeds int) [][][]outcome {
 	all := make([][][]outcome, len(arms))
-	defer debug.SetGCPercent(debug.SetGCPercent(5000)) // the heap is tiny, so the default collects all the time
+	defer debug.SetGCPercent(debug.SetGCPercent(5000))
 	defer debug.SetMemoryLimit(debug.SetMemoryLimit(1 << 30))
 	var wg sync.WaitGroup
 	defer wg.Wait()
@@ -163,7 +155,6 @@ func simulateAll(arms []arm, scenarios []scenario, seeds int) [][][]outcome {
 	return all
 }
 
-// spread holds one value per command, sorted.
 type spread []float64
 
 func spreadOf(runs []outcome, include func(result) bool, value func(result) float64) (s spread) {
@@ -227,7 +218,6 @@ func TestSimulation(t *testing.T) {
 				perHour(runs, jobs), waits.at(0.5), waits.at(0.95), waits.at(1), perHour(runs, overRAM), perHour(runs, idled))
 		}
 		two, ours := all[1][k], all[2][k]
-		// A minute per hour is the price of trusting three quarters of a peak after a run of small builds.
 		if got, limit := perHour(ours, overRAM), max(60, perHour(two, overRAM)/2); got > limit {
 			t.Errorf("%s: %.0f s/h over RAM, want at most %.0f", sc.name, got, limit)
 		}
@@ -279,8 +269,6 @@ func TestARareLargeTestDoesNotHoldBackTheOthers(t *testing.T) {
 	}
 }
 
-// TestAlternatives prints what each uncalibrated value is worth. It asserts nothing,
-// because the model is too rough to prove a value right.
 func TestAlternatives(t *testing.T) {
 	if testing.Short() {
 		t.Skip("simulates many hours")
@@ -323,7 +311,6 @@ func TestAlternatives(t *testing.T) {
 	}
 }
 
-// TestOrders shows what fair turns do for a lone command beside a burst, and what they cost the burst.
 func TestOrders(t *testing.T) {
 	if testing.Short() {
 		t.Skip("simulates many hours")

@@ -11,8 +11,6 @@ import (
 
 const ProjectMask = 1<<44 - 1
 
-// Resolve Git's worktree pointers here. Only the hash crosses into the
-// daemon, whose filesystem access may be wider than the caller's.
 func project(cwd string) int64 {
 	h := fnv.New64a()
 	for dir := cwd; ; dir = filepath.Dir(dir) {

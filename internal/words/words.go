@@ -1,5 +1,3 @@
-// Package words holds the sentences that himem says in more than one place, and makes names
-// harmless before himem repeats them.
 package words
 
 import (
@@ -21,16 +19,13 @@ var why = map[sched.Reason]string{
 	sched.NotItsTurn:  "Another agent has had less of this Mac, so its command goes first.",
 }
 
-// Why says what a waiting command waits for. It is empty for a reason that this version does
-// not know, such as one from a newer daemon.
 func Why(r sched.Reason) string { return why[r] }
 
 // Denial matches what makes Codex take a failed command for one that was blocked.
 var Denial = regexp.MustCompile(`(?i)sandbox|permission denied|operation not permitted|read-only file system|failed to write file|seccomp|landlock`)
 
-// Name makes a name safe to show and its width certain. A folder called "\x1b[2J" must not act
-// on the terminal. Joiners and variation selectors change an emoji's width from one terminal to
-// the next, so they go.
+// An escape sequence in a folder name can clear the screen. Joiners and
+// variation selectors can make the same emoji occupy different widths.
 func Name(name string) string {
 	name = strings.Map(func(r rune) rune {
 		switch {

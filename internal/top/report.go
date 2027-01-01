@@ -26,9 +26,6 @@ import (
 	"github.com/Junnyyy/himem/internal/words"
 )
 
-// Report writes what a person can send to the authors of himem: how this Mac is set up, what
-// himem did with the last commands, and the runs themselves. It leaves out folders, and says
-// what else it holds. dir is ~/.himem, and checks is what doctor printed.
 func Report(out io.Writer, m Mac, dir, home, checks string) error {
 	var b bytes.Buffer
 	now := time.Now()
@@ -77,7 +74,7 @@ func Report(out io.Writer, m Mac, dir, home, checks string) error {
 	}
 
 	text := b.Bytes()
-	if home != "" { // an argument can be a path
+	if home != "" {
 		text = regexp.MustCompile(regexp.QuoteMeta(home)+`\b`).ReplaceAll(text, []byte("~"))
 	}
 	_, err = out.Write(text)
@@ -107,7 +104,6 @@ func (m Mac) String() string {
 	return fmt.Sprintf("%s, %d cores, %s GB, macOS %s", m.Model, m.CPUs, gb(m.RAM), m.System)
 }
 
-// history returns the runs that can be read, each with its line.
 func history(dir string) (runs []state.Run, lines [][]byte, bad int, err error) {
 	data, err := os.ReadFile(filepath.Join(dir, "runs.jsonl"))
 	if errors.Is(err, fs.ErrNotExist) {
@@ -140,7 +136,7 @@ func summary(b io.Writer, runs []state.Run, build string) {
 	}
 	var first, last time.Time
 	for _, r := range runs {
-		if at := r.Submitted; !at.IsZero() { // zero in a row of the first himem
+		if at := r.Submitted; !at.IsZero() {
 			if first.IsZero() || at.Before(first) {
 				first = at
 			}
@@ -199,8 +195,6 @@ func summary(b io.Writer, runs []state.Run, build string) {
 	fmt.Fprintln(b, "A command that ran while himem did not answer is not counted anywhere. It said so when it started.")
 }
 
-// measured leaves out runs that himem did not see whole or did not admit. A peak of 0 means that
-// himem never sampled the run.
 func measured(r state.Run) bool { return !r.Stopped && !r.Unscheduled && !r.Incomplete && r.Peak > 0 }
 
 func over(r state.Run) bool { return measured(r) && r.Peak > r.Estimate.Memory }
@@ -211,13 +205,10 @@ func farUnder(estimate, used sched.Bytes) bool {
 
 func under(r state.Run) bool { return measured(r) && farUnder(r.Estimate.Memory, r.Peak) }
 
-// underElsewhere finds an estimate that may be right, because it can hold the memory of processes
-// that himem did not start, and the peak does not.
 func underElsewhere(r state.Run) bool {
 	return under(r) && !farUnder(r.Estimate.Memory, r.Peak+r.Elsewhere)
 }
 
-// commands leaves none out, because a person checks here what the report gives away.
 func commands(out io.Writer, runs []state.Run) {
 	byName := map[string][]state.Run{}
 	total := map[string]time.Duration{}
@@ -261,7 +252,6 @@ func commands(out io.Writer, runs []state.Run) {
 	w.Flush()
 }
 
-// median takes the upper of the two in the middle. It is zero for an empty list.
 func median(d []time.Duration) time.Duration {
 	if len(d) == 0 {
 		return 0

@@ -48,7 +48,6 @@ func TestShimsAreFoundByAgentsOnly(t *testing.T) {
 		}
 	}
 
-	// A terminal opened from an agent inherits its PATH.
 	leaked := "PATH=" + m.at("bin") + ":" + m.Path
 	if got := m.zsh("-ic", show, leaked, "CODEX_THREAD_ID=1"); got != before["-ic"] {
 		t.Errorf("a terminal kept the agent's PATH:\n%s", got)

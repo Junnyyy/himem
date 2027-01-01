@@ -19,7 +19,6 @@ const (
 	leave = "\x1b[m\x1b[?7h\x1b[?25h\x1b[?1049l"
 )
 
-// Run shows the dashboard of `himem top` until the person leaves it. dir is ~/.himem.
 func Run(dir string) error {
 	in, out := int(os.Stdin.Fd()), int(os.Stdout.Fd())
 	before, err := unix.IoctlGetTermios(in, unix.TIOCGETA)
@@ -27,7 +26,7 @@ func Run(dir string) error {
 		return errors.New("`himem top` draws on a terminal, and there is none here. `himem status` gives the same facts as text.")
 	}
 	raw := *before
-	// ISIG is off too: Ctrl-Z would otherwise leave the shell with a raw terminal.
+	// With ISIG, Ctrl-Z could suspend himem and leave the terminal in raw mode.
 	raw.Lflag &^= unix.ECHO | unix.ICANON | unix.ISIG | unix.IEXTEN
 	raw.Iflag &^= unix.IXON | unix.ICRNL
 	raw.Cc[unix.VMIN], raw.Cc[unix.VTIME] = 1, 0
@@ -39,7 +38,6 @@ func Run(dir string) error {
 	signal.Notify(resized, unix.SIGWINCH)
 	defer signal.Stop(resized)
 
-	// A panic runs this as well, so its message lands on a working terminal.
 	defer func() {
 		_, _ = os.Stdout.WriteString(leave)
 		_ = unix.IoctlSetTermios(in, unix.TIOCSETA, before)
@@ -48,7 +46,7 @@ func Run(dir string) error {
 		return fmt.Errorf("prepare the terminal: %w", err)
 	}
 	if _, err := os.Stdout.WriteString(enter); err != nil {
-		return nil // the terminal is gone, and so is the person
+		return nil
 	}
 
 	pressed := make(chan []byte)
@@ -78,8 +76,6 @@ func Run(dir string) error {
 		if _, err := os.Stdout.WriteString(d.frame(drawn, int(size.Col), int(size.Row))); err != nil {
 			return nil
 		}
-		// Whole seconds are when the figures change. Half a second is the least time between
-		// two frames, also while the person drags the corner of the window. A key gets its answer at once.
 		next := time.NewTimer(max(500*time.Millisecond, time.Until(drawn.Truncate(time.Second).Add(time.Second))))
 		for waiting := true; waiting; {
 			select {
@@ -122,7 +118,6 @@ func press(keys []byte, helping bool) (help, quit bool) {
 	return helping, false
 }
 
-// dashboard remembers the last frame, so that the next one holds only what changed.
 type dashboard struct {
 	dir     string
 	pen     pen
@@ -135,7 +130,6 @@ type dashboard struct {
 	w, h  int
 }
 
-// frame returns the bytes that bring the terminal up to date. It is empty when nothing changed.
 func (d *dashboard) frame(now time.Time, w, h int) string {
 	d.read()
 	s := see(d.last, now)

@@ -10,14 +10,13 @@ import (
 	"time"
 )
 
-// probe is one way in which an agent starts a shell.
 type probe struct {
 	who     string
-	env     string // what marks the shell as an agent's
-	zdotdir string // empty when ZDOTDIR is not set
+	env     string
+	zdotdir string
 	flag    string
-	prelude string // run before the question
-	file    string // the startup file whose himem line must work
+	prelude string
+	file    string
 }
 
 // zshProbes covers each installed agent. An agent started from the Dock does not get a ZDOTDIR

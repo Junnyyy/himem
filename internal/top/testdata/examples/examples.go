@@ -1,4 +1,3 @@
-// Package examples holds one state for each screen worth looking at.
 package examples
 
 import (
@@ -17,8 +16,6 @@ var air = sched.Machine{CPUs: 10, RAM: 16 * gib, Free: 5*gib + 300*sched.MiB}
 
 func gigabytes(n float64) sched.Bytes { return sched.Bytes(n * float64(gib)) }
 
-// All returns the examples as they look at the moment now. The process start times match no
-// process, so in a stale state every job counts as ended.
 func All(now time.Time) map[string]state.State {
 	all := fresh(now)
 	all["asleep"] = fresh(now.Add(-2*time.Hour - 5*time.Minute))["quiet"]
@@ -47,7 +44,7 @@ func fresh(now time.Time) map[string]state.State {
 		},
 		Recent: recent}
 
-	first := typical // a first run has no history, so no start can be predicted
+	first := typical
 	unknown := running(now, 430, "docker build", "/Users/sam/code/api", "Codex", ago(5*time.Minute), 0.1, 3.0, 0, 0)
 	unknown.Delegates = true
 	first.Jobs = []state.Job{unknown, waiting(431, "cargo test", "/Users/sam/code/himem", "Claude Code", ago(95*time.Second), 3.0, 7.5, sched.MemoryShort, 1, 0),
@@ -74,8 +71,6 @@ func fresh(now time.Time) map[string]state.State {
 		crowded.Recent = append(crowded.Recent, state.Past{PID: 300 - i, Command: "go vet", Folder: "/Users/sam/code/api", Agent: "Codex", Submitted: at, Started: at, Ended: at.Add(4 * time.Second), Peak: gigabytes(0.02)})
 	}
 
-	// Four commands of one session, and one that came last from a session that has had less.
-	// The Mac is hot and tight on memory, and neither stops a start.
 	turns := typical
 	turns.Pressure, turns.Thermal = mac.PressureWarning, mac.ThermalHeavy
 	turns.Jobs = []state.Job{build,
@@ -85,7 +80,7 @@ func fresh(now time.Time) map[string]state.State {
 	}
 	turns.Recent = slices.Insert(slices.Clone(recent), 1, state.Past{PID: 436, Command: "cargo build", Folder: "/Users/sam/code/himem", Agent: "Claude Code", Submitted: ago(5 * time.Minute), Started: ago(5 * time.Minute), Ended: ago(90 * time.Second), Peak: gigabytes(2.2), Exit: -1})
 
-	names := typical // names that a terminal can get wrong
+	names := typical
 	names.Jobs = []state.Job{
 		running(now, 701, "npm run 构建", "/Users/sam/代码/天気アプリ/フロントエンド", "Claude Code", ago(12*time.Second), 0.6, 1.2, 40*time.Second, 2.2),
 		running(now, 702, "npm run build", "/Users/sam/code/👩‍💻 side ❤️ project", "Codex", ago(31*time.Second), 0.9, 1.2, 40*time.Second, 1.7),

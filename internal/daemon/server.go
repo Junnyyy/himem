@@ -20,25 +20,23 @@ type job struct {
 	keys                keys
 	samples             samples
 	children            map[int]child
-	external            bool      // its work runs in a process that himem did not start
-	end                 time.Time // its own process ended by then, or its leftovers last did work
-	lives               bool      // it left something behind that does work
+	external            bool
+	end                 time.Time
+	lives               bool
 	log, logAtEnd       state.Run
 	firstReading        *mac.Reading
 	notice, sent        time.Time
-	unlocked            time.Time // when it was seen to wait no more
+	unlocked            time.Time
 	queued              bool
 	unscheduled, exited bool
 	exit                int
 }
 
-// child is a managed command that a job started. It runs at once.
 type child struct {
 	mac.ID
 	external bool
 }
 
-// delegate is true while the work of the job, or of a command inside it, runs elsewhere.
 func (j *job) delegate() {
 	j.Delegates = j.external
 	for _, c := range j.children {
@@ -65,7 +63,6 @@ type server struct {
 	next        time.Time
 }
 
-// Run owns the event loop for the life of the daemon process.
 func Run(root string, idle time.Duration) error {
 	lock, err := unix.Open(root+"/daemon.lock", unix.O_RDWR|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
 	if err != nil {
@@ -234,8 +231,6 @@ func watchBell(kq int, path string) (func(), error) {
 			}
 			unix.Kevent(kq, trigger, nil, nil)
 			unix.Close(fd)
-			// While a reader still has the bell open, coalesce the burst
-			// without starving a second caller that arrived during the scan.
 			time.Sleep(delay)
 			delay = min(delay*2, 50*time.Millisecond)
 		}
@@ -246,7 +241,7 @@ func watchBell(kq int, path string) (func(), error) {
 		if err == nil {
 			var now unix.Stat_t
 			if unix.Fstat(fd, &now) == nil && now.Ino == st.Ino && now.Dev == st.Dev {
-				<-stopped // it does not wake for a new bell
+				<-stopped
 			}
 			unix.Close(fd)
 		}
@@ -290,7 +285,6 @@ func (s *server) closeReply(pid int) {
 	}
 }
 
-// The lock, not a saved job or FIFO, proves that a caller is still waiting.
 func (s *server) scan(now time.Time) (bool, error) {
 	holders, err := mac.Holders(s.queue)
 	if err != nil {
@@ -309,8 +303,6 @@ func (s *server) scan(now time.Time) (bool, error) {
 			continue
 		}
 		if members == nil {
-			// Remember nested callers before releasing them. The parent may exit
-			// before even the first 50 ms sample.
 			members = make(map[mac.ID]*job)
 			if roots := s.roots(); len(roots) > 0 {
 				trees, err := s.trees.Snapshot(roots)
@@ -332,8 +324,8 @@ func (s *server) scan(now time.Time) (bool, error) {
 	}
 	for pid, j := range s.jobs {
 		if j.Waiting() && !found[pid] {
-			// It loses the lock at exec, and also when it dies. An event tells which, except when
-			// the exec came before this daemon watched the process.
+			// Both exec and exit release the lock. An exec before registration
+			// leaves no event to distinguish them.
 			if _, greeted := s.replies[pid]; greeted {
 				s.closeReply(pid)
 				j.unlocked = now
@@ -363,7 +355,7 @@ func (s *server) arrive(pid int, project int64, now time.Time, members map[mac.I
 		return false
 	}
 	old := s.jobs[pid]
-	if old != nil && old.id() == p.ID && !old.Waiting() { // it has become another tool by exec
+	if old != nil && old.id() == p.ID && !old.Waiting() {
 		old.external = old.external || caller.External(p.Argv[0])
 		old.delegate()
 		s.send(pid, "run\n")
@@ -395,8 +387,6 @@ func (s *server) arrive(pid int, project int64, now time.Time, members map[mac.I
 	}
 	j.notice = j.Submitted.Add(time.Second)
 	j.Command, j.Folder = display(p.Argv), p.Dir
-	// A family may itself be a script name after a flag. Apply the same
-	// display boundary to the calibration file as to queue notices.
 	words := strings.Fields(j.Command)
 	j.external = caller.External(words[0])
 	j.delegate()

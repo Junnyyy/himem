@@ -22,9 +22,6 @@ type step struct {
 	run  func() error
 }
 
-// Install puts himem in place, or repairs and upgrades what is there. It says what it changes.
-// It does not undo anything when a step fails: Install can continue from every state between two
-// steps, and Uninstall can remove it. Agents hear of himem last, when it works.
 func (c Config) Install() error {
 	release, err := c.begin()
 	if err != nil {
@@ -65,8 +62,6 @@ func (in *installer) did(format string, args ...any) {
 	in.say(format, args...)
 }
 
-// files makes ~/.himem, or repairs it. The record comes before the binary, so that an older himem
-// stops before it replaces a newer one.
 func (in *installer) files() error {
 	binary, err := os.ReadFile(in.Binary)
 	if err != nil {
@@ -103,8 +98,6 @@ func (in *installer) files() error {
 	return nil
 }
 
-// stop ends a daemon that holds a queue, a bell or a lock that is gone. It comes before the new
-// file, so that an install that stops in between still leaves the job for the next one to start.
 func (in *installer) stop() error {
 	on, err := in.loaded()
 	if err != nil || !on {
@@ -116,9 +109,7 @@ func (in *installer) stop() error {
 	return in.bootout()
 }
 
-// make stops at anything that himem did not make. The queue, the bell and the daemon's lock have
-// no text and are only ever created: a daemon and its callers meet at the inode, so a new file
-// would split them.
+// Replacing a queue, bell or lock would strand processes on the old inode.
 func (in *installer) make(own own, text string) error {
 	path, mode := in.at(own.name), own.mode.Perm()
 	info, err := os.Lstat(path)
@@ -205,7 +196,6 @@ func (in *installer) job() error {
 		return err
 	}
 	if change == nil && in.rec.file(file.path) == nil {
-		// It was there before this record, so uninstall must leave it.
 		now, err := read(file.path)
 		if err != nil {
 			return err
@@ -238,7 +228,6 @@ func (in *installer) add(file target) error {
 	return in.apply(change)
 }
 
-// plan says what it leaves alone, and then there is no change to make.
 func (in *installer) plan(file target) (*edit, error) {
 	change, err := in.Config.plan(in.rec, file)
 	if why := (leave{}); errors.As(err, &why) {
@@ -248,8 +237,6 @@ func (in *installer) plan(file target) (*edit, error) {
 	return change, err
 }
 
-// apply goes by way of the file without any entry. The record changes in that moment, so a file
-// never holds an entry that the record does not know, wherever this stops.
 func (in *installer) apply(change *edit) error {
 	if change == nil {
 		return nil

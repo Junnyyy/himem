@@ -137,7 +137,6 @@ func TestExpectedTimeAndCores(t *testing.T) {
 func TestPeaksAreKeptThirtyDays(t *testing.T) {
 	var daily Record
 	for d := range 60 {
-		// Every full build is a little smaller than the first one, and no-ops follow it.
 		at := now.Add(time.Duration(d) * day)
 		daily = daily.Add(clean(700*MiB-Bytes(min(d, 1))*MiB, time.Minute), air, at)
 		for range 5 {

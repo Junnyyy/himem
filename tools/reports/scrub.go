@@ -32,7 +32,6 @@ var rules = map[string]rule{
 
 const (
 	session = `\d+(/\d+)?`
-	// version is that of a Go module, with what the go command adds to it.
 	version = `\(devel\)|unknown|v\d+\.\d+\.\d+(-(alpha|beta|rc)\.\d+)?([-.](0\.)?\d{14}-[0-9a-f]{12})?(\+dirty)?`
 )
 
@@ -127,8 +126,6 @@ func (s *scrubber) walkMap(v reflect.Value, field string) {
 	v.Set(clean)
 }
 
-// testersClock is one clock for the whole report, so that a change to or from summer time does not
-// change how long something took.
 func testersClock(r Report) *time.Location {
 	var latest time.Time
 	if r.State != nil {

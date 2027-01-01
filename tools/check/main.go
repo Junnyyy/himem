@@ -1,5 +1,3 @@
-// Command check runs what a commit of himem has to pass. The ci workflow runs the same.
-// It prints the output of a step only when that step fails.
 package main
 
 import (
@@ -24,7 +22,6 @@ var steps = []step{
 	{name: "vet", command: "go vet ./..."},
 	{name: "build as released", command: "env CGO_ENABLED=0 go build -trimpath -o /dev/null ./..."},
 	{name: "tests with the race detector", command: "go test -race -short -count=1 ./..."},
-	// The simulation is slow under the race detector, and has no shared state.
 	{name: "all tests", command: "go test -count=1 ./..."},
 }
 

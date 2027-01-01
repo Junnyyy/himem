@@ -11,9 +11,6 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// Uninstall takes out what the record says that Install put in, and leaves the rest of each file
-// as it is. Without a record it changes no file of the person's. Commands that are waiting run:
-// their daemon is stopped before its files go.
 func (c Config) Uninstall() error {
 	release, err := c.begin()
 	if err != nil {
@@ -83,8 +80,6 @@ func (c Config) Uninstall() error {
 	return nil
 }
 
-// removeOwn deletes what himem made in ~/.himem, and the folders that it made elsewhere if they
-// are empty. The record goes last, so an interrupted run can be repeated.
 func (c Config) removeOwn(folders []string) error {
 	left, err := c.sweep(".")
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
@@ -94,7 +89,7 @@ func (c Config) removeOwn(folders []string) error {
 		c.say("Left %s: it holds %s, which himem did not make.", c.short(c.at()), strings.Join(left, ", "))
 	}
 	rmdir := func(path string) {
-		if unix.Rmdir(path) == nil { // not if it holds anything, or is a link now
+		if unix.Rmdir(path) == nil {
 			c.say("Deleted %s", c.short(path))
 		}
 	}

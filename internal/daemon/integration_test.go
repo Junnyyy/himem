@@ -45,7 +45,6 @@ esac
 exit 0
 `
 
-// The test binary can stand in for a tool that is not a program of macOS.
 func TestMain(m *testing.M) {
 	if name := os.Getenv("HIMEM_TEST_PRINT"); name != "" {
 		fmt.Print(os.Getenv(name))
@@ -83,8 +82,6 @@ func TestCommands(t *testing.T) {
 				must(t, os.Symlink("himem", root+"/bin/"+tool))
 				must(t, os.WriteFile(root+"/real/"+tool, []byte(script), 0700))
 			}
-			// An estimate larger than any test Mac forces a queue without
-			// allocating memory or replacing the machine readings.
 			h := loadHistory("")
 			hash := fnv.New64a()
 			hash.Write([]byte(root))
@@ -202,11 +199,9 @@ func served(l *lab) {
 	}
 	var before state.Job
 	var row state.Run
-	// A busy Mac can delay a sample, and himem learns nothing from such a run.
 	for try := 1; try == 1 || row.Incomplete && try <= 3; try++ {
 		var c *exec.Cmd
 		c, before = serve()
-		// The daemon measures the minute with another clock.
 		settled := func(j state.Job) bool { return j.Settled(time.Now().Add(-time.Second)) }
 		for jobs := l.state().Jobs; len(jobs) == 1 && !settled(jobs[0]); jobs = l.state().Jobs {
 			time.Sleep(50 * time.Millisecond)
@@ -319,7 +314,6 @@ func crash(l *lab) {
 			l.t.Logf("jobs %+v, recent %+v", l.state().Jobs, l.state().Recent)
 		}
 	}()
-	// Two exits that the daemon sees at once have no order.
 	eventually(l.t, "unscheduled exit", func() bool {
 		return slices.ContainsFunc(l.state().Recent, func(p state.Past) bool { return p.PID == w.Process.Pid && p.Unscheduled })
 	})
@@ -335,7 +329,6 @@ func restart(l *lab) {
 	if !tag.Tagged || tag.Session == "" || tag.Tag == 0 {
 		l.t.Fatal("waiting job has no tag", tag)
 	}
-	// Keep the caller from ringing until its replacement daemon is ready.
 	must(l.t, w.Process.Signal(unix.SIGSTOP))
 	must(l.t, l.daemon.Process.Kill())
 	l.daemon.Wait()
@@ -390,8 +383,6 @@ func orphan(l *lab) {
 }
 
 func pipeline(l *lab) {
-	// The first writer fills a real pipe and cannot exit until the queued
-	// reader runs. No fixture releases it: the progress window must do so.
 	c, d := l.cmd("make", "send"), l.cmd("make", "receive")
 	r, w, err := os.Pipe()
 	must(l.t, err)
@@ -496,7 +487,6 @@ func stderr(l *lab) {
 		}
 		c := l.cmd("make", "fail")
 		c.Stderr = w
-		// Force a notice without waiting for the queue.
 		if full {
 			must(l.t, os.Rename(l.dir+"/queue", l.dir+"/away"))
 		}
@@ -524,8 +514,6 @@ func bypass(l *lab) {
 	}
 }
 
-// unchanged runs commands with and without himem in PATH, and compares what they write and how
-// they end. The comparison stands for "the same as without himem" in the design.
 func unchanged(l *lab) {
 	tool := func(name, text string) { must(l.t, os.WriteFile(l.dir+"/real/"+name, []byte(text), 0700)) }
 	tool("gradle", "echo \"plain $*\"\n")
@@ -534,7 +522,6 @@ func unchanged(l *lab) {
 	for _, name := range []string{"gradle", "pytest", "mvn", "npm"} {
 		must(l.t, os.Symlink("himem", l.dir+"/bin/"+name))
 	}
-	// Another himem on PATH, with shims of its own.
 	other := l.dir + "/other"
 	must(l.t, os.Mkdir(other, 0700))
 	data, err := os.ReadFile(l.dir + "/bin/himem")
@@ -555,8 +542,8 @@ func unchanged(l *lab) {
 		return fmt.Sprintf("%s(exit %d)", out, c.ProcessState.ExitCode())
 	}
 	for _, line := range []string{
-		"mvn --version", "mvn verify", "Mvn verify", // case, and two himems
-		"gradle tasks", "gradle build", "HIMEM=off gradle build", // no #! line
+		"mvn --version", "mvn verify", "Mvn verify",
+		"gradle tasks", "gradle build", "HIMEM=off gradle build",
 		`PATH=$PATH:/x; tool=$(command -v mvn); env -i "$tool" verify; env -i PATH=/bin "$tool" verify`,
 	} {
 		want := run(without, line)
@@ -597,7 +584,6 @@ func unchanged(l *lab) {
 	}
 }
 
-// limits sends signals to queued commands.
 func limits(l *lab) {
 	_, release := l.block()
 	alarm := l.cmd("make", "alarm")
@@ -682,7 +668,6 @@ func cancel(l *lab) {
 	eventually(l.t, "the places", func() bool { return len(loadHistory(l.dir+"/history.json").Places) == 3*n })
 }
 
-// retried starts a stopped command again when nothing holds it back.
 func retried(l *lab) {
 	_, release := l.block()
 	first := l.cmd("make", "again")
@@ -701,7 +686,6 @@ func retried(l *lab) {
 	}
 }
 
-// What the log says of a command that never ran is all that shows an agent that gave up.
 func logged(l *lab) {
 	_, release := l.block()
 	first, second := l.cmd("make", "victim"), l.cmd("make", "victim")
@@ -724,7 +708,7 @@ func logged(l *lab) {
 		}
 		return len(runs) == 3
 	})
-	for i, r := range runs { // the copy ends first, and the block before the command that waited for it
+	for i, r := range runs {
 		if r.Stopped != (i == 0) || r.Copy != (i == 0) || (r.Reason == "") != (i == 1) || r.Submitted.IsZero() || r.Agent != "Codex" {
 			l.t.Errorf("row %d: %+v", i, r)
 		}
@@ -775,7 +759,7 @@ func delegated(l *lab) {
 		l.launch(c)
 		if how == "behind" {
 			c.Wait()
-			time.Sleep(2 * often) // longer than an idle helper keeps a job
+			time.Sleep(2 * often)
 		}
 		eventually(l.t, "a job whose work is in Docker, make "+how, delegates)
 		must(l.t, unix.Kill(number("docker"), unix.SIGTERM))

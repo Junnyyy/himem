@@ -1,6 +1,5 @@
 package top
 
-// The ANSI colours follow the theme of the terminal.
 type pen struct {
 	colour bool
 	home   string

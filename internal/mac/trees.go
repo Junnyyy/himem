@@ -6,7 +6,6 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// Trees remembers ownership across successive samples by one event loop.
 type Trees struct {
 	previous map[int]member
 }
@@ -15,8 +14,6 @@ type member struct {
 	id, root ID
 }
 
-// Snapshot assigns each visible process to its nearest requested root.
-// Counters are per process so workers that exit cannot hide other workers' progress.
 func (t *Trees) Snapshot(roots []ID) (map[ID][]Usage, error) {
 	// A PID reused after the parent table was read must not inherit the old
 	// parent. ri_proc_start_abstime uses this same Mach clock.
@@ -44,7 +41,6 @@ func (t *Trees) Snapshot(roots []ID) (map[ID][]Usage, error) {
 		}
 	}
 
-	// Seed every root before visiting any children, including nested roots.
 	seeds := len(queue)
 	samples := make(map[ID][]Usage, len(roots))
 	next := make(map[int]member, len(t.previous))

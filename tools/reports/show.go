@@ -101,7 +101,6 @@ func (e entry) expected() string {
 	return "expected " + gb(e.Estimate.Memory) + " GB"
 }
 
-// readMemory tells whether himem logged free memory. It began to log swap and slowdown at the same time.
 func readMemory(r state.Run) bool { return r.Free > 0 }
 
 func why(r sched.Reason) string { return cmp.Or(words.Why(r), "The reason is not known.") }

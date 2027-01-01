@@ -10,10 +10,9 @@ import (
 )
 
 const (
-	window = 15 * time.Second
-	often  = 2 * time.Second
-	seldom = 30 * time.Second // between samples when every job has been idle for the time of resting
-	// A wait for a lock or a download is often shorter than this, and the work after it matters.
+	window  = 15 * time.Second
+	often   = 2 * time.Second
+	seldom  = 30 * time.Second
 	resting = 2 * time.Minute
 )
 
@@ -63,17 +62,16 @@ type interval struct {
 type samples struct {
 	last                                             time.Time
 	previous                                         map[mac.ID]mac.Usage
-	owed                                             map[mac.ID]time.Duration // see collected
+	owed                                             map[mac.ID]time.Duration
 	recent                                           []interval
 	freeAtNormal, growthBase, unexplained, elsewhere sched.Bytes
 	work                                             time.Duration
 	missed                                           bool
-	busy                                             bool // in the last interval
+	busy                                             bool
 }
 
-// collected prepares s.owed for a new tree. A short-lived child is seen only in what its parent
-// collects from it when it ends, so that counts too. What earlier samples saw of the child would
-// then count twice. The parent owes it until it has collected as much, which can be later.
+// A parent reports CPU time for children it reaps, including those that ran
+// between samples. Subtract any child CPU time we already counted.
 func (s *samples) collected(next map[mac.ID]mac.Usage) {
 	living := make(map[int]mac.ID, len(next))
 	for id := range next {
@@ -96,7 +94,6 @@ func (s *samples) collected(next map[mac.ID]mac.Usage) {
 	s.owed = owed
 }
 
-// observe takes the tree of j.
 func (s *samples) observe(j *state.Job, now time.Time, cpus int, tree []mac.Usage) {
 	if s.last.IsZero() {
 		s.last = j.Started
@@ -142,7 +139,6 @@ func (s *samples) observe(j *state.Job, now time.Time, cpus int, tree []mac.Usag
 	for len(s.recent) > 0 && !s.recent[0].to.After(cut) {
 		s.recent = s.recent[1:]
 	}
-	// Weight the part of the oldest interval that is inside the window.
 	var cpu, demand, input float64
 	for _, p := range s.recent {
 		fraction := min(1, float64(p.to.Sub(cut))/float64(p.to.Sub(p.from)))
@@ -157,8 +153,6 @@ func (s *samples) observe(j *state.Job, now time.Time, cpus int, tree []mac.Usag
 	if progress(j.Demand, input/span.Seconds()) {
 		j.ProgressAt = now
 	} else if span == window && j.ProgressAt.After(cut) {
-		// The scheduler already gives ProgressAt a full window of grace.
-		// A rolling average below threshold must not buy a second window.
 		j.ProgressAt = cut
 	}
 }

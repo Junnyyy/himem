@@ -14,7 +14,7 @@ func TestCounterArithmetic(t *testing.T) {
 		want     sched.Bytes
 	}{
 		{PressureNormal, 110, 10 + 20 + 5 + (110-20)/2},
-		{PressureNormal, 15, 10 + 20 + 5}, // the counters were read at different moments
+		{PressureNormal, 15, 10 + 20 + 5},
 		{PressureWarning, 110, 10 + 20 + 5},
 		{PressureCritical, 110, 10 + 20 + 5},
 	} {

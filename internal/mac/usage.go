@@ -16,13 +16,13 @@ type ID struct {
 
 type Usage struct {
 	ID
-	Parent        int // not from ReadUsage
+	Parent        int
 	Footprint     sched.Bytes
-	Highest       sched.Bytes // of this process so far, between samples too
+	Highest       sched.Bytes // peak since process start, including spikes between samples
 	CPU, Runnable time.Duration
-	Children      time.Duration // processor time of the children that it has waited for
+	Children      time.Duration // CPU time of children this process has reaped
 	PageIns       uint64
-	Disk          sched.Bytes // read and written
+	Disk          sched.Bytes
 }
 
 // sys/resource.h, rusage_info_v4.

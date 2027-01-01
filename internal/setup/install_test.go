@@ -17,13 +17,12 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// mac is a throwaway home folder and a launchd that only remembers.
 type mac struct {
 	Config
 	t         *testing.T
 	out       bytes.Buffer
 	loaded    bool
-	refuse    string // launchctl subcommand that fails
+	refuse    string
 	onBootout func()
 }
 
@@ -114,7 +113,6 @@ func (m *mac) read(name string) string {
 	return string(data)
 }
 
-// tree is every path under home with its type, mode and contents.
 func (m *mac) tree() map[string]string {
 	m.t.Helper()
 	tree := map[string]string{}
@@ -168,7 +166,6 @@ var bothAgents = map[string]string{
 	".zshenv":               ". ~/.cargo/env",
 }
 
-// A daemon and its callers meet at these files, so a daemon that holds an old one must end.
 func TestANewBellRestartsTheDaemon(t *testing.T) {
 	t.Parallel()
 	for _, name := range []string{"bell", "queue", "daemon.lock"} {
@@ -293,7 +290,6 @@ func TestUninstallRestoresEveryByte(t *testing.T) {
 			before := m.tree()
 			m.install()
 			m.install()
-			// What a daemon leaves behind.
 			for _, file := range []string{"state.json", "history.json", "runs.jsonl", "state.json.himem-12", "runs.jsonl.himem-4", "bin/himem.himem-7"} {
 				m.write(m.at(file), "{}", 0o600)
 			}
@@ -388,7 +384,7 @@ func TestUninstallCanBeRepeatedAfterAnUnreadableFile(t *testing.T) {
 	m.ZshDir = m.Home + "/custom"
 	before := m.tree()
 	m.install()
-	m.ZshDir = m.Home // so that only the record knows the file
+	m.ZshDir = m.Home
 	file := m.Home + "/custom/.zshenv"
 	if err := os.Chmod(file, 0); err != nil {
 		t.Fatal(err)
@@ -509,8 +505,6 @@ func TestUninstallNamesEveryEntryItLeaves(t *testing.T) {
 	}
 }
 
-// A run that is killed while it writes leaves the new text beside the file, under another name. A
-// person's backup can have such a name too, so himem only names it.
 func TestStrayCopiesAreNamedAndStay(t *testing.T) {
 	t.Parallel()
 	const link = "dotfiles/zshenv"
@@ -639,7 +633,6 @@ func TestUpgradeKeepsWhatADaemonHolds(t *testing.T) {
 	}
 }
 
-// age turns an installation into one that an earlier himem made, as older changes its texts.
 func (m *mac) age(older func(string) string) {
 	m.t.Helper()
 	rec, err := m.loadRecord()
@@ -728,8 +721,6 @@ func TestAnOlderHimemIsReplacedAndRemoved(t *testing.T) {
 	}
 }
 
-// Every line that himem says marks a finished change, so the writer can stop a run at each of
-// them, as a crash would.
 type stopAt struct {
 	n    int
 	line string
@@ -804,7 +795,6 @@ func TestARunThatStopsCanBeContinuedOrRemoved(t *testing.T) {
 	}
 }
 
-// The moments between the three writes of an upgrade say nothing, so each is made by hand.
 func TestAStopInsideOneEdit(t *testing.T) {
 	t.Parallel()
 	for _, moment := range []string{"the old entry is out", "the record is new"} {
@@ -879,7 +869,7 @@ func TestAFailedStepSaysWhatIsInPlace(t *testing.T) {
 					t.Fatalf("install gave %v", err)
 				}
 			}
-			if name != "bell is a file" && name != "a file for a shim" { // both keep ~/.himem there
+			if name != "bell is a file" && name != "a file for a shim" {
 				m.uninstall()
 				m.same("failed install and uninstall", before)
 				if m.loaded {
@@ -922,7 +912,6 @@ func TestAForeignJobStopsInstall(t *testing.T) {
 			if m.loaded != loaded || m.tree()[plist] != before || m.read(".codex/AGENTS.md") != "# Mine\n" {
 				t.Errorf("loaded %t, plist %q", m.loaded, m.tree()[plist])
 			}
-			// What the message says to do.
 			_ = os.Remove(m.plistPath())
 			m.loaded = false
 			m.install()
@@ -930,7 +919,6 @@ func TestAForeignJobStopsInstall(t *testing.T) {
 	}
 }
 
-// onSay runs f once, when himem has said a line that holds text.
 type onSay struct {
 	text string
 	f    func()
@@ -1008,7 +996,6 @@ func TestEditedEntriesStay(t *testing.T) {
 	if strings.Count(out, "himem is still in ") != 5 || m.loaded {
 		t.Errorf("job loaded %t, uninstall said\n%s", m.loaded, out)
 	}
-	// The hook that nobody edited goes.
 	if text := m.read(".claude/settings.json"); !strings.Contains(text, `"timeout": 60`) || strings.Contains(text, "subagent-start") {
 		t.Errorf("settings are %s", text)
 	}
@@ -1225,7 +1212,7 @@ func TestSeparateZshFolder(t *testing.T) {
 			t.Errorf("%s lacks the line", name)
 		}
 	}
-	m.ZshDir = m.Home // uninstall from a shell without ZDOTDIR
+	m.ZshDir = m.Home
 	m.uninstall()
 	m.same("uninstall", before)
 }

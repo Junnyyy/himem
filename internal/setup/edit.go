@@ -9,7 +9,6 @@ import (
 	"strings"
 )
 
-// target is a file outside ~/.himem that install edits.
 type target struct{ path, kind string }
 
 func (c Config) claudeFile() target {
@@ -17,11 +16,8 @@ func (c Config) claudeFile() target {
 }
 func (c Config) codexFile() target { return target{filepath.Join(c.CodexDir, "AGENTS.md"), "codex"} }
 
-// codexOverride is what Codex reads in place of AGENTS.md. himem never edits it.
 func (c Config) codexOverride() string { return filepath.Join(c.CodexDir, "AGENTS.override.md") }
 
-// agentFiles returns the files of the installed agents, and what it skips. The Codex text comes
-// after the zsh files that make it true.
 func (c Config) agentFiles() (files []target, skipped []string) {
 	if files = c.zshFiles(); len(c.zshAgents()) == 0 {
 		files, skipped = nil, []string{"the zsh files: neither Codex nor OpenCode is installed"}
@@ -36,7 +32,6 @@ func (c Config) agentFiles() (files []target, skipped []string) {
 	return files, skipped
 }
 
-// everywhere returns each file that can hold an entry, also where the variables pointed before.
 func (c Config) everywhere(rec *record) (files []target) {
 	usual := c
 	usual.ClaudeDir, usual.CodexDir, usual.ZshDir = filepath.Join(c.Home, ".claude"), filepath.Join(c.Home, ".codex"), c.Home
@@ -61,14 +56,11 @@ func (c Config) everywhere(rec *record) (files []target) {
 	})
 }
 
-// edit is what install has to do to one file.
 type edit struct {
-	now, without content // as it is, and with an old entry taken out
-	entry        entry   // the new one
+	now, without content
+	entry        entry
 }
 
-// plan returns nil for a file that holds today's entry, and a leave for one that the person has to
-// correct first.
 func (c Config) plan(rec *record, file target) (*edit, error) {
 	mark := c.mark(file.kind)
 	now, err := read(file.path)
@@ -102,8 +94,6 @@ func (c Config) plan(rec *record, file target) (*edit, error) {
 	return &edit{now, without, entry{file.path, file.kind, without.exists, []byte(before), []byte(after)}}, nil
 }
 
-// takeOut returns what a file holds without the entry e: the text from before the edit if nobody
-// has changed the file since, and otherwise the text of now without the lines or hooks of e.
 func (c Config) takeOut(e entry, now content) (content, error) {
 	if !now.exists {
 		return now, nil
@@ -119,7 +109,6 @@ func (c Config) takeOut(e entry, now content) (content, error) {
 	if rest == now.text || e.Existed || strings.TrimSpace(rest) != strings.TrimSpace(before) {
 		return content{true, rest}, nil
 	}
-	// himem made the file, and nothing of the person's is in it. A link is the person's.
 	if info, err := os.Lstat(e.Path); err != nil || info.Mode().IsRegular() {
 		return content{}, err
 	}
@@ -129,8 +118,6 @@ func (c Config) takeOut(e entry, now content) (content, error) {
 	return content{true, rest}, nil
 }
 
-// clean takes one recorded entry out of its file. It fails if only an obstacle is in the way: the
-// record has to stay until the entry is out. It leaves an entry that the person has changed.
 func (c Config) clean(e entry) error {
 	now, err := read(e.Path)
 	if err != nil {
@@ -159,7 +146,6 @@ func (c Config) clean(e entry) error {
 	return nil
 }
 
-// nameLeft says where an entry still is that himem could not or must not take out.
 func (c Config) nameLeft(file target) (left bool) {
 	mark := c.mark(file.kind)
 	if now, err := read(file.path); err != nil || !mark.has(now.text) {
