@@ -189,6 +189,12 @@ If the installed version differs from the latest release or can't run, the scrip
 
 Even with the current version installed, the script runs `himem install` and `himem doctor`. This repairs missing shims and adds newly installed tools. The script on `main` parses stdout from the latest release, so changes to output prefixes must work across versions. It prints `Ready` only after the checks pass and at least one agent finds the shims.
 
+### What CI checks
+
+`go run ./tools/check` runs both sets of checks in order on a developer's Mac. The `ci` workflow starts them together on two Macs. The `race` job checks the modules and formatting, runs vet, builds without cgo and runs the short tests with the race detector. It also runs `govulncheck`. The `full` job runs all tests, including the scheduler simulation and the minute that a live server needs to settle.
+
+The required `test` check reads the two results and passes only if both jobs succeeded. It needs no checkout or permissions. The separate `guard` check still reads the entire history.
+
 ### How a release is made
 
 The [release workflow](../.github/workflows/release.yml) builds the same commit on macOS and Linux. Both use the Go version in `go.mod`. The packaging job checks the binary against each build's checksum. Passing those checksums as job outputs lets the next job check a downloaded artifact independently of its contents. Both builds still rely on the same Go toolchain.
