@@ -18,9 +18,11 @@ func (j *job) logReading(r mac.Reading) {
 	if j.firstReading == nil {
 		j.firstReading = &r
 		c.Free, c.LowestFree = r.Free, r.Free
+		c.CompressorShare = r.CompressorShare
 	}
 	c.LowestFree = min(c.LowestFree, r.Free)
 	c.SwapOut = r.SwapOut - j.firstReading.SwapOut
+	c.HighestCompressorShare = max(c.HighestCompressorShare, r.CompressorShare)
 	c.Pressure = max(c.Pressure, r.Pressure)
 	c.Thermal = max(c.Thermal, r.Thermal)
 }

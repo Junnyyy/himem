@@ -164,6 +164,8 @@ The [dashboard](../assets/top.svg) shows which commands are making progress, why
 
 Each entry keeps the last reason for a wait, the reason for the start, and the room himem saw when it decided. Comparing that room with the estimate separates a command that fit from one that started because waiting would not have helped. Entries from older versions lack the last two, so the summary counts their start reasons as unknown.
 
+An entry also keeps the [compressor's share](#pressure-heat-and-priority) of memory that isn't wired, at the start and at its highest. Free memory can't show how close macOS is to a warning, and the pressure level shows only that the warning came. himem [estimates the share](../internal/mac/machine.go) from two counters. Against `vm_stat` it read up to two points high. It doesn't affect scheduling, and `himem status --json` leaves it out because himem can't promise what an estimate from undocumented counters will mean on a later macOS.
+
 The summary separates cancellations, duplicate submissions, and signals that commonly stop servers from failures. A command counts as far below estimate if it used less than half its estimate and at least 1 GiB less. The report flags cases where other processes could explain the difference. An incomplete observation can't establish that a job used less than expected.
 
 The [beta guide](../BETA.md#send-feedback) lists what testers share. A plain command argument can contain a password. Maintainers use `go run ./tools/reports add FILE` without opening the original. The tool leaves the original intact and saves a filtered copy under `~/himem-reports`.

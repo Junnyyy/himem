@@ -3,6 +3,7 @@ package mac
 import (
 	"encoding/binary"
 	"fmt"
+	"math"
 	"os"
 	"sync"
 	"unsafe"
@@ -46,13 +47,14 @@ var ThermalNames = map[uint64]string{
 }
 
 type Reading struct {
-	Free         sched.Bytes
-	FreeAtNormal sched.Bytes
-	SwapOut      sched.Bytes
-	Pressure     uint32
-	Thermal      uint64
-	ThermalKnown bool
-	ticks        [4]uint32 // PROCESSOR_CPU_LOAD_INFO: user, system, idle, nice
+	Free            sched.Bytes
+	FreeAtNormal    sched.Bytes
+	SwapOut         sched.Bytes
+	Pressure        uint32
+	CompressorShare int // percent of the memory that isn't wired, 0 if unknown
+	Thermal         uint64
+	ThermalKnown    bool
+	ticks           [4]uint32 // PROCESSOR_CPU_LOAD_INFO: user, system, idle, nice
 }
 
 func (r Reading) BusySince(prev Reading) float64 {
@@ -103,7 +105,34 @@ func ReadMachine() (Reading, error) {
 		return r, err
 	}
 	r.Thermal, r.ThermalKnown = thermal()
+	r.CompressorShare = readCompressorShare()
 	return r, nil
+}
+
+func readCompressorShare() int {
+	level, err := unix.SysctlUint32("kern.memorystatus_level")
+	if err != nil {
+		return 0
+	}
+	wired, err := pageCount("vm.page_wired_count")
+	if err != nil {
+		return 0
+	}
+	memory, err := unix.SysctlUint64("hw.memsize")
+	if err != nil {
+		return 0
+	}
+	return compressorShare(level, wired, memory/uint64(os.Getpagesize()))
+}
+
+// level is the percent of all pages that are neither wired nor in the compressor, rounded down.
+// A share below 1 becomes 1, because 0 means unknown.
+func compressorShare(level, wired uint32, total uint64) int {
+	unwired := float64(total) - float64(wired)
+	if level > 100 || unwired <= 0 {
+		return 0
+	}
+	return int(min(100, max(1, math.Round(100-float64(level)*float64(total)/unwired))))
 }
 
 // pageCount reads a counter that is four or eight bytes wide, depending on its name.

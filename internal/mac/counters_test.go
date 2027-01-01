@@ -7,6 +7,26 @@ import (
 	"github.com/Junnyyy/himem/internal/sched"
 )
 
+func TestCompressorShare(t *testing.T) {
+	for _, c := range []struct {
+		name  string
+		level uint32
+		wired uint32
+		want  int
+	}{
+		{"half of what isn't wired", 40, 200, 50},
+		{"nothing wired", 30, 0, 70},
+		{"almost nothing compressed", 80, 200, 1},
+		{"a level from before the wired count rose", 90, 200, 1},
+		{"everything wired", 0, 1000, 0},
+		{"a level that isn't a percent", 101, 0, 0},
+	} {
+		if got := compressorShare(c.level, c.wired, 1000); got != c.want {
+			t.Errorf("%s: %d%%, want %d%%", c.name, got, c.want)
+		}
+	}
+}
+
 func TestCounterArithmetic(t *testing.T) {
 	for _, c := range []struct {
 		pressure uint32

@@ -73,6 +73,26 @@ func TestTheLogHoldsTheLastMomentsOfARun(t *testing.T) {
 	}
 }
 
+func TestTheLogHoldsTheCompressorShare(t *testing.T) {
+	for name, c := range map[string]struct {
+		shares         []int
+		first, highest int
+	}{
+		"it rose and fell":          {[]int{30, 58, 41}, 30, 58},
+		"macOS gave none at first":  {[]int{0, 35}, 0, 35},
+		"macOS stopped giving them": {[]int{35, 0}, 35, 35},
+		"macOS never gave one":      {[]int{0, 0}, 0, 0},
+	} {
+		var j job
+		for _, share := range c.shares {
+			j.logReading(mac.Reading{CompressorShare: share})
+		}
+		if j.log.CompressorShare != c.first || j.log.HighestCompressorShare != c.highest {
+			t.Errorf("%s: %d%% at the start and %d%% at most", name, j.log.CompressorShare, j.log.HighestCompressorShare)
+		}
+	}
+}
+
 func TestTheLogLeavesOutWhatAnIdleHelperSaw(t *testing.T) {
 	now := time.Now()
 	s := server{jobs: map[int]*job{}}

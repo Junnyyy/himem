@@ -77,5 +77,22 @@ func TestMachine(t *testing.T) {
 	if !(busy > 0 && busy <= 1) {
 		t.Errorf("CPU busy share %g", busy)
 	}
+	out, err = exec.Command("/usr/bin/vm_stat").Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	pages := func(name string) (n float64) {
+		_, rest, _ := strings.Cut(string(out), "Pages "+name+":")
+		if _, err := fmt.Sscan(rest, &n); err != nil {
+			t.Fatal(name, err)
+		}
+		return n
+	}
+	held := pages("occupied by compressor")
+	share := 100 * held / (held + pages("free") + pages("speculative") + pages("active") + pages("inactive"))
+	if off := float64(after.CompressorShare) - share; after.CompressorShare == 0 || off < -5 || off > 10 {
+		t.Errorf("compressor share %d%%, vm_stat %.1f%%", after.CompressorShare, share)
+	}
+	t.Logf("compressor share %d%%, vm_stat %.1f%%", after.CompressorShare, share)
 	t.Logf("free %d, swapped out %d, pressure %d, thermal %d, busy %.3f", after.Free, after.SwapOut, after.Pressure, after.Thermal, busy)
 }
