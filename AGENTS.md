@@ -6,7 +6,7 @@ CI splits that command between `race` and `full`. Keep the required check named 
 
 Update the [design](docs/design.md) in the same commit as a behavior change. For a user-visible change, update the [feature map](.agents/skills/verify/features/README.md) in that commit too. Follow the [lab guide](.agents/skills/verify/SKILL.md) to try the built CLI. Check the package's `AGENTS.md` for local constraints.
 
-Keep project skills in `.agents/skills`, where Codex lists them. Claude Code lists only `.claude/skills`, so in Claude Code open their `SKILL.md` by path.
+Keep project skills in `.agents/skills`, where Codex lists them. Claude Code lists only `.claude/skills`, which links there.
 
 ## Tester reports
 
