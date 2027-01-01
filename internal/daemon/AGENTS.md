@@ -17,3 +17,4 @@ Run `go test -race -count=1 ./internal/daemon` outside the command sandbox. It c
 - A test that advances time must step to `server.next`. A sample more than a second later counts as missed.
 - Send value copies to the bounded log channel. Compaction keeps 2,000 entries, with up to 63 more between compactions. The scheduler must never wait for disk writes to `runs.jsonl`. Durations use nanoseconds and memory uses bytes. Exclude `Incomplete` rows from calibration.
 - Name temporary replacements `<destination>.himem-<digits>`, including private FIFOs, so uninstall recognizes them.
+- When a sample is late, keep what it measured. CPU time used in the gap shows that a job is busy, and CPU time not used shows nothing. Four fixes that discarded the gap, held the old demand or added a time limit each made a busy build look idle or kept cores that were free. Test a change with gaps of uneven length, two gaps close together, work only during gaps, and an idle job.
