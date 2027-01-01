@@ -134,17 +134,17 @@ type agent struct {
 
 type task struct {
 	Job
-	command, family string
-	kind            kind
-	agent           *agent
-	cost            cost
-	length          float64
-	done            float64
-	grownTo         Bytes
-	before          float64
-	elsewhere       float64
-	position        int
-	overtaken       int
+	keys      Keys
+	kind      kind
+	agent     *agent
+	cost      cost
+	length    float64
+	done      float64
+	grownTo   Bytes
+	before    float64
+	elsewhere float64
+	position  int
+	overtaken int
 }
 
 func (t *task) server() bool          { return t.agent == nil }
@@ -176,7 +176,7 @@ type world struct {
 	agents  []*agent
 	tasks   []*task
 	scratch []Job
-	history map[string]Record
+	history History
 	turns   Turns
 	pids    int
 	heat    float64
@@ -188,7 +188,7 @@ type world struct {
 
 func simulate(sc scenario, a arm, seed uint64) outcome {
 	random := func(stream int) *rand.Rand { return rand.New(rand.NewPCG(seed, uint64(stream))) }
-	w := &world{scenario: sc, arm: a, person: random(0), history: map[string]Record{}}
+	w := &world{scenario: sc, arm: a, person: random(0), history: NewHistory()}
 	for i, s := range sc.sessions {
 		for n := range max(1, s.subagents[1]) {
 			a := &agent{Rand: random(1 + 100*i + n), session: i, project: strconv.Itoa((i + n) % 3), built: map[string]float64{}}
@@ -201,7 +201,7 @@ func simulate(sc scenario, a arm, seed uint64) outcome {
 	if sc.servers != noServers {
 		server := kind{name: "server", shape: ramp(5e-6), cores: map[servers]float64{busyServers: 0.3}[sc.servers]}
 		for range 2 {
-			w.submit(&task{command: "server", family: "server", kind: server, cost: cost{0.9, 1e6}, length: 1})
+			w.submit(&task{kind: server, cost: cost{0.9, 1e6}, length: 1})
 		}
 	}
 	for ; w.now < simTime; w.now += step {
@@ -251,7 +251,7 @@ func (w *world) draw(a *agent) *task {
 	}
 	a.built[family] = w.now
 
-	t := &task{command: family, family: family, kind: k, agent: a, cost: k.partial, length: 1}
+	t := &task{kind: k, agent: a, cost: k.partial, length: 1}
 	t.Delegates = k.elsewhere > 0
 	if !w.arrival {
 		t.Session = strconv.Itoa(a.session)
@@ -259,12 +259,11 @@ func (w *world) draw(a *agent) *task {
 	if full || !built {
 		t.cost = k.full
 	}
-	if !built {
-		t.command, t.family = "first "+t.command, "first "+t.family
-	}
+	command := family
 	if isNew {
-		t.command += " " + strconv.Itoa(w.pids)
+		command += " " + strconv.Itoa(w.pids)
 	}
+	t.keys = KeysOf(!built || isNew, command, family)
 	if failure < 0.2 {
 		t.length = 0.1 + 4*failure
 	}
@@ -362,8 +361,7 @@ func (w *world) finish(t *task) {
 	end := at(w.now + step)
 	run := Run{Peak: t.Highest, Elsewhere: gb(t.elsewhere), Cores: t.kind.cores, Duration: end.Sub(t.Started), Clean: t.length == 1}
 	m := Machine{RAM: gb(airRAM), CPUs: airCores}
-	w.history[t.command] = w.history[t.command].Add(run, m, end)
-	w.history["family "+t.family] = w.history["family "+t.family].Add(run, m, end)
+	w.history.Learn(t.keys, run, m, end)
 	w.finished++
 	w.work += t.done
 	w.report(t, w.now+step-seconds(t.Started))
@@ -414,14 +412,9 @@ func (w *world) decide(m Machine, unexplained float64) {
 	tasks := map[int]*task{}
 	for i, t := range w.tasks {
 		if t.Waiting() {
-			r, first := w.history[t.command], w.history["first "+t.command]
-			if len(r.Runs) > 0 {
-				r = r.Raised(first, s.Now)
-			} else if len(first.Runs) > 0 {
-				r = first
-			}
-			t.Estimate = expect(m, r, w.history["family "+t.family], s.Now)
-			t.High = r.Highest(m, s.Now)
+			command, family := w.history.withFirstRuns(t.keys.Command, s.Now), w.history.withFirstRuns(t.keys.Family, s.Now)
+			t.Estimate = expect(m, command, family, s.Now)
+			t.High = command.Highest(m, s.Now)
 			if w.adjust != nil {
 				w.adjust(s, &t.Job)
 			}
