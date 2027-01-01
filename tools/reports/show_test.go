@@ -101,17 +101,28 @@ func TestShowSaysWhatAnOlderHimemDidNotLog(t *testing.T) {
 	blank := at(time.Second, "go vet", 0, time.Minute)
 	full := at(2*time.Second, "go build", 0, time.Minute)
 	full.Pressure, full.Free, full.LowestFree = 1, 3*sched.GiB, 2*sched.GiB
-	_, _, store, name := added(t, reportText(t, made, nil, "", old, blank, full))
+	traced := full
+	traced.Submitted = full.Submitted.Add(time.Second)
+	traced.Elsewhere, traced.CompressorShare, traced.HighestCompressorShare = 3*sched.GiB/2, 31, 58
+	missed := full
+	missed.Submitted, missed.Incomplete = traced.Submitted.Add(time.Second), true
+	_, _, store, name := added(t, reportText(t, made, nil, "", old, blank, full, traced, missed))
 
 	var got []string
 	for _, line := range strings.Split(strings.TrimSpace(shown(t, store, name, "29 Dec 15:00")), "\n")[1:] {
-		got = append(got, strings.Join(strings.Fields(line)[7:13], " "))
+		got = append(got, strings.Join(strings.Fields(line)[7:17], " "))
 	}
-	want := []string{"- - - normal nominal -", "6.0 - - - - -", "6.0 2.0 0.0 normal nominal no"}
+	want := []string{
+		"- - - - - - - normal nominal -",
+		"6.0 - - - - - - - - -",
+		"6.0 0.0 3.0 2.0 - - 0.0 normal nominal no",
+		"6.0 1.5 3.0 2.0 31 58 0.0 normal nominal no",
+		"6.0 - 3.0 2.0 - - 0.0 normal nominal no",
+	}
 	if !slices.Equal(got, want) {
 		t.Errorf("got %q, want %q", got, want)
 	}
-	if got := shown(t, store, name, ""); !strings.Contains(got, "2 of the 3 commands that ran have no record of free memory, swap, or slowdown") {
+	if got := shown(t, store, name, ""); !strings.Contains(got, "2 of the 5 commands that ran have no record of free memory, swap, or slowdown") {
 		t.Error(got)
 	}
 

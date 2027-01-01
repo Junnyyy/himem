@@ -172,7 +172,7 @@ The [beta guide](../BETA.md#send-feedback) lists what testers share. A plain com
 
 - The [filter](../tools/reports/scrub.go) keeps numbers and known words. It replaces other words with consistent labels such as `word3`. The filter splits command words only at spaces and colons. It treats a hyphenated password as one word even if part of it is a tool name.
 - Text fields without a rule stay empty. All timestamps use one fixed offset before the tool removes the time zone. Durations stay correct across daylight saving changes.
-- `go run ./tools/reports show NAME` lists failed checks and the five longest waits alongside concurrent work. Add a time such as `"29 Dec 15:00"` to see commands within 15 minutes of it. A dash means the version that logged the run didn't record that value.
+- `go run ./tools/reports show NAME` lists failed checks and the five longest waits alongside concurrent work. Add a time such as `"29 Dec 15:00"` to see commands within 15 minutes of it. `ELSEWHERE` is the largest fall in free memory that the growth of himem's own commands can't explain. A dash means unknown, usually because the version that logged the run didn't record that value.
 - `go run ./tools/reports show NAME replay` prints [totals of a replay](#replaying-a-report).
 
 Even the filtered copy describes a tester's day. The [Git guard](../.githooks/guard) checks the proposed tree before a commit and the history before a push. CI checks pushed history again. The guard can miss fragments, UTF-16 text, commit messages, and pull request descriptions. Use [only totals](../AGENTS.md#tester-reports) in commit messages and pull requests.

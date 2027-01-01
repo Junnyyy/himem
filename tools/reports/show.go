@@ -226,11 +226,18 @@ func timeline(out io.Writer, runs []entry, made time.Time, when string) error {
 		return nil
 	}
 	w := tabwriter.NewWriter(out, 0, 0, 2, ' ', 0)
-	fmt.Fprintln(w, "SUBMITTED\tWAITED\tRAN\tEXIT\tEXPECTED GB\tHIGHEST GB\tLOWEST FREE GB\tSWAP GB\tPRESSURE\tTHERMAL\tSLOWED\tWAITED FOR\tSTARTED\tROOM GB\tCOMMAND")
+	fmt.Fprintln(w, "SUBMITTED\tWAITED\tRAN\tEXIT\tEXPECTED GB\tHIGHEST GB\tELSEWHERE GB\tFREE AT START GB\tLOWEST FREE GB\tCOMPRESSOR AT START %\tHIGHEST COMPRESSOR %\tSWAP GB\tPRESSURE\tTHERMAL\tSLOWED\tWAITED FOR\tSTARTED\tROOM GB\tCOMMAND")
 	for _, e := range near {
 		fmt.Fprintln(w, strings.Join(e.row(), "\t"))
 	}
 	return w.Flush()
+}
+
+func percent(share int) string {
+	if unknown := share == 0; unknown {
+		return "-"
+	}
+	return fmt.Sprint(share)
 }
 
 func exitCode(exit int) string {
@@ -241,7 +248,8 @@ func exitCode(exit int) string {
 }
 
 func (e entry) row() []string {
-	expected, ran, exit, peak, free, swap := gb(e.Estimate.Memory), length(e.Duration), exitCode(e.Exit), gb(e.Peak), gb(e.LowestFree), gb(e.SwapOut)
+	expected, ran, exit, peak := gb(e.Estimate.Memory), length(e.Duration), exitCode(e.Exit), gb(e.Peak)
+	elsewhere, free, lowest, swap := gb(e.Elsewhere), gb(e.Free), gb(e.LowestFree), gb(e.SwapOut)
 	pressure, thermal, slowed, reason := mac.PressureNames[e.Pressure], mac.ThermalNames[e.Thermal], "no", string(e.Reason)
 	if e.Unscheduled {
 		expected = "unscheduled"
@@ -250,13 +258,16 @@ func (e entry) row() []string {
 		peak = "-"
 	}
 	if !readMemory(e.Run) {
-		free, swap, slowed = "-", "-", "-"
+		elsewhere, free, lowest, swap, slowed = "-", "-", "-", "-", "-"
+	}
+	if e.Incomplete && e.Elsewhere == 0 {
+		elsewhere = "-"
 	}
 	if e.Pressure == 0 {
 		thermal = ""
 	}
 	if e.Stopped {
-		ran, exit, peak, free, swap = "never", "-", "-", "-", "-"
+		ran, exit, peak, elsewhere, free, lowest, swap = "never", "-", "-", "-", "-", "-", "-"
 	}
 	if e.unfinished {
 		exit, slowed = "-", "no"
@@ -274,7 +285,8 @@ func (e entry) row() []string {
 	if e.StartRoom == 0 {
 		room = "-"
 	}
-	return []string{e.Submitted.Format(stamp), length(e.Wait), ran, exit, expected, peak, free, swap,
+	return []string{e.Submitted.Format(stamp), length(e.Wait), ran, exit, expected, peak, elsewhere, free, lowest,
+		percent(e.CompressorShare), percent(e.HighestCompressorShare), swap,
 		cmp.Or(pressure, "-"), cmp.Or(thermal, "-"), slowed, reason, started, room, e.Command}
 }
 
