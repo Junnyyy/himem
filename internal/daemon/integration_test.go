@@ -87,7 +87,7 @@ func TestCommands(t *testing.T) {
 			hash.Write([]byte(root))
 			for _, arg := range []string{"block", "hold", "orphan", "nested", "send", "receive"} {
 				k := h.identify(int64(hash.Sum64()&caller.ProjectMask), root, []string{"make", arg})
-				h.learn(k, sched.Run{Peak: 1 << 44, Clean: true, Duration: time.Minute}, sched.Machine{}, time.Now())
+				h.Learn(k, sched.Run{Peak: 1 << 44, Clean: true, Duration: time.Minute}, sched.Machine{}, time.Now())
 				delete(h.Seen, k.Folder)
 			}
 			must(t, replace(root+"/history.json", h))

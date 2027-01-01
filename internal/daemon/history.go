@@ -5,10 +5,8 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"io"
-	"maps"
 	"os"
 	"path/filepath"
-	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -21,20 +19,19 @@ import (
 
 type history struct {
 	Version int
-	Records map[string]sched.Record
-	Seen    map[string]time.Time
-	Places  map[string]place `json:",omitempty"`
+	sched.History
+	Places map[string]place `json:",omitempty"`
 }
 
 func loadHistory(path string) history {
 	var h history
 	if !readJSON(path, &h) || h.Version != 1 || h.Records == nil || h.Seen == nil {
-		h = history{Version: 1, Records: make(map[string]sched.Record), Seen: make(map[string]time.Time)}
+		h = history{Version: 1, History: sched.NewHistory()}
 	}
 	if h.Places == nil {
 		h.Places = make(map[string]place)
 	}
-	h.prune(time.Now())
+	h.Prune(time.Now())
 	return h
 }
 
@@ -77,94 +74,17 @@ func writeAtomic(path string, data []byte) error {
 	return os.Rename(f.Name(), path)
 }
 
-type keys struct {
-	Command, Family, Folder string
-	Server                  bool
-}
-
 func digest(s string) string {
 	h := sha256.Sum256([]byte(s))
 	return hex.EncodeToString(h[:16])
 }
 
-func (h history) identify(project int64, dir string, argv []string) keys {
+func (h history) identify(project int64, dir string, argv []string) sched.Keys {
 	prefix := strconv.FormatInt(project, 16) + "\x00"
 	command := digest(prefix + filepath.Base(argv[0]) + "\x00" + strings.Join(argv[1:], "\x00"))
 	folder := digest(dir + "\x00" + command)
-	class := "first/"
-	if _, seen := h.Seen[folder]; seen {
-		class = "again/"
-	}
-	family := caller.Family(argv)
-	return keys{class + command, class + "family/" + digest(prefix+family), folder, caller.Serves(argv)}
-}
-
-func (h history) estimate(k keys, m sched.Machine, now time.Time) (sched.Estimate, sched.Bytes) {
-	cmd, family := h.withFirstRuns(k.Command, now), h.withFirstRuns(k.Family, now)
-	return sched.Expect(m, cmd, family, now), cmd.Highest(m, now)
-}
-
-func (h history) withFirstRuns(key string, now time.Time) sched.Record {
-	r := h.Records[key]
-	first := h.Records[firstRuns(key)]
-	if len(r.Runs) == 0 && len(first.Runs) > 0 {
-		return first.Raised(r, now)
-	}
-	return r.Raised(first, now)
-}
-
-func firstRuns(key string) string {
-	if later, ok := strings.CutPrefix(key, "again/"); ok {
-		return "first/" + later
-	}
-	return key
-}
-
-func (h history) learn(k keys, run sched.Run, m sched.Machine, now time.Time) {
-	h.Seen[k.Folder] = now
-	taught := []string{k.Command}
-	if !run.Served {
-		taught = append(taught, k.Family)
-	}
-	for _, key := range taught {
-		if failed := !run.Clean && !run.Served; failed && len(h.Records[key].Runs) == 0 {
-			if first := firstRuns(key); len(h.Records[first].Runs) > 0 {
-				key = first
-			}
-		}
-		if r := h.Records[key].Add(run, m, now); len(r.Peaks) > 0 {
-			h.Records[key] = r
-		}
-	}
-	if max(len(h.Records), len(h.Seen)) > maxRecords*5/4 {
-		h.prune(now)
-	}
-}
-
-const (
-	maxRecords  = 2000
-	forgetAfter = 30 * 24 * time.Hour
-)
-
-func (h history) prune(now time.Time) {
-	forget(h.Seen, now, func(at time.Time) time.Time { return at })
-	forget(h.Records, now, func(r sched.Record) (last time.Time) {
-		for _, p := range r.Peaks {
-			if p.At.After(last) {
-				last = p.At
-			}
-		}
-		return last
-	})
-}
-
-func forget[V any](m map[string]V, now time.Time, used func(V) time.Time) {
-	maps.DeleteFunc(m, func(_ string, v V) bool { return now.Sub(used(v)) > forgetAfter })
-	if len(m) <= maxRecords {
-		return
-	}
-	keys := slices.SortedFunc(maps.Keys(m), func(a, b string) int { return used(m[a]).Compare(used(m[b])) })
-	for _, key := range keys[:len(m)-maxRecords] {
-		delete(m, key)
-	}
+	_, seen := h.Seen[folder]
+	k := sched.KeysOf(!seen, command, digest(prefix+caller.Family(argv)))
+	k.Folder, k.Server = folder, caller.Serves(argv)
+	return k
 }

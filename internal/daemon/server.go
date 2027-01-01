@@ -17,7 +17,7 @@ import (
 
 type job struct {
 	state.Job
-	keys                keys
+	keys                sched.Keys
 	samples             samples
 	children            map[int]child
 	external            bool

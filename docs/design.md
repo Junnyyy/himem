@@ -85,7 +85,7 @@ Jobs within the small-job allowance can't block the head. Neither can a settled 
 
 ### What a command is expected to need
 
-[History](../internal/daemon/history.go) groups commands by project, tool, and arguments. Git worktrees share two records for a command, one for first runs in a folder and one for repeats. Even a failed first build may have compiled the whole project. Repeats still count its peak, so one incremental build can't hide the cost of rebuilding after a rebase.
+[History](../internal/sched/history.go) groups commands by project, tool, and arguments. Git worktrees share two records for a command, one for first runs in a folder and one for repeats. Even a failed first build may have compiled the whole project. Repeats still count its peak, so one incremental build can't hide the cost of rebuilding after a rebase.
 
 The [estimates](../internal/sched/estimate.go) below are *uncalibrated*. They come from simulations and haven't been tested on a 16 GB MacBook Air. A 16 GB Mac with ten cores gives an unknown command an estimate of 3 GiB and 7.5 cores.
 

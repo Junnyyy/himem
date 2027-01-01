@@ -70,7 +70,7 @@ func (s *server) finish(j *job, now time.Time) {
 	run := j.outcome(now, unseen, s.machine.Machine)
 	s.record(j, now, run)
 	if !j.Waiting() && !j.unscheduled && !j.samples.missed && j.keys.Command != "" {
-		s.history.learn(j.keys, run, s.machine.Machine, now)
+		s.history.Learn(j.keys, run, s.machine.Machine, now)
 		s.saveHistory = true
 		for _, other := range s.jobs {
 			if other.Waiting() && other.keys.Command != "" {
@@ -87,7 +87,7 @@ func (s *server) finish(j *job, now time.Time) {
 }
 
 func (s *server) expect(j *job, now time.Time) {
-	j.Estimate, j.High = s.history.estimate(j.keys, s.machine.Machine, now)
+	j.Estimate, j.High = s.history.Estimate(j.keys, s.machine.Machine, now)
 	j.log.Estimate = j.Estimate
 }
 

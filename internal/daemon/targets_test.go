@@ -36,7 +36,7 @@ func TestTargets(t *testing.T) {
 	h, hash := loadHistory(""), fnv.New64a()
 	hash.Write([]byte(root))
 	k := h.identify(int64(hash.Sum64()&caller.ProjectMask), root, append([]string{"make"}, busyLoop...))
-	h.learn(k, sched.Run{Peak: 20 * sched.MiB, Cores: 0.5, Clean: true, Duration: time.Minute}, sched.Machine{}, time.Now())
+	h.Learn(k, sched.Run{Peak: 20 * sched.MiB, Cores: 0.5, Clean: true, Duration: time.Minute}, sched.Machine{}, time.Now())
 	delete(h.Seen, k.Folder)
 	must(t, replace(root+"/history.json", h))
 	l.start()
