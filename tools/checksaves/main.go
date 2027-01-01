@@ -70,22 +70,8 @@ func instrument(source, dest string) error {
 	if err != nil {
 		return err
 	}
-	for node := range ast.Preorder(file) {
-		call, ok := node.(*ast.CallExpr)
-		if !ok {
-			continue
-		}
-		name := types.ExprString(call.Fun)
-		i := 0
-		switch name {
-		case "os.Stat", "os.Lstat", "os.ReadFile", "os.Remove", "filepath.EvalSymlinks", "unix.Stat", "unix.Access", "unix.Clonefile":
-		case "os.Rename", "unix.RenamexNp":
-			call.Args[0] = observe(name+" source", call.Args[0])
-			i = 1
-		default:
-			continue
-		}
-		call.Args[i] = observe(name, call.Args[i])
+	for _, decl := range file.Decls {
+		instrumentCalls(decl)
 	}
 	var out bytes.Buffer
 	if err := format.Node(&out, files, file); err != nil {
@@ -95,6 +81,30 @@ func instrument(source, dest string) error {
 		out.WriteString("\nvar beforeFileOp = func(op, path string) string { return path }\n")
 	}
 	return os.WriteFile(dest, out.Bytes(), 0o600)
+}
+
+func instrumentCalls(decl ast.Decl) {
+	fn, _ := decl.(*ast.FuncDecl)
+	for node := range ast.Preorder(decl) {
+		call, ok := node.(*ast.CallExpr)
+		if !ok {
+			continue
+		}
+		name := types.ExprString(call.Fun)
+		i := 0
+		switch name {
+		case "os.Stat", "os.Lstat", "os.ReadFile", "os.Remove", "filepath.EvalSymlinks", "unix.Stat", "unix.Access", "unix.Clonefile":
+		case "os.Rename", "unix.RenamexNp":
+			if fn != nil && fn.Name.Name == "finishSwap" {
+				name += " recovery"
+			}
+			call.Args[0] = observe(name+" source", call.Args[0])
+			i = 1
+		default:
+			continue
+		}
+		call.Args[i] = observe(name, call.Args[i])
+	}
 }
 
 func observe(op string, path ast.Expr) ast.Expr {
