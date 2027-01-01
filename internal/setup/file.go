@@ -37,7 +37,7 @@ func read(path string) (content, error) {
 				continue
 			}
 			if _, err := os.Stat(at); err != nil {
-				return content{}, fmt.Errorf("%s is a link to something that is missing", at)
+				return content{}, fmt.Errorf("%s is a link to something that is missing", shownPath(at))
 			}
 			return content{}, nil
 		}
@@ -46,7 +46,7 @@ func read(path string) (content, error) {
 		return content{}, err
 	}
 	if !info.Mode().IsRegular() {
-		return content{}, fmt.Errorf("%s is not a regular file", path)
+		return content{}, fmt.Errorf("%s is not a regular file", shownPath(path))
 	}
 	data, err := os.ReadFile(path)
 	return content{exists: err == nil, text: string(data)}, err

@@ -177,6 +177,8 @@ To replace a file, himem exchanges it with the new file in one step. To delete a
 
 An interrupted run can leave `<name>.himem-<digits>` beside the original. This file can hold himem's new text, the previous file, or the only copy of a recent save. Check it before deleting it. Install and uninstall name these files outside `~/.himem` and leave them alone.
 
+When naming an invalid settings file or a recovery copy, himem quotes the path for zsh if the filename could make an agent mistake the message for a blocked command. The quoted path still names the same file.
+
 The installer assumes nobody deliberately swaps directories during an edit. On macOS, `go run ./tools/checksaves` tries an atomic editor save at each watched operation on a temporary Claude settings file. It checks the saved value after install, upgrade, and uninstall, including when setup stops.
 
 ### The install script

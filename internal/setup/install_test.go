@@ -897,10 +897,11 @@ func TestAFailedStepSaysWhatIsInPlace(t *testing.T) {
 
 func TestInstallNamesCompletedStepsWithoutADenial(t *testing.T) {
 	t.Parallel()
-	m := newMac(t, map[string]string{"sandbox/AGENTS.md": "# Mine\n", ".claude/settings.json/x": ""})
+	m := newMac(t, map[string]string{"sandbox/AGENTS.md": "# Mine\n", "landlock/settings.json/x": ""})
 	m.CodexDir = m.Home + "/sandbox"
+	m.ClaudeDir = m.Home + "/landlock"
 	err := m.Install()
-	if err == nil || !strings.Contains(err.Error(), "Install stopped at ~/.claude/settings.json") {
+	if err == nil || !strings.Contains(err.Error(), "Install stopped at "+m.short(m.claudeFile().path)) {
 		t.Fatalf("install gave %v", err)
 	}
 	for _, text := range []string{err.Error(), m.out.String()} {
