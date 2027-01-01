@@ -94,9 +94,13 @@ func TestAnInterruptedCallerStillRings(t *testing.T) {
 		t.Fatal(err)
 	}
 	// macOS interrupts a non-blocking open of a FIFO only while something else opens the same FIFO.
+	const readers = 4
+	if runtime.GOMAXPROCS(0) < readers {
+		defer runtime.GOMAXPROCS(runtime.GOMAXPROCS(readers))
+	}
 	stop := make(chan struct{})
 	defer close(stop)
-	for range 4 {
+	for range readers {
 		go func() {
 			for {
 				select {
