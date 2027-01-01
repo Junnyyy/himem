@@ -326,3 +326,41 @@ func TestWhatAStoppedServerDoesNotShow(t *testing.T) {
 		t.Error("three servers speak for a fourth", e.Memory/sched.MiB)
 	}
 }
+
+func TestNothingStartsBesideAStalledJob(t *testing.T) {
+	start := time.Now()
+	stalled := &job{}
+	stalled.PID, stalled.Session = 41, "a"
+	stalled.Submitted, stalled.Place, stalled.Started = start, start, start
+	stalled.GrewAt, stalled.ProgressAt = start, start
+	next := &job{}
+	next.PID, next.Session = 42, "b"
+	next.Submitted, next.Place = start.Add(20*time.Second), start.Add(20*time.Second)
+	s := server{jobs: map[int]*job{41: stalled, 42: next}, replies: map[int]int{42: -1}}
+	s.machine.Machine = sched.Machine{RAM: 32 * sched.GiB, CPUs: 12}
+	next.Estimate = sched.Expect(s.machine.Machine, sched.Record{}, sched.Record{}, start)
+
+	usage := mac.Usage{Footprint: 2 * sched.GiB}
+	var swapped sched.Bytes
+	for at := 2 * time.Second; at <= time.Minute; at += 2 * time.Second {
+		now := start.Add(at)
+		usage.CPU += 100 * time.Millisecond
+		usage.Runnable += 150 * time.Millisecond
+		usage.PageIns += 20
+		swapped += 100 * sched.MiB
+		s.machine.update(now, mac.Reading{Free: 200 * sched.MiB, Pressure: mac.PressureCritical, SwapOut: swapped})
+		stalled.samples.observe(&stalled.Job, now, 12, []mac.Usage{usage})
+		if now.Before(next.Submitted) {
+			continue
+		}
+		s.schedule(now, []*job{stalled, next})
+		if !next.Waiting() {
+			t.Fatalf("a command that may need 4 GiB started as %q with 200 MiB free, %v after one that waits for its pages", next.Decision.Reason, at)
+		}
+	}
+
+	delete(s.jobs, 41)
+	if s.schedule(start.Add(62*time.Second), []*job{next}); next.Waiting() {
+		t.Error("nothing else runs, and it still waits")
+	}
+}

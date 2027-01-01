@@ -231,6 +231,22 @@ func TestSimulation(t *testing.T) {
 	t.Log("waits in s; over RAM and idle while a command waits in s per hour\n" + b.String())
 }
 
+func TestAStalledJobInvitesNoOthers(t *testing.T) {
+	if testing.Short() {
+		t.Skip("simulates many hours")
+	}
+	tellsStallsApart := himem.with("oracle", func(a *arm) { a.oracle = true })
+	full := slices.DeleteFunc(slices.Clone(scenarios), func(sc scenario) bool { return sc.person < 11 })
+	all := simulateAll([]arm{tellsStallsApart, himem}, full, manySeeds)
+	for k, sc := range full {
+		best, ours := perHour(all[0][k], overRAM), perHour(all[1][k], overRAM)
+		t.Logf("%s: %.0f s/h over RAM, and %.0f if himem could tell a stalled job from an idle one", sc.name, ours, best)
+		if ours > 1.1*best {
+			t.Errorf("%s: %.0f s/h over RAM, want at most %.0f", sc.name, ours, 1.1*best)
+		}
+	}
+}
+
 func TestARareLargeTestDoesNotHoldBackTheOthers(t *testing.T) {
 	if testing.Short() {
 		t.Skip("simulates many hours")
