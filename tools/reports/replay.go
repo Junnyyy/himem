@@ -83,7 +83,8 @@ type world struct {
 	spare  sched.Bytes
 }
 
-// replay runs the commands again in simulated time. Without a policy they start when the log says.
+func (w workload) replayAsLogged(s supply, sh shape) outcome { return w.replay(s, sh, nil, 0) }
+
 func (w workload) replay(s supply, sh shape, p policy, seed uint64) outcome {
 	known := sched.History{Records: maps.Clone(w.before.Records), Seen: map[string]time.Time{}}
 	r := &world{workload: w, supply: s, shape: sh, policy: p, known: known, next: map[int][]int{}, now: w.tasks[0].Submitted, free: w.edge}

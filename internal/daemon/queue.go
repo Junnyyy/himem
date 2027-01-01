@@ -261,7 +261,7 @@ func (s *server) snapshot(now time.Time, list []*job) sched.Snapshot {
 				continue
 			}
 		}
-		if j.unscheduled && j.Demand < .1 && !j.MayStall(s.machine.Machine, now) {
+		if j.unscheduled && j.Demand < .1 && !j.MayWaitForSwap(s.machine.Machine, now) {
 			continue
 		}
 		item := j.placed()

@@ -184,16 +184,15 @@ func (j Job) demand(now time.Time) float64 {
 }
 
 func (j Job) progressing(m Machine, now time.Time) bool {
-	return j.Delegates || now.Sub(later(j.Started, j.ProgressAt)) < recently || j.MayStall(m, now)
+	return j.Delegates || now.Sub(later(j.Started, j.ProgressAt)) < recently || j.MayWaitForSwap(m, now)
 }
 
-// A job that waits for swapped pages can use as little CPU as an idle one.
-func (j Job) MayStall(m Machine, now time.Time) bool {
+func (j Job) MayWaitForSwap(m Machine, now time.Time) bool {
 	return m.tight() && now.Sub(j.Started) < unproven && max(j.Highest, j.Footprint) > m.laneSize()
 }
 
 func (j Job) settledFor(m Machine, now time.Time) time.Duration {
-	if j.MayStall(m, now) {
+	if j.MayWaitForSwap(m, now) {
 		return -1
 	}
 	return j.flatFor(now)

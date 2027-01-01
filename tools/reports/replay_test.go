@@ -67,7 +67,7 @@ func logOfABusyDay(t *testing.T) []state.Run {
 		}
 		return plan
 	}
-	if o := w.replay(leftByApps, shapes[0], watch, 0); o.finished != len(w.tasks) {
+	if o := w.replay(leftByApps, assumedShapes[0], watch, 0); o.finished != len(w.tasks) {
 		t.Fatal("only", o.finished, "commands ended")
 	}
 	var log []state.Run
@@ -121,7 +121,7 @@ func TestReplayRepeatsWhatHimemDid(t *testing.T) {
 		}
 	}
 	all := tables(t, out)
-	if len(all) != len(shapes) {
+	if len(all) != len(assumedShapes) {
 		t.Fatal(out)
 	}
 	wait := all[0]["total wait, min"]
@@ -169,11 +169,11 @@ func TestReplayCountsWhatAClaimHoldsBackInVain(t *testing.T) {
 			Run: sched.Run{Peak: k.peak, Cores: 2, Duration: 100 * time.Second, Clean: true},
 		}}})
 	}
-	o := w.replay(supply{{now, 10 * sched.GiB}}, shapes[0], sched.Decide, 0)
+	o := w.replay(supply{{now, 10 * sched.GiB}}, assumedShapes[0], sched.Decide, 0)
 	if want := 7.0 * 99; o.waits[1] != 99*time.Second || o.unusedGBSeconds < 0.98*want || o.unusedGBSeconds > 1.02*want {
 		t.Errorf("the second command waited %s while %.0f GB-s were held back in vain, want 1m39s and %.0f", o.waits[1], o.unusedGBSeconds, want)
 	}
-	if o := w.replay(supply{{now, 10 * sched.GiB}}, shapes[0], noLimit, 0); o.unusedGBSeconds != 0 {
+	if o := w.replay(supply{{now, 10 * sched.GiB}}, assumedShapes[0], noLimit, 0); o.unusedGBSeconds != 0 {
 		t.Error("nothing waits, but it counts", o.unusedGBSeconds)
 	}
 }
@@ -184,13 +184,13 @@ func TestReplayFindsWhatAppsLeft(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s, busy := w.supply(shapes[0]), 0
+	s, busy := w.supply(assumedShapes[0]), 0
 	for _, r := range runs {
 		at := r.Submitted.Add(r.Wait)
 		if got, want := s.at(at), leftByApps.at(at); got < want-sched.GiB/2 || got > want+sched.GiB/2 {
 			t.Errorf("%s GB at %s, want %s", gb(got), at.Format(stamp), gb(want))
 		}
-		if w.held(shapes[0], at) > 2*sched.GiB {
+		if w.held(assumedShapes[0], at) > 2*sched.GiB {
 			busy++
 		}
 	}
@@ -213,7 +213,7 @@ func TestReplayTellsABolderPolicyApart(t *testing.T) {
 		s.Machine.Free += 4 * sched.GiB
 		return sched.Decide(s)
 	}
-	for _, sh := range shapes {
+	for _, sh := range assumedShapes {
 		s := w.supply(sh)
 		now, then := w.replay(s, sh, sched.Decide, 0), w.replay(s, sh, bolder, 0)
 		if a, b := minutes(w.waitsOf(now, everything)), minutes(w.waitsOf(then, everything)); b > 0.8*a {
@@ -240,7 +240,7 @@ func TestReplayEndsWithAPolicyThatStartsNothing(t *testing.T) {
 		t.Fatal(err)
 	}
 	never := func(sched.Snapshot) []sched.Decision { return nil }
-	o := w.replay(w.supply(shapes[0]), shapes[0], never, 0)
+	o := w.replay(w.supply(assumedShapes[0]), assumedShapes[0], never, 0)
 	if waits := w.waitsOf(o, everything); o.finished != 0 || waits[len(waits)-1] < longest {
 		t.Error("ended", o.finished, "longest wait", waits[len(waits)-1])
 	}

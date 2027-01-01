@@ -93,7 +93,7 @@ func replay(out io.Writer, r Report) error {
 		}
 	}
 	fmt.Fprintf(out, aboutReplay, replays, len(w.tasks)-cancelled, cancelled, w.leftOut, gb(w.edge))
-	for _, sh := range shapes {
+	for _, sh := range assumedShapes {
 		fmt.Fprintf(out, "\n%s\n", sh.name)
 		if err := w.compare(out, sh); err != nil {
 			return err
@@ -104,7 +104,7 @@ func replay(out io.Writer, r Report) error {
 
 func (w workload) compare(out io.Writer, sh shape) error {
 	s := w.supply(sh)
-	logged := w.replay(s, sh, nil, 0)
+	logged := w.replayAsLogged(s, sh)
 	for i, t := range w.tasks {
 		logged.waits[i] = t.Wait
 	}

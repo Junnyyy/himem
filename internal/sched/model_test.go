@@ -73,12 +73,11 @@ type session struct {
 	heavy            float64
 	subagents        [2]int
 	each             int
-	tests            tests
+	tests            testsAfterBuild
 	smallUntilRebase bool
 }
 
-// Run after each build, so that a command with little to build outlasts the peak of one that builds a lot.
-type tests struct {
+type testsAfterBuild struct {
 	cost
 	cores          float64
 	slowBuildShare float64
@@ -128,7 +127,7 @@ func besideThree(n int, s session) []session {
 }
 
 func runsTests(slowBuildShare, latePeakShare float64) session {
-	return session{kinds: []kind{cargoTest}, tests: tests{cost{1, 200}, 1.5, slowBuildShare, latePeakShare}}
+	return session{kinds: []kind{cargoTest}, tests: testsAfterBuild{cost{1, 200}, 1.5, slowBuildShare, latePeakShare}}
 }
 
 var scenarios = []scenario{
@@ -193,7 +192,7 @@ type task struct {
 	elsewhere float64
 	position  int
 	overtaken int
-	tests     tests
+	tests     testsAfterBuild
 	latePeak  bool
 }
 

@@ -130,8 +130,7 @@ type shape struct {
 	at   func(done float64) float64
 }
 
-// Logs of older versions hold only the peak of a run.
-var shapes = []shape{
+var assumedShapes = []shape{
 	{"IF MEMORY GROWS EVENLY FOR HALF OF A RUN", func(done float64) float64 { return min(1, max(0.05, 2*done)) }},
 	{"IF MEMORY JUMPS FROM 35% TO ITS PEAK NEAR THE END", func(done float64) float64 {
 		return max(0.35*min(1, max(0.05, 5*done)), min(1, 0.35+13*(done-0.85)))

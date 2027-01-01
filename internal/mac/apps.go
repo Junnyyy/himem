@@ -114,7 +114,8 @@ func appName(path string) string {
 }
 
 func executable(pid int) string {
-	var path [4 * unix.PathMax]byte // PROC_PIDPATHINFO_MAXSIZE
+	const procPIDPathInfoMaxSize = 4 * unix.PathMax
+	var path [procPIDPathInfoMaxSize]byte
 	n, _, _ := call(procPIDPath, uintptr(pid), uintptr(unsafe.Pointer(&path[0])), unsafe.Sizeof(path), 0, 0, 0)
 	if int32(n) <= 0 {
 		return ""
