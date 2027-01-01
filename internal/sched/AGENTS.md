@@ -3,7 +3,7 @@
 Run the [simulations](../../docs/design.md#what-the-simulation-says) without `-short`.
 
 ```sh
-go test -count=1 -v -run 'TestSimulation|TestAlternatives|TestOrders|TestARareLargeTest' ./internal/sched
+go test -count=1 -v -run 'TestSimulation|TestAlternatives|TestOrders|TestARareLargeTest|TestOneRunOfAFamily' ./internal/sched
 ```
 
 Compare throughput at equal time over RAM. A policy that allows more memory can finish more commands at the cost of more swapping. The [model](model_test.go) assumes command costs and swap penalties. It can't calibrate them.
@@ -17,6 +17,8 @@ go run ./tools/reports show NAME replay | diff -y -W 240 "$TMPDIR/before" -
 
 - Count the waits of commands still running when the simulation ends.
 - If an `arm` can't vary a constant, experiment in a copy of the package. Keep test switches out of the production code.
+- Judge a change to what himem guesses without history in `newProjects` too. In the other workloads, unknown commands soon run out. Keep `sizeSpread` above zero, or a guess from another project looks free.
+- A difference in time over RAM below about 10 seconds per hour can be noise at 48 seeds. Compare the same seeds and compute the standard error of the difference before you believe it.
 - Keep the memory limit in `simulateAll`. It raises the garbage collection target to 50 times the live heap. Without the limit, the tests used up to 9 GB on an 18-core Mac.
 - Keep `stalledShare` low enough that a job with one core drops below a tenth of a core. At 0.1 or more, the model no longer shows commands starting beside a stalled job.
 - Keep a job's start tag fixed. Otherwise short jobs from the same session can push a large build back indefinitely.

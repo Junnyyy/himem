@@ -1,6 +1,7 @@
 package sched
 
 import (
+	"hash/fnv"
 	"math"
 	"math/rand/v2"
 	"slices"
@@ -16,6 +17,7 @@ const (
 	hotCores = 8.1
 
 	stalledShare = 0.02 // of a job's cores, uncalibrated
+	sizeSpread   = 0.5  // standard deviation of the log of a peak from project to project, uncalibrated
 )
 
 type shape func(done float64) float64
@@ -57,6 +59,7 @@ var (
 	docker     = kind{"docker build", cost{0.05, 60}, cost{0.05, 20}, 0.5, 0.2, ramp(0.3), 0.5, 0, 1.5}
 	bundle     = kind{"next build", cost{3.0, 70}, cost{0.3, 6}, 0.3, 2, ramp(0.5), 1, 0, 0}
 	large      = kind{"large", cost{5.5, 90}, cost{5.5, 90}, 0.5, 6, ramp(0.5), 1, 0, 0}
+	halfCached = kind{"cargo test", cost{2.5, 40}, cost{0.1, 2}, 0.3, 6, lateLink, 1, 0.6, 0}
 	little     = kind{"little", cost{1.2, 15}, cost{1.2, 15}, 0.5, 1, ramp(0.5), 1, 0, 0}
 
 	mixed = []kind{xcodebuild, cargoBuild, vitest, pytest, tsc, playwright, lint, format, docker}
@@ -96,6 +99,7 @@ type scenario struct {
 	sessions []session
 	shape    shape
 	rebase   bool
+	move     float64 // seconds until every agent goes to a project that himem has not seen
 }
 
 var scenarios = []scenario{
@@ -111,6 +115,20 @@ var scenarios = []scenario{
 	{name: "burst, 80 % heavy", person: 8, sessions: besideBurst(subagents(0.8))},
 	{name: "all ramps linear", person: 8, servers: idleServers, sessions: lone(8, mixed...), shape: ramp(0.75)},
 	{name: "all ramps link late", person: 8, servers: idleServers, sessions: lone(8, mixed...), shape: lateLink},
+}
+
+var newProjects = []scenario{
+	{name: "8 GB, builds", person: 8, servers: idleServers, sessions: lone(8, mixed...), move: 1200},
+	{name: "11 GB, builds", person: 11, servers: idleServers, sessions: lone(8, mixed...), move: 1200},
+	{name: "6 GB, a rare large test", person: 6, sessions: append(lone(4, testsWithLarge(0.1)), lone(3, mixed...)...), move: 1200},
+	{name: "10 GB, half-cached tests", person: 10, sessions: append(lone(5, halfCached), lone(3, mixed...)...), move: 1200},
+}
+
+func testsWithLarge(share float64) kind {
+	return kind{
+		name: "go test", full: cost{7, 60}, partial: cost{0.1, 6}, fullShare: share,
+		cores: 4, shape: ramp(0.5), weight: 1, newArguments: 0.7,
+	}
 }
 
 type arm struct {
@@ -169,6 +187,7 @@ type world struct {
 	scenario
 	arm
 	outcome
+	seed    uint64
 	now     float64
 	person  *rand.Rand
 	apps    float64
@@ -188,7 +207,7 @@ type world struct {
 
 func simulate(sc scenario, a arm, seed uint64) outcome {
 	random := func(stream int) *rand.Rand { return rand.New(rand.NewPCG(seed, uint64(stream))) }
-	w := &world{scenario: sc, arm: a, person: random(0), history: NewHistory()}
+	w := &world{scenario: sc, arm: a, seed: seed, person: random(0), history: NewHistory()}
 	for i, s := range sc.sessions {
 		for n := range max(1, s.subagents[1]) {
 			a := &agent{Rand: random(1 + 100*i + n), session: i, project: strconv.Itoa((i + n) % 3), built: map[string]float64{}}
@@ -244,7 +263,11 @@ func (w *world) draw(a *agent) *task {
 	}
 	full, failure, isNew, noise := a.Float64() < k.fullShare, a.Float64(), a.Float64() < k.newArguments, math.Exp(0.12*a.NormFloat64())
 
-	family := k.name + " " + a.project
+	family, size := k.name+" "+a.project, 1.0
+	if w.move > 0 {
+		family += " " + strconv.Itoa(int(w.now/w.move))
+		size = w.sizeOf(family)
+	}
 	last, built := a.built[family]
 	if w.rebase {
 		full = math.Floor(last/1800) != math.Floor(w.now/1800)
@@ -270,9 +293,15 @@ func (w *world) draw(a *agent) *task {
 	if w.shape != nil {
 		t.kind.shape = w.shape
 	}
-	t.cost.peak *= noise
+	t.cost.peak *= noise * size
 	t.cost.work *= noise
 	return t
+}
+
+func (w *world) sizeOf(family string) float64 {
+	h := fnv.New64a()
+	h.Write([]byte(family))
+	return math.Exp(sizeSpread * rand.New(rand.NewPCG(w.seed, h.Sum64())).NormFloat64())
 }
 
 func byWeight(kinds []kind, x float64) kind {

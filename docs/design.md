@@ -99,13 +99,17 @@ The [estimates](../internal/sched/estimate.go) below are *uncalibrated*. They co
 |---|---|
 | No usable history | The smaller of 4 GiB and three sixteenths of RAM. CPU demand starts at three quarters of the cores. |
 | Earlier runs of this command | Use the higher of two values. Compare the highest peak in the last five clean runs with 75% of the 30-day peak. |
-| New arguments, at least three clean runs in the same family | Use the family's 30-day peak if it fits the unknown estimate. Otherwise use the highest recent peak if it exceeds that estimate. If only older runs were large, use the unknown estimate for both memory and CPU. |
+| New arguments, a clean run in the same family | Use the family's 30-day peak if it fits the unknown estimate. Otherwise use the highest recent peak if it exceeds that estimate. If only older runs were large, use the unknown estimate for both memory and CPU. |
 
-In the rebuild simulation, lowering the share of the 30-day peak from 75% to 50% increased time over RAM from 5 to 44 seconds per hour. Using the full peak cut throughput by 5.8% across workloads. A job can pass the head only if its full peak fits.
+In the rebuild simulation, lowering the share of the 30-day peak from 75% to 50% increased time over RAM from 5 to 44 seconds per hour. Using the full peak cut throughput by 5.9% across workloads. A job can pass the head only if its full peak fits.
 
-himem adds no margin to the initial peak estimate. In the simulation, multiplying it by `1 + 1/(2n)` after `n` recorded runs cut throughput by 8.0% on average without reducing time over RAM.
+himem adds no margin to the initial peak estimate. In the simulation, multiplying it by `1 + 1/(2n)` after `n` recorded runs cut throughput by 8.5% on average without reducing time over RAM.
 
 A family groups a tool and its subcommand or script within a project. For `go run`, the program matters too. A rare large test would otherwise make every new test in the family wait for its peak. When a run ends, himem updates estimates for waiting commands.
+
+One clean run is enough for a family's estimate. In the simulation, ignoring a family until its third clean run cut throughput by 1.2% across 16 workloads. It didn't measurably reduce time over RAM in any of them over 384 seeds. Until the third run, a job that outgrows its estimate claims at least as much as an unknown command.
+
+himem doesn't guess from other projects. With 8 GB of apps and [a new project every 20 minutes](#what-the-simulation-says), limiting an unknown command to the 30-day peak of its tool finished 5% more commands but raised time over RAM from 184 to 210 seconds per hour over 192 seeds. Lowering the unknown estimate from 3 to 1.5 GiB raised it to 411 seconds.
 
 A clean run normally exits with status zero. The following cases need different treatment.
 
@@ -166,7 +170,7 @@ Even the filtered copy describes a tester's day. The [Git guard](../.githooks/gu
 A [replay](../tools/reports/replay.go) starts a report's commands again in simulated time with the real `Decide`, `Expect`, and session turns. It puts the logged waits beside those of the current code, no limit, and one command at a time. To judge a change, compare the output before and after it.
 
 - **Arrivals.** An agent submits a command after an earlier one ends. The log has no session, so each command follows the same agent's command that had ended last. Replaying at the logged times instead would let waiting commands pile up that the agent would never have submitted together.
-- **Estimates.** The filter leaves only the first words of a command, but each logged estimate repeats the exact run times of the command's last runs. Those times tell apart commands that share their first words. The history starts empty and learns as commands end.
+- **Estimates.** The filter leaves only the first words of a command, but each logged estimate repeats the exact run times of the command's last runs. Those times tell apart commands that share their first words. The history starts empty and learns as commands end. All projects share one history for each family, so a replay can know more about a command in a new project than himem did. It can't test a guess from other projects.
 - **Memory of apps.** At each logged start, free memory plus what running commands held gives the memory that commands could use. The lowest free memory of each run corrects this between starts. Under a warning, free memory leaves out the file cache and stops falling, so such a reading can only lower the result.
 - **Memory of a command.** The log holds only the peak. One table assumes even growth over half of the run and the other a late jump, as in a link step. A change should win in both.
 
@@ -230,20 +234,22 @@ These checks happen after publication. A draft can still change, and a release c
 
 The [model](../internal/sched/model_test.go) simulates a 16 GB Mac with ten cores. It assumes costs for builds, swapping, and heat. Each of 12 workloads runs for two simulated hours with 48 seeds. The table shows hourly averages for three workloads. The two-command limit excludes development servers.
 
-While the simulated Mac is over RAM, a job shows 2% of its CPU demand. It waits for pages that macOS wrote to disk, and himem can't tell that wait from idleness. The 2% is *uncalibrated*. A process blocked on page faults from a file measured 0.10 to 0.13 cores for its one thread, and a fault can take longer on a Mac that is swapping. Without the [five-minute rule](#what-a-running-job-holds), the stalls raise himem's time over RAM in the second workload from 438 to 739 seconds per hour and cut its commands from 154 to 147.
+While the simulated Mac is over RAM, a job shows 2% of its CPU demand. It waits for pages that macOS wrote to disk, and himem can't tell that wait from idleness. The 2% is *uncalibrated*. A process blocked on page faults from a file measured 0.10 to 0.13 cores for its one thread, and a fault can take longer on a Mac that is swapping. Without the [five-minute rule](#what-a-running-job-holds), the stalls raise himem's time over RAM in the second workload from 431 to 745 seconds per hour and cut its commands from 155 to 147.
 
 | Workload | Per hour | No limit | Two at a time | himem |
 |---|---|---:|---:|---:|
-| Apps use 8 GB, idle servers | Commands finished | 56 | 275 | 214 |
-| | Seconds over RAM | 3,345 | 75 | 1 |
-| Apps use 11 GB, idle servers | Commands finished | 23 | 189 | 154 |
-| | Seconds over RAM | 3,583 | 1,820 | 438 |
-| Burst of subagents, half heavy | Commands finished | 31 | 165 | 175 |
-| | Seconds over RAM | 3,194 | 3 | 2 |
+| Apps use 8 GB, idle servers | Commands finished | 56 | 275 | 222 |
+| | Seconds over RAM | 3,345 | 75 | 0 |
+| Apps use 11 GB, idle servers | Commands finished | 23 | 189 | 155 |
+| | Seconds over RAM | 3,583 | 1,820 | 431 |
+| Burst of subagents, half heavy | Commands finished | 31 | 165 | 176 |
+| | Seconds over RAM | 3,194 | 3 | 1 |
 
 The fixed limit finishes more commands in eight of the twelve workloads. Reserving for a peak can leave memory unused and lengthen waits. But with 11 GB already in use and idle servers, two commands at a time exceed RAM for half the hour. Even one build can exceed the remaining memory.
 
-[Run the simulations](../internal/sched/AGENTS.md) to compare scheduling policies. The test of session order uses eight seeds. For ten simultaneous builds, taking turns cuts the other sessions' 95th percentile wait from 326 to 126 seconds. The session that submitted the builds waits longer, from 526 to 747 seconds at the same percentile.
+Projects stay the same in these workloads, so himem soon knows them. Four more workloads send every agent to a new project each 20 minutes. Peaks differ between projects by a factor with a log-normal spread of 0.5, which is *uncalibrated*. If the same script needed the same memory in every project, any guess from another project would look right.
+
+[Run the simulations](../internal/sched/AGENTS.md) to compare scheduling policies. The test of session order uses eight seeds. For ten simultaneous builds, taking turns cuts the other sessions' 95th percentile wait from 307 to 121 seconds. The session that submitted the builds waits longer, from 552 to 742 seconds at the same percentile.
 
 ## Targets
 
@@ -262,6 +268,6 @@ To repeat the first three checks on a quiet Mac, run `HIMEM_TARGETS=1 go test -c
 The simulation has two separate targets.
 
 - **Memory.** Stay within RAM at least 99% of the time for commands with history. Counting first runs too, himem missed the target in both workloads with 11 GB of apps. It stayed within RAM about 88% of the time in each.
-- **Waits.** During a burst, keep other sessions' 95th percentile wait at or below 60% of their wait in arrival order. The simulations gave 29% to 42%. The original target used the median, which was zero under both policies. The percentile target came after that first simulation.
+- **Waits.** During a burst, keep other sessions' 95th percentile wait at or below 60% of their wait in arrival order. The simulations gave 30% to 54%. The original target used the median, which was zero under both policies. The percentile target came after that first simulation.
 
 The measurements don't cover a fanless Mac, a 16 GB Mac, real memory exhaustion, or sustained heat. Tests use stand-ins for Docker, Bazel, Gradle, and Maven builds.

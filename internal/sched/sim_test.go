@@ -89,7 +89,7 @@ func marginOf(margin func(runs Bytes) float64) func(Machine, Record, Record, tim
 		if n == 0 {
 			n = Bytes(len(family.Runs))
 		}
-		if len(command.Runs) > 0 || n >= familyRuns {
+		if n > 0 {
 			e.Memory, e.Most = Bytes(float64(e.Memory)*margin(n)), Bytes(float64(e.Most)*margin(n))
 		}
 		return e
@@ -99,7 +99,7 @@ func marginOf(margin func(runs Bytes) float64) func(Machine, Record, Record, tim
 func unknownIs(memory Bytes, cores float64) func(Machine, Record, Record, time.Time) Estimate {
 	return func(m Machine, command, family Record, now time.Time) Estimate {
 		e := Expect(m, command, family, now)
-		if len(command.Runs) == 0 && len(family.Runs) < familyRuns {
+		if len(command.Runs) == 0 && len(family.Runs) == 0 {
 			e.Memory, e.Cores = max(memory, command.high(now)), cores
 			e.Most = e.Memory
 		}
@@ -262,11 +262,7 @@ func TestARareLargeTestDoesNotHoldBackTheOthers(t *testing.T) {
 	})
 	var mixes []scenario
 	for _, share := range []float64{0.02, 0.1} {
-		tests := kind{
-			name: "go test", full: cost{7, 60}, partial: cost{0.1, 6}, fullShare: share,
-			cores: 4, shape: ramp(0.5), weight: 1, newArguments: 0.7,
-		}
-		mixes = append(mixes, scenario{name: fmt.Sprintf("%.0f %% large", 100*share), person: 6, sessions: append(lone(4, tests), lone(3, mixed...)...)})
+		mixes = append(mixes, scenario{name: fmt.Sprintf("%.0f %% large", 100*share), person: 6, sessions: append(lone(4, testsWithLarge(share)), lone(3, mixed...)...)})
 	}
 	arms := []arm{twoAtOnce, fullPeak, himem}
 	all := simulateAll(arms, mixes, manySeeds)
@@ -282,6 +278,44 @@ func TestARareLargeTestDoesNotHoldBackTheOthers(t *testing.T) {
 		if got, limit := perHour(all[2][k], overRAM), 2*perHour(all[1][k], overRAM); got > limit {
 			t.Errorf("%s: %.0f s/h over RAM, want at most %.0f", mix.name, got, limit)
 		}
+	}
+}
+
+func familyAfter(runs int) func(Machine, Record, Record, time.Time) Estimate {
+	return func(m Machine, command, family Record, now time.Time) Estimate {
+		if len(family.Runs) < runs {
+			family = Record{}
+		}
+		return Expect(m, command, family, now)
+	}
+}
+
+func TestOneRunOfAFamilyIsEnough(t *testing.T) {
+	if testing.Short() {
+		t.Skip("simulates many hours")
+	}
+	arms := []arm{
+		himem.with("five runs", func(a *arm) { a.expect = familyAfter(5) }),
+		himem.with("three runs", func(a *arm) { a.expect = familyAfter(3) }),
+		himem,
+	}
+	worlds := append(slices.Clone(scenarios), newProjects...)
+	all := simulateAll(arms, worlds, manySeeds)
+	totals := make([]struct{ jobs, overRAM float64 }, len(arms))
+	for k, sc := range worlds {
+		for i, a := range arms {
+			runs := all[i][k]
+			totals[i].jobs += perHour(runs, jobs)
+			totals[i].overRAM += perHour(runs, overRAM)
+			t.Logf("%-26s %-10s %4.0f jobs/h, 95th percentile wait %4.0f s, %5.0f s/h over RAM", sc.name, a.name,
+				perHour(runs, jobs), spreadOf(runs, everyone, waited).at(0.95), perHour(runs, overRAM))
+		}
+	}
+	for i, a := range arms {
+		t.Logf("%-26s %-10s %4.0f jobs/h, %33.0f s/h over RAM", "all", a.name, totals[i].jobs, totals[i].overRAM)
+	}
+	if three, one := totals[1], totals[2]; one.jobs < three.jobs || one.overRAM > three.overRAM {
+		t.Errorf("one run: %.0f jobs/h and %.0f s/h over RAM, three runs: %.0f and %.0f", one.jobs, one.overRAM, three.jobs, three.overRAM)
 	}
 }
 
