@@ -66,9 +66,17 @@ type samples struct {
 	recent                                           []interval
 	freeAtNormal, growthBase, unexplained, elsewhere sched.Bytes
 	work                                             time.Duration
-	missed                                           bool
+	lostAt                                           time.Time
 	busy                                             bool
 }
+
+// lose makes himem watch the job for a full window before it can count as idle.
+func (s *samples) lose(j *state.Job, now time.Time) {
+	s.lostAt, s.last, s.recent = now, time.Time{}, nil
+	j.ProgressAt = now
+}
+
+func (s *samples) missed() bool { return !s.lostAt.IsZero() }
 
 // A parent reports CPU time for children it reaps, including those that ran
 // between samples. Subtract any child CPU time we already counted.
@@ -97,6 +105,9 @@ func (s *samples) collected(next map[mac.ID]mac.Usage) {
 func (s *samples) observe(j *state.Job, now time.Time, cpus int, tree []mac.Usage) {
 	if s.last.IsZero() {
 		s.last = j.Started
+		if s.missed() {
+			s.last = now
+		}
 	}
 	i := interval{from: s.last, to: now}
 	next := make(map[mac.ID]mac.Usage, len(tree))
@@ -128,10 +139,10 @@ func (s *samples) observe(j *state.Job, now time.Time, cpus int, tree []mac.Usag
 		j.GrewAt = now
 		s.growthBase = j.Highest
 	}
+	s.work += i.demand
 	if !now.After(i.from) {
 		return
 	}
-	s.work += i.demand
 	seconds := now.Sub(i.from).Seconds()
 	s.busy = progress(i.demand.Seconds()/seconds, float64(i.input)/seconds)
 	s.recent = append(s.recent, i)
@@ -147,10 +158,15 @@ func (s *samples) observe(j *state.Job, now time.Time, cpus int, tree []mac.Usag
 		input += float64(p.input) * fraction
 	}
 	span := min(window, now.Sub(s.recent[0].from))
+	before := j.Demand
 	j.Cores = cpu / float64(span)
 	j.Demand = demand / float64(span)
 	j.Slowed = j.Demand >= .1 && j.Cores < min(j.Demand, float64(cpus))*.5
-	if progress(j.Demand, input/span.Seconds()) {
+	progressed := progress(j.Demand, input/span.Seconds())
+	if now.Sub(s.lostAt) < window {
+		j.Demand = max(j.Demand, before)
+	}
+	if progressed {
 		j.ProgressAt = now
 	} else if span == window && j.ProgressAt.After(windowStart) {
 		j.ProgressAt = windowStart

@@ -66,10 +66,10 @@ func (s *server) finish(j *job, now time.Time) {
 		j.log = j.logAtEnd
 	}
 	unseen := !j.samples.last.IsZero() && now.Sub(j.samples.last) > 2*often
-	j.log.Incomplete = j.samples.missed || unseen
+	j.log.Incomplete = j.samples.missed() || unseen
 	run := j.outcome(now, unseen, s.machine.Machine)
 	s.record(j, now, run)
-	if !j.Waiting() && !j.unscheduled && !j.samples.missed && j.keys.Command != "" {
+	if !j.Waiting() && !j.unscheduled && !j.samples.missed() && j.keys.Command != "" {
 		s.history.Learn(j.keys, run, s.machine.Machine, now)
 		s.saveHistory = true
 		for _, other := range s.jobs {
@@ -189,11 +189,7 @@ func (s *server) sample(now time.Time) error {
 			}
 		}
 		if gap {
-			j.samples.missed = true
-			j.samples.recent = nil
-			j.samples.previous, j.samples.owed = nil, nil
-			j.samples.last = now
-			j.Demand, j.Cores = 0, 0
+			j.samples.lose(&j.Job, now)
 		}
 		if j.exited && (len(tree) == 0 || len(tree) == 1 && tree[0].ID == j.id()) {
 			end := now
@@ -212,7 +208,7 @@ func (s *server) sample(now time.Time) error {
 	}
 	quiet := true
 	for _, j := range s.jobs {
-		if !j.Waiting() && !gap && !j.samples.missed {
+		if !j.Waiting() && !gap && !j.samples.missed() {
 			j.samples.outside(j.samples.freeAtNormal-s.machine.last.FreeAtNormal, growth)
 			j.samples.freeAtNormal = s.machine.last.FreeAtNormal
 		}
@@ -244,7 +240,7 @@ func (s *server) leftovers(j *job, now time.Time) {
 	if j.lives {
 		grace = window
 	}
-	if now.Sub(j.end) >= grace {
+	if min(now.Sub(j.end), now.Sub(j.samples.lostAt)) >= grace {
 		s.finish(j, j.end)
 	}
 }
@@ -374,7 +370,7 @@ func (s *server) restore() {
 		}
 		j := &job{Job: old, notice: old.Submitted.Add(time.Second)}
 		j.external = old.Delegates || caller.External(strings.Fields(old.Command + " -")[0])
-		j.samples.missed = true
+		j.samples.lose(&j.Job, now)
 		j.log.Estimate = j.Estimate
 		j.log.Family, _, _ = strings.Cut(j.Command, " ")
 		j.samples.growthBase = old.Highest

@@ -1,6 +1,7 @@
 package daemon
 
 import (
+	"os"
 	"os/exec"
 	"syscall"
 	"testing"
@@ -23,7 +24,15 @@ type pair struct {
 
 func besideABuild(t *testing.T, start time.Time, sinceGrowth time.Duration, cores float64) pair {
 	t.Helper()
-	process := exec.Command("/bin/sh", "-c", "for i in 1 2 3; do while :; do :; done & done; wait")
+	done := t.TempDir() + "/done"
+	process := exec.Command("/bin/sh", "-c", `
+		sleep 1000 &
+		for i in 1 2 3; do
+			while ! [ -e "$0" ]; do :; done &
+			workers="$workers $!"
+		done
+		wait $workers
+		wait`, done)
 	process.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	must(t, process.Start())
 	t.Cleanup(func() {
@@ -34,8 +43,11 @@ func besideABuild(t *testing.T, start time.Time, sinceGrowth time.Duration, core
 	must(t, err)
 
 	p := pair{t: t, build: &job{}, next: &job{}}
-	p.stop = func() { must(t, unix.Kill(-process.Process.Pid, unix.SIGSTOP)) }
 	b, n := p.build, p.next
+	p.stop = func() {
+		must(t, os.WriteFile(done, nil, 0600))
+		eventually(t, "an idle build", func() bool { return len(p.tree()) == 2 })
+	}
 	b.PID, b.ProcessStart, b.Session, b.Command = usage.PID, usage.Start, "a", "make all"
 	b.Started, b.GrewAt, b.ProgressAt = start.Add(-10*time.Minute), start.Add(-sinceGrowth), start
 	b.Submitted, b.Place = b.Started, b.Started
@@ -51,21 +63,34 @@ func besideABuild(t *testing.T, start time.Time, sinceGrowth time.Duration, core
 	p.machine.Machine = sched.Machine{CPUs: 10, RAM: 16 * sched.GiB}
 
 	p.at(start)
-	seen := start.Add(often / 10)
-	p.server.next = seen
-	eventually(t, "enough work", func() bool {
-		trees, err := new(mac.Trees).Snapshot([]mac.ID{b.id()})
-		var cpu time.Duration
-		for _, u := range trees[b.id()] {
-			cpu += u.CPU
-		}
-		return err == nil && cpu.Seconds() > cores*seen.Sub(start).Seconds()
-	})
-	p.at(seen)
-	if !b.ProgressAt.Equal(seen) || b.Demand < cores || !n.Waiting() {
-		t.Fatalf("before the gap: %+v, next %+v", b.Job, n.Decision)
-	}
+	p.sees(start.Add(often/10), cores)
 	return p
+}
+
+func (p pair) tree() []mac.Usage {
+	p.t.Helper()
+	trees, err := new(mac.Trees).Snapshot([]mac.ID{p.build.id()})
+	must(p.t, err)
+	return trees[p.build.id()]
+}
+
+// sees moves himem's clock to now once the build has done enough work since the last sample.
+func (p pair) sees(now time.Time, cores float64) {
+	p.t.Helper()
+	span := now.Sub(p.build.samples.last)
+	cpu := func() (sum time.Duration) {
+		for _, u := range p.tree() {
+			sum += u.CPU
+		}
+		return sum
+	}
+	before := cpu()
+	eventually(p.t, "enough work", func() bool { return (cpu() - before).Seconds() > cores*span.Seconds() })
+	p.server.next = now
+	p.at(now)
+	if !p.build.ProgressAt.Equal(now) || p.build.Demand < cores || !p.next.Waiting() {
+		p.t.Fatalf("before the gap: %+v, next %+v", p.build.Job, p.next.Decision)
+	}
 }
 
 func (p pair) at(now time.Time) {
@@ -129,8 +154,10 @@ func TestABuildLeftBehindKeepsItsReservationThroughMissedSamples(t *testing.T) {
 	start := time.Now()
 	p := besideABuild(t, start, 0, 0.15)
 	p.build.exited = true
-	p.at(p.server.next)
+	p.sees(start.Add(often/5), 0.15)
+	p.sees(start.Add(often*3/10), 0.15)
 	p.stop()
+	p.at(p.server.next)
 	p.at(p.server.next)
 	p.waitsForAWindowAfter(start.Add(time.Minute))
 }

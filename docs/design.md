@@ -83,6 +83,8 @@ The daemon measures progress over 15 seconds. It counts a job as active if it us
 
 For the first 15 seconds, himem uses estimated CPU demand. After that it uses observed demand. Tools such as Docker hand work to processes outside the job's tree. While they run, himem keeps the estimate and counts the job as active.
 
+A busy Mac can keep the daemon from sampling, and a new daemon has no samples. Neither shows that a job is idle. After a restart or a sample more than a second late, himem counts each running job as active and keeps the last demand it knew, unless it measures more. This lasts until 15 seconds of new samples show what the job does.
+
 Jobs within the small-job allowance can't block the head. Neither can a settled job with no claim and less than one core of demand. After ten minutes of waiting, the head also stops waiting for other settled jobs. A busy job whose peak is still growing can block it longer.
 
 Low CPU use proves little when memory is tight. A job that waits for macOS to read its pages back from swap can use as little CPU as an idle one. Another command beside it takes more memory and can slow both. So while memory is short or less than the floor is free, a job keeps its claim and can block the head for its first five minutes, even if it looks idle or light. This applies only to a job that has held more than `RAM / 64`. Waiting for a smaller job would free too little.

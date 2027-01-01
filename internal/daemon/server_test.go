@@ -84,7 +84,7 @@ func TestMissedSample(t *testing.T) {
 	if err := s.sample(now); err != nil {
 		t.Fatal(err)
 	}
-	if !j.samples.missed || len(s.history.Records) != 0 {
+	if !j.samples.missed() || len(s.history.Records) != 0 {
 		t.Fatal("missed interval trained the model")
 	}
 }

@@ -14,5 +14,6 @@ Run `go test -race -count=1 ./internal/daemon` outside the command sandbox. It c
 - Darwin doesn't reliably report a new FIFO reader to kqueue. The blocking writer wakes the loop through `EVFILT_USER`. Keep the daemon lock open across garbage collections.
 - Short-lived children can disappear between samples. `Usage.Children` also includes CPU time counted while a child was alive. Subtract that time once.
 - An agent can be above a new shell and process session. Use copies of the Go test binary for agent processes and verify their kernel names. Copied system shells can fail to launch on Apple silicon.
+- A test that advances time must step to `server.next`. A sample more than a second later counts as missed.
 - Send value copies to the bounded log channel. Compaction keeps 2,000 entries, with up to 63 more between compactions. The scheduler must never wait for disk writes to `runs.jsonl`. Durations use nanoseconds and memory uses bytes. Exclude `Incomplete` rows from calibration.
 - Name temporary replacements `<destination>.himem-<digits>`, including private FIFOs, so uninstall recognizes them.
