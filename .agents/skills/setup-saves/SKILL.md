@@ -45,7 +45,7 @@ If coverage falls or the overlay, control run or replay fails, treat the check a
 Compare the working tree with the sync commit below. Look for new paths that can write the file, including untracked files.
 
 ```sh
-git diff 923e9b9e5d91d02461cbfb09633517f5df44fce2 -- go.mod go.sum 'internal/setup/*.go'
+git diff a77e8badaf767e3475a3fc66f3ddca7a9dc2d574 -- go.mod go.sum 'internal/setup/*.go'
 git status --short -- internal/setup
 ```
 
@@ -60,7 +60,9 @@ All paths below are under `internal/setup`.
 | `claude.go` | `currentHooks`, `addHooks`, `cutHooks` |
 | `install_test.go` | `newMac`, `mac.launchctl`, `mac.age`, `older` |
 
-If a call moves or splits, update the overlay and the control writes to match the code. Check the recovery labels in `instrumentCalls` if `finishSwap` changes. Compare the operations even if the count holds. One new call can hide one missing call. Update each `minPositions` only after accounting for every changed position. Change the property only if [the promise](../../../docs/design.md#editing-settings) changes intentionally.
+If a call moves or splits, update the overlay and the control writes to match the code. Check the recovery labels in `instrumentCalls` if `finishSwap` changes.
+
+Compare each call site, its arguments and its caller even if the count holds. For example, `editable` calls `unix.Access` on the same path for both `unix.W_OK` and `deleteOK`. The two calls share a line and a label, but each needs its own save position. Update each `minPositions` only after accounting for every changed position. Change the property only if [the promise](../../../docs/design.md#editing-settings) changes intentionally.
 
 Test the check in a scratch copy. Run the command after each change and undo the change before the next run.
 
