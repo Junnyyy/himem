@@ -213,6 +213,7 @@ func TestNoPrivateWordGetsOut(t *testing.T) {
 	for what, out := range map[string]string{
 		"the saved file": saved, "add": said,
 		"show": shown(t, store, name, ""), "show with a time": shown(t, store, name, "29 Dec 15:00"),
+		"show with replay": shown(t, store, name, "replay"),
 	} {
 		if i := strings.Index(out, "zq"); i >= 0 {
 			t.Errorf("%s holds a private word: %q", what, out[max(0, i-60):min(len(out), i+30)])

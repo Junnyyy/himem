@@ -8,6 +8,13 @@ go test -count=1 -v -run 'TestSimulation|TestAlternatives|TestOrders|TestARareLa
 
 Compare throughput at equal time over RAM. A policy that allows more memory can finish more commands at the cost of more swapping. The [model](model_test.go) assumes command costs and swap penalties. It can't calibrate them.
 
+To check a change against a tester's workload, save a replay before the change and compare it afterwards. It prints only totals. Read [what it can't show](../../docs/design.md#replaying-a-report) first.
+
+```sh
+go run ./tools/reports show NAME replay > "$TMPDIR/before"
+go run ./tools/reports show NAME replay | diff -y -W 240 "$TMPDIR/before" -
+```
+
 - Count the waits of commands still running when the simulation ends.
 - If an `arm` can't vary a constant, experiment in a copy of the package. Keep test switches out of the production code.
 - Keep the memory limit in `simulateAll`. It raises the garbage collection target to 50 times the live heap. Without the limit, the tests used up to 9 GB on an 18-core Mac.

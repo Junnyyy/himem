@@ -150,8 +150,20 @@ The [beta guide](../BETA.md#send-feedback) lists what testers share. A plain com
 - The [filter](../tools/reports/scrub.go) keeps numbers and known words. It replaces other words with consistent labels such as `word3`. The filter splits command words only at spaces and colons. It treats a hyphenated password as one word even if part of it is a tool name.
 - Text fields without a rule stay empty. All timestamps use one fixed offset before the tool removes the time zone. Durations stay correct across daylight saving changes.
 - `go run ./tools/reports show NAME` lists failed checks and the five longest waits alongside concurrent work. Add a time such as `"29 Dec 15:00"` to see commands within 15 minutes of it. A dash means the version that logged the run didn't record that value.
+- `go run ./tools/reports show NAME replay` prints [totals of a replay](#replaying-a-report).
 
 Even the filtered copy describes a tester's day. The [Git guard](../.githooks/guard) checks the proposed tree before a commit and the history before a push. CI checks pushed history again. The guard can miss fragments, UTF-16 text, commit messages, and pull request descriptions. Use [only totals](../AGENTS.md#tester-reports) in commit messages and pull requests.
+
+### Replaying a report
+
+A [replay](../tools/reports/replay.go) starts a report's commands again in simulated time with the real `Decide`, `Expect`, and session turns. It puts the logged waits beside those of the current code, no limit, and one command at a time. To judge a change, compare the output before and after it.
+
+- **Arrivals.** An agent submits a command after an earlier one ends. The log has no session, so each command follows the same agent's command that had ended last. Replaying at the logged times instead would let waiting commands pile up that the agent would never have submitted together.
+- **Estimates.** The filter leaves only the first words of a command, but each logged estimate repeats the exact run times of the command's last runs. Those times tell apart commands that share their first words. The history starts empty and learns as commands end.
+- **Memory of apps.** At each logged start, free memory plus what running commands held gives the memory that commands could use. The lowest free memory of each run corrects this between starts. Under a warning, free memory leaves out the file cache and stops falling, so such a reading can only lower the result.
+- **Memory of a command.** The log holds only the peak. One table assumes even growth over half of the run and the other a late jump, as in a link step. A change should win in both.
+
+The replay can compare the waits of two policies. It can't show that a change is safe. A log says little about apps between starts, a command that starts into swap would run longer than it does here, and demand counts as over RAM only after macOS would already warn. A thinner margin therefore looks free. Use the overlap rows to reject a policy that runs too much at once, and the [simulation](#what-the-simulation-says) for time over RAM.
 
 ## Getting into the path
 

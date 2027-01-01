@@ -8,7 +8,7 @@ Update the [design](docs/design.md) in the same commit as a behavior change. For
 
 ## Tester reports
 
-A report can contain passwords. Never open a tester's file. Run `go run ./tools/reports add FILE` and read only the output of `go run ./tools/reports show NAME`.
+A report can contain passwords. Never open a tester's file. Run `go run ./tools/reports add FILE` and read only the output of `go run ./tools/reports show NAME`. Add `replay` to try the current scheduling on its commands.
 
 - Never commit a report, a copy, or a test that requires one. Never use `--no-verify`.
 - Include only totals in commit messages and pull requests. The [guard](.githooks/guard) scans files before commits, before pushes, and in CI. It can't check what you open or write in a message.
