@@ -50,11 +50,11 @@ func TestStatusNamesThreeAppsForThePerson(t *testing.T) {
 	page(t, "apps", text)
 
 	partial := someApps
-	partial.Unread = 2
+	partial.UnreadProcesses = 2
 	if text := status(view{State: s, apps: partial}, noon, sam); !strings.Contains(strings.Join(strings.Fields(text), " "), "2 of your processes could not be read") {
 		t.Errorf("status presents a partial list as whole:\n%s", text)
 	}
-	if text := status(view{State: s, apps: mac.Apps{Unread: 2}}, noon, sam); strings.Contains(text, "apps using") || strings.Contains(text, "could not be read") {
+	if text := status(view{State: s, apps: mac.Apps{UnreadProcesses: 2}}, noon, sam); strings.Contains(text, "apps using") || strings.Contains(text, "could not be read") {
 		t.Errorf("status speaks of apps that it could not read:\n%s", text)
 	}
 }
@@ -72,7 +72,7 @@ func TestTopFitsTheAppsToItsWidth(t *testing.T) {
 		}
 	}
 	partial := someApps
-	partial.Unread = 2
+	partial.UnreadProcesses = 2
 	if text := uncoded(strings.Join(screen(view{State: s, apps: partial}, nil, noon, 100, 24, false, pen{}), "\n")); !strings.Contains(text, "Chat 1.3 GB · others unread") {
 		t.Errorf("top presents a partial list as whole:\n%s", text)
 	}

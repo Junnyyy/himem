@@ -47,7 +47,7 @@ func Status(out io.Writer, dir string, asJSON bool) error {
 		at.dir, _ = unix.Getwd() // the daemon has the path without links, and os.Getwd can give $PWD
 		v := see(s, now)
 		if !s.Stale(now) && appsHoldBack(v.Jobs) {
-			v.apps = appsBesides(v.Jobs, mac.ReadApps)
+			v.apps = appsWithoutJobs(v.Jobs, mac.ReadApps)
 		}
 		text = status(v, now, at)
 	}

@@ -49,7 +49,7 @@ var measures = []struct {
 	{"over RAM because runs overlapped, GB-s", func(_ workload, o outcome) float64 { return o.overlapped.gbSeconds }},
 	{"over RAM for any reason, s", func(_ workload, o outcome) float64 { return o.over.time.Seconds() }},
 	{"over RAM for any reason, GB-s", func(_ workload, o outcome) float64 { return o.over.gbSeconds }},
-	{"held back in vain while a command waits, GB-min", func(_ workload, o outcome) float64 { return o.unused / 60 }},
+	{"held back in vain while a command waits, GB-min", func(_ workload, o outcome) float64 { return o.unusedGBSeconds / 60 }},
 	{"starts while over RAM", func(_ workload, o outcome) float64 { return float64(o.startsOver) }},
 	{"commands that ended", func(_ workload, o outcome) float64 { return float64(o.finished) }},
 	{"first to last, h", func(w workload, o outcome) float64 { return o.last.Sub(w.tasks[0].Submitted).Hours() }},

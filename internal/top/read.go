@@ -64,7 +64,7 @@ func parse(data []byte) (state.State, error) {
 type view struct {
 	state.State
 	ended int
-	apps  mac.Apps // read only for a command that apps hold back
+	apps  mac.Apps
 }
 
 func see(s state.State, now time.Time) view {

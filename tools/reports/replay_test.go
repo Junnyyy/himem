@@ -19,8 +19,7 @@ import (
 
 var leftByApps = supply{{afternoon, 9 * sched.GiB}, {afternoon.Add(10 * time.Minute), 7 * sched.GiB}, {afternoon.Add(20 * time.Minute), 10 * sched.GiB}}
 
-// busyDay is what himem logs when five agents share a Mac whose free memory is known.
-func busyDay(t *testing.T) []state.Run {
+func logOfABusyDay(t *testing.T) []state.Run {
 	t.Helper()
 	const agents, rounds = 5, 12
 	kinds := []struct {
@@ -110,7 +109,7 @@ func tables(t *testing.T, out string) (all []replayed) {
 const logged, thisCode, unlimited, single = 0, 1, 2, 3
 
 func TestReplayRepeatsWhatHimemDid(t *testing.T) {
-	runs := busyDay(t)
+	runs := logOfABusyDay(t)
 	_, _, store, name := added(t, reportText(t, made, nil, "", runs...))
 	out := shown(t, store, name, "replay")
 	if want := fmt.Sprintf("expects as much memory as the log says: %d.", len(runs)); !strings.Contains(out, want) {
@@ -147,7 +146,7 @@ func TestReplayFollowsTheLoggedGrowth(t *testing.T) {
 		const over = "over RAM because runs overlapped, GB-s"
 		return all[0][over], all[1][over]
 	}
-	runs := busyDay(t)
+	runs := logOfABusyDay(t)
 	if even, late := compared(runs); slices.Equal(even, late) {
 		t.Error("the assumed shapes make no difference:", even)
 	}
@@ -171,16 +170,16 @@ func TestReplayCountsWhatAClaimHoldsBackInVain(t *testing.T) {
 		}}})
 	}
 	o := w.replay(supply{{now, 10 * sched.GiB}}, shapes[0], sched.Decide, 0)
-	if want := 7.0 * 99; o.waits[1] != 99*time.Second || o.unused < 0.98*want || o.unused > 1.02*want {
-		t.Errorf("the second command waited %s while %.0f GB-s were held back in vain, want 1m39s and %.0f", o.waits[1], o.unused, want)
+	if want := 7.0 * 99; o.waits[1] != 99*time.Second || o.unusedGBSeconds < 0.98*want || o.unusedGBSeconds > 1.02*want {
+		t.Errorf("the second command waited %s while %.0f GB-s were held back in vain, want 1m39s and %.0f", o.waits[1], o.unusedGBSeconds, want)
 	}
-	if o := w.replay(supply{{now, 10 * sched.GiB}}, shapes[0], noLimit, 0); o.unused != 0 {
-		t.Error("nothing waits, but it counts", o.unused)
+	if o := w.replay(supply{{now, 10 * sched.GiB}}, shapes[0], noLimit, 0); o.unusedGBSeconds != 0 {
+		t.Error("nothing waits, but it counts", o.unusedGBSeconds)
 	}
 }
 
 func TestReplayFindsWhatAppsLeft(t *testing.T) {
-	runs := busyDay(t)
+	runs := logOfABusyDay(t)
 	w, err := workloadOf(Report{Cores: testerMac.CPUs, GB: 16, Runs: runs})
 	if err != nil {
 		t.Fatal(err)
@@ -201,7 +200,7 @@ func TestReplayFindsWhatAppsLeft(t *testing.T) {
 }
 
 func TestReplayTellsABolderPolicyApart(t *testing.T) {
-	_, _, store, name := added(t, reportText(t, made, nil, "", busyDay(t)...))
+	_, _, store, name := added(t, reportText(t, made, nil, "", logOfABusyDay(t)...))
 	r, err := load(store, name)
 	if err != nil {
 		t.Fatal(err)
@@ -227,7 +226,7 @@ func TestReplayTellsABolderPolicyApart(t *testing.T) {
 }
 
 func TestReplayKnowsWhatALogNoLongerHolds(t *testing.T) {
-	runs := busyDay(t)
+	runs := logOfABusyDay(t)
 	late := runs[len(runs)/2:]
 	_, _, store, name := added(t, reportText(t, made, nil, "", late...))
 	if out, want := shown(t, store, name, "replay"), fmt.Sprintf("expects as much memory as the log says: %d.", len(late)); !strings.Contains(out, want) {
@@ -236,7 +235,7 @@ func TestReplayKnowsWhatALogNoLongerHolds(t *testing.T) {
 }
 
 func TestReplayEndsWithAPolicyThatStartsNothing(t *testing.T) {
-	w, err := workloadOf(Report{Cores: 10, GB: 16, Runs: busyDay(t)})
+	w, err := workloadOf(Report{Cores: 10, GB: 16, Runs: logOfABusyDay(t)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -248,7 +247,7 @@ func TestReplayEndsWithAPolicyThatStartsNothing(t *testing.T) {
 }
 
 func TestReplayCoversCancelledAndUnfinishedCommands(t *testing.T) {
-	runs := busyDay(t)
+	runs := logOfABusyDay(t)
 	cancelled := state.Run{Command: "make", Family: "make", Agent: state.NoAgent, Submitted: runs[20].Submitted, Wait: 20 * time.Second, Stopped: true}
 	updated := afternoon.Add(time.Hour)
 	now := &state.State{

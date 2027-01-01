@@ -70,7 +70,7 @@ type Run struct {
 	Thermal                 uint64
 	Free, LowestFree        sched.Bytes
 	SwapOut                 sched.Bytes
-	CompressorShare         int // percent of the memory that isn't wired, 0 if unknown
+	CompressorShare         int
 	HighestCompressorShare  int
 	Slowed                  bool
 	Incomplete, Unscheduled bool

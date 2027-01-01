@@ -13,8 +13,7 @@ import (
 	"github.com/Junnyyy/himem/internal/sched"
 )
 
-// A longer gap is taken for a person's, so the next command keeps its time of day.
-const longestThought = time.Minute
+const longestAgentPause = time.Minute
 
 type task struct {
 	entry
@@ -63,8 +62,8 @@ func workloadOf(r Report) (workload, error) {
 	return w, nil
 }
 
-// identify tells apart commands that share their first words. An estimate repeats the run times of the
-// command's last runs to the nanosecond, so those runs are the ones in the log with the same durations.
+// A report keeps only the first words of a command. Its estimate repeats the exact durations of its last runs,
+// so equal durations mark the same command.
 func (w *workload) identify() {
 	same, ran := make([]int, len(w.tasks)), map[time.Duration]int{}
 	for i, t := range w.tasks {
@@ -107,7 +106,6 @@ func olderRuns(t task) (r sched.Record) {
 	return r
 }
 
-// chain links each command to the command of the same session that had ended last.
 func (w *workload) chain() {
 	var idle []int
 	for i, t := range w.tasks {
@@ -132,7 +130,7 @@ type shape struct {
 	at   func(done float64) float64
 }
 
-// Logs of older versions hold only the peak of a run. These are two of the shapes in internal/sched/model_test.go.
+// Logs of older versions hold only the peak of a run.
 var shapes = []shape{
 	{"IF MEMORY GROWS EVENLY FOR HALF OF A RUN", func(done float64) float64 { return min(1, max(0.05, 2*done)) }},
 	{"IF MEMORY JUMPS FROM 35% TO ITS PEAK NEAR THE END", func(done float64) float64 {
@@ -159,7 +157,6 @@ func (t task) footprint(s shape, age time.Duration) sched.Bytes {
 	return sched.Bytes(float64(t.Peak) * s.at(float64(age)/float64(t.Duration)))
 }
 
-// supply is the memory that commands could have had at a time of day, whoever else used the rest.
 type supply []point
 
 type point struct {
@@ -203,9 +200,6 @@ func (w workload) supplyAtStarts(sh shape) (s supply) {
 	return s
 }
 
-// supply adds what the logged commands held to the free memory that they saw. Once macOS warns, free
-// memory stops falling and only shows that demand had passed the edge. Such a reading can lower the
-// supply but never raise it.
 func (w workload) supply(sh shape) supply {
 	s := w.supplyAtStarts(sh)
 	var seen []task
@@ -219,6 +213,7 @@ func (w workload) supply(sh shape) supply {
 	})
 	const close, tries = 256 * sched.MiB, 8
 	for _, t := range seen {
+		// Once macOS warns, free memory stops falling, so the reading can lower the supply but never raise it.
 		past := t.LowestFree < w.edge
 		want := max(t.LowestFree, w.edge)
 		for range tries {
@@ -251,8 +246,6 @@ func (w workload) lowest(s supply, sh shape, t task) (when time.Time, least sche
 	return when, least
 }
 
-// foresight is the share of pairs of a command that met a warning and one that did not for which the
-// readings at starts alone predict less free memory for the first. A guess would reach half.
 func (w workload) foresight(sh shape) (share float64, ok bool) {
 	s := w.supplyAtStarts(sh)
 	var warned, calm []sched.Bytes

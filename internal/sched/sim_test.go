@@ -291,7 +291,7 @@ func TestANewCommandOfASmallFamily(t *testing.T) {
 		cores: 0.9, shape: ramp(0.5), weight: 1, newArguments: 1,
 	}
 	checks := append(slices.Clone(mixed), check)
-	targets := slices.Repeat([]session{{kinds: []kind{target}, startsSmall: true}}, 10)
+	targets := slices.Repeat([]session{{kinds: []kind{target}, smallUntilRebase: true}}, 10)
 	workloads := []scenario{
 		{name: "8 GB, new checks", person: 8, servers: idleServers, sessions: lone(8, checks...)},
 		{name: "11 GB, new checks", person: 11, servers: idleServers, sessions: lone(8, checks...)},

@@ -17,7 +17,6 @@ const (
 	appsEvery = 5 * time.Second // one reading takes about 10 ms, and apps grow slowly
 )
 
-// Quitting an app can help a command that apps or a short Mac hold back, and no other.
 func appsHoldBack(jobs []state.Job) bool {
 	return slices.ContainsFunc(jobs, func(j state.Job) bool {
 		r := j.Decision.Reason
@@ -25,17 +24,12 @@ func appsHoldBack(jobs []state.Job) bool {
 	})
 }
 
-// appsBesides reads the apps without what himem's own commands hold, which is shown already. A
-// reading that fails, as it does in a sandbox, leaves the apps out.
-func appsBesides(jobs []state.Job, read func([]mac.ID) (mac.Apps, error)) mac.Apps {
+func appsWithoutJobs(jobs []state.Job, read func([]mac.ID) (mac.Apps, error)) mac.Apps {
 	ids := make([]mac.ID, len(jobs))
 	for i, j := range jobs {
 		ids[i] = mac.ID{PID: j.PID, Start: j.ProcessStart}
 	}
-	apps, err := read(ids)
-	if err != nil {
-		return mac.Apps{}
-	}
+	apps, _ := read(ids) // a sandbox can deny the reading
 	return apps
 }
 
@@ -47,15 +41,14 @@ func appFigures(apps mac.Apps) []string {
 	return figures
 }
 
-// appsText is for `himem status`, which agents read too, so it says who may act on it.
 func appsText(apps mac.Apps) string {
 	figures := appFigures(apps)
 	if len(figures) == 0 {
 		return ""
 	}
 	text := "Your apps using the most memory now: " + strings.Join(figures, ", ") + "."
-	if apps.Unread > 0 {
-		text += fmt.Sprintf(" %d of your processes could not be read, so others may hold more.", apps.Unread)
+	if apps.UnreadProcesses > 0 {
+		text += fmt.Sprintf(" %d of your processes could not be read, so others may hold more.", apps.UnreadProcesses)
 	}
 	return text + " Only the person at this Mac should quit an app."
 }
@@ -72,7 +65,7 @@ func appsLine(apps mac.Apps, w int, k pen) []string {
 		n     int
 	}{{"largest apps", 3}, {"largest apps", 2}, {"apps", 2}, {"apps", 1}} {
 		text = k.dim(form.label) + "  " + strings.Join(figures[:min(form.n, len(figures))], k.dim(" · "))
-		if apps.Unread > 0 {
+		if apps.UnreadProcesses > 0 {
 			text += k.dim(" · ") + "others unread"
 		}
 		if width(indent+text) <= w {

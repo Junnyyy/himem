@@ -14,20 +14,17 @@ import (
 	"github.com/Junnyyy/himem/internal/sched"
 )
 
-// App is what one app of this user holds, its helpers included.
 type App struct {
 	Name      string
 	Footprint sched.Bytes
 }
 
 type Apps struct {
-	Largest []App // largest first
-	Unread  int   // processes of this user whose memory could not be read
+	Largest         []App
+	UnreadProcesses int
 }
 
-// ReadApps adds up the memory of this user's apps, without the excluded processes and their
-// descendants.
-func ReadApps(exclude []ID) (Apps, error) {
+func ReadApps(excludedTrees []ID) (Apps, error) {
 	ps, err := unix.SysctlKinfoProcSlice("kern.proc.uid", os.Geteuid())
 	if err != nil {
 		return Apps{}, err
@@ -48,18 +45,18 @@ func ReadApps(exclude []ID) (Apps, error) {
 		}
 		all = append(all, process{ID{pid, u.Start}, int(p.Eproc.Ppid), name, u.Footprint, err != nil})
 	}
-	return sum(all, exclude), nil
+	return sum(all, excludedTrees), nil
 }
 
 type process struct {
 	ID
 	parent    int
-	app       string // "" outside every app
+	app       string
 	footprint sched.Bytes
 	unread    bool
 }
 
-func sum(all []process, exclude []ID) Apps {
+func sum(all []process, excludedTrees []ID) Apps {
 	children := make(map[int][]int)
 	byPID := make(map[int]ID)
 	for _, p := range all {
@@ -67,7 +64,7 @@ func sum(all []process, exclude []ID) Apps {
 		byPID[p.PID] = p.ID
 	}
 	var queue []int
-	for _, id := range exclude {
+	for _, id := range excludedTrees {
 		if byPID[id.PID] == id {
 			queue = append(queue, id.PID)
 		}
@@ -86,10 +83,13 @@ func sum(all []process, exclude []ID) Apps {
 		switch {
 		case excluded[p.PID]:
 		case p.unread:
-			apps.Unread++
+			apps.UnreadProcesses++
 		case p.app != "":
 			totals[p.app] += p.footprint
 		}
+	}
+	if apps.UnreadProcesses > len(all)/2 {
+		return apps
 	}
 	for name, footprint := range totals {
 		apps.Largest = append(apps.Largest, App{name, footprint})
@@ -100,8 +100,7 @@ func sum(all []process, exclude []ID) Apps {
 	return apps
 }
 
-// appName is the outermost app bundle around an executable. The parts of macOS that live in
-// bundles, such as the Dock and widget renderers, are nothing a person can quit.
+// Most bundles in /System/Library, such as the Dock, are parts of macOS that nobody can quit.
 func appName(path string) string {
 	bundle, _, inside := strings.Cut(path, ".app/")
 	if !inside || strings.HasPrefix(path, "/System/Library/") {
@@ -119,17 +118,15 @@ func executable(pid int) string {
 	return string(path[:int32(n)])
 }
 
-// The function is private, so himem looks it up when it runs: an import of a symbol that a
-// later macOS dropped would stop himem from starting at all.
+// Private to macOS, so looked up at run time: an import of a missing symbol would stop himem from starting.
 var responsibility = sync.OnceValue(func() uintptr {
-	const defaultHandles = ^uintptr(1) // RTLD_DEFAULT, -2
+	const rtldDefault = ^uintptr(1)
 	name := []byte("responsibility_get_pid_responsible_for_pid\x00")
-	fn, _, _ := call(dlsym, defaultHandles, uintptr(unsafe.Pointer(&name[0])), 0, 0, 0, 0)
+	fn, _, _ := call(dlsym, rtldDefault, uintptr(unsafe.Pointer(&name[0])), 0, 0, 0, 0)
 	return fn
 })
 
-// responsible is the process that macOS holds to account for pid: the app behind a helper, and
-// behind a service that launchd started for it, such as a web page's process.
+// macOS holds an app to account for its helpers and for services that launchd starts for it, such as a web page's process.
 func responsible(pid int) int {
 	if fn := responsibility(); fn != 0 {
 		if owner, _, _ := call(fn, uintptr(pid), 0, 0, 0, 0, 0); int32(owner) > 0 {

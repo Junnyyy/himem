@@ -44,7 +44,7 @@ type outcome struct {
 	startsOver, estimates int
 	finished              int
 	last                  time.Time
-	unused                float64 // GB-seconds
+	unusedGBSeconds       float64
 }
 
 type excess struct {
@@ -140,15 +140,14 @@ func (w *world) advance() bool {
 	passed := next.Sub(w.now)
 	w.over.add(w.edge-w.free, passed)
 	w.overlapped.add(min(w.edge-w.free, w.beside), passed)
-	w.unused += float64(w.spare) / float64(sched.GiB) * passed.Seconds()
+	w.unusedGBSeconds += float64(w.spare) / float64(sched.GiB) * passed.Seconds()
 	w.now = next
 	return true
 }
 
-// leaves is when a command ends. A cancelled one waits as long as it did in the log. If it starts
-// sooner, it leaves at once, because nothing tells what it would have used.
 func (j *running) leaves() time.Time {
 	switch {
+	// The log can't say what a cancelled command would have used, so it leaves at once.
 	case j.task.Stopped && !j.Waiting():
 		return j.Started
 	case j.task.Stopped:
@@ -185,7 +184,7 @@ func (w *world) finish() {
 
 func (w *world) following(t task) time.Time {
 	gap := t.gap
-	if gap > longestThought {
+	if gap > longestAgentPause {
 		if t.Submitted.After(w.now) {
 			return t.Submitted
 		}
@@ -271,7 +270,6 @@ func (w *world) start() {
 	}
 }
 
-// claimedInVain is what himem holds back for growth that will not come while another command waits.
 func (w *world) claimedInVain() (sum sched.Bytes) {
 	if !slices.ContainsFunc(w.jobs, func(j *running) bool { return j.Waiting() && !j.task.Stopped }) {
 		return 0

@@ -132,7 +132,7 @@ type dashboard struct {
 
 	readApps func([]mac.ID) (mac.Apps, error)
 	apps     mac.Apps
-	appsAt   time.Time // zero when the apps were not needed at the last frame
+	appsAt   time.Time
 }
 
 func (d *dashboard) frame(now time.Time, w, h int) string {
@@ -142,7 +142,7 @@ func (d *dashboard) frame(now time.Time, w, h int) string {
 	case d.readApps == nil || d.err != nil || s.Stale(now) || !appsHoldBack(s.Jobs):
 		d.appsAt = time.Time{}
 	case now.Sub(d.appsAt) >= appsEvery:
-		d.apps, d.appsAt = appsBesides(s.Jobs, d.readApps), now
+		d.apps, d.appsAt = appsWithoutJobs(s.Jobs, d.readApps), now
 	}
 	if !d.appsAt.IsZero() {
 		s.apps = d.apps

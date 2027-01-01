@@ -28,17 +28,25 @@ func TestSumOfApps(t *testing.T) {
 		{id(10), 1, "Editor", 100, false},
 		{id(11), 10, "Editor", 200, false},
 		{id(20), 1, "Browser", 900, false},
-		{id(30), 10, "Editor", 10, false},   // a job that the editor's terminal started
-		{id(31), 30, "Editor", 5000, false}, // its compiler
+		{id(30), 10, "Editor", 10, false},
+		{id(31), 30, "Editor", 5000, false},
 		{id(32), 31, "", 7000, false},
 		{id(40), 1, "", 8000, false},
 		{id(50), 1, "Browser", 0, true},
 		{id(60), 1, "Chat", 50, false},
 	}
-	got := sum(all, []ID{id(30), {PID: 60, Start: 1}}) // 60 now belongs to another process
-	want := Apps{Largest: []App{{"Browser", 900}, {"Editor", 300}, {"Chat", 50}}, Unread: 1}
+	job, reusedPID := id(30), ID{PID: 60, Start: 1}
+	got := sum(all, []ID{job, reusedPID})
+	want := Apps{Largest: []App{{"Browser", 900}, {"Editor", 300}, {"Chat", 50}}, UnreadProcesses: 1}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("%+v, want %+v", got, want)
+	}
+}
+
+func TestAppsStayUnnamedWhenMostProcessesAreUnreadable(t *testing.T) {
+	all := []process{{ID{1, 1}, 0, "Editor", 100, false}, {ID{2, 2}, 0, "", 0, true}, {ID{3, 3}, 0, "", 0, true}}
+	if got := sum(all, nil); len(got.Largest) > 0 || got.UnreadProcesses != 2 {
+		t.Errorf("%+v", got)
 	}
 }
 
@@ -60,5 +68,5 @@ func BenchmarkReadApps(b *testing.B) {
 	if err != nil || len(apps.Largest) == 0 {
 		b.Fatalf("%d apps, %v", len(apps.Largest), err)
 	}
-	b.ReportMetric(float64(apps.Unread), "unread")
+	b.ReportMetric(float64(apps.UnreadProcesses), "unread")
 }

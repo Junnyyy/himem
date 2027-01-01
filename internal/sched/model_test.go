@@ -69,20 +69,20 @@ var (
 )
 
 type session struct {
-	kinds       []kind
-	heavy       float64
-	subagents   [2]int
-	each        int
-	tests       tests
-	startsSmall bool // has nothing to build until a rebase
+	kinds            []kind
+	heavy            float64
+	subagents        [2]int
+	each             int
+	tests            tests
+	smallUntilRebase bool
 }
 
-// tests follow each build of a session. A command with little to build then outlasts the peak of one that builds a lot.
+// Run after each build, so that a command with little to build outlasts the peak of one that builds a lot.
 type tests struct {
 	cost
-	cores      float64
-	slowBuilds float64 // share of the full builds that take three times as long
-	latePeaks  float64 // share of the test runs that end as high as a full build
+	cores          float64
+	slowBuildShare float64
+	latePeakShare  float64
 }
 
 const burstPause = 400.0
@@ -106,13 +106,13 @@ const (
 )
 
 type scenario struct {
-	name     string
-	person   float64
-	servers  servers
-	sessions []session
-	shape    shape
-	rebase   bool
-	move     float64 // seconds until every agent goes to a project that himem has not seen
+	name            string
+	person          float64
+	servers         servers
+	sessions        []session
+	shape           shape
+	rebase          bool
+	newProjectEvery float64
 }
 
 var longRuns = []scenario{
@@ -127,8 +127,8 @@ func besideThree(n int, s session) []session {
 	return append(lone(3, mixed...), slices.Repeat([]session{s}, n)...)
 }
 
-func runsTests(slowBuilds, latePeaks float64) session {
-	return session{kinds: []kind{cargoTest}, tests: tests{cost{1, 200}, 1.5, slowBuilds, latePeaks}}
+func runsTests(slowBuildShare, latePeakShare float64) session {
+	return session{kinds: []kind{cargoTest}, tests: tests{cost{1, 200}, 1.5, slowBuildShare, latePeakShare}}
 }
 
 var scenarios = []scenario{
@@ -147,10 +147,10 @@ var scenarios = []scenario{
 }
 
 var newProjects = []scenario{
-	{name: "8 GB, builds", person: 8, servers: idleServers, sessions: lone(8, mixed...), move: 1200},
-	{name: "11 GB, builds", person: 11, servers: idleServers, sessions: lone(8, mixed...), move: 1200},
-	{name: "6 GB, a rare large test", person: 6, sessions: append(lone(4, testsWithLarge(0.1)), lone(3, mixed...)...), move: 1200},
-	{name: "10 GB, half-cached tests", person: 10, sessions: append(lone(5, halfCached), lone(3, mixed...)...), move: 1200},
+	{name: "8 GB, builds", person: 8, servers: idleServers, sessions: lone(8, mixed...), newProjectEvery: 1200},
+	{name: "11 GB, builds", person: 11, servers: idleServers, sessions: lone(8, mixed...), newProjectEvery: 1200},
+	{name: "6 GB, a rare large test", person: 6, sessions: append(lone(4, testsWithLarge(0.1)), lone(3, mixed...)...), newProjectEvery: 1200},
+	{name: "10 GB, half-cached tests", person: 10, sessions: append(lone(5, halfCached), lone(3, mixed...)...), newProjectEvery: 1200},
 }
 
 func testsWithLarge(share float64) kind {
@@ -326,8 +326,8 @@ func (w *world) draw(a *agent) *task {
 	full, failure, isNew, noise := a.Float64() < k.fullShare, a.Float64(), a.Float64() < k.newArguments, math.Exp(0.12*a.NormFloat64())
 
 	family, size := k.name+" "+a.project, 1.0
-	if w.move > 0 {
-		family += " " + strconv.Itoa(int(w.now/w.move))
+	if w.newProjectEvery > 0 {
+		family += " " + strconv.Itoa(int(w.now/w.newProjectEvery))
 		size = w.sizeOf(family)
 	}
 	last, built := a.built[family]
@@ -341,7 +341,7 @@ func (w *world) draw(a *agent) *task {
 	if !w.arrival {
 		t.Session = strconv.Itoa(a.session)
 	}
-	if full || !built && !s.startsSmall {
+	if full || !built && !s.smallUntilRebase {
 		t.cost = k.full
 	}
 	command := family
@@ -358,9 +358,9 @@ func (w *world) draw(a *agent) *task {
 	t.cost.peak *= noise * size
 	t.cost.work *= noise
 	if s.tests.work > 0 {
-		t.tests, t.latePeak = s.tests, a.Float64() < s.tests.latePeaks
+		t.tests, t.latePeak = s.tests, a.Float64() < s.tests.latePeakShare
 		t.tests.work *= noise
-		if slow := a.Float64() < s.tests.slowBuilds; slow && (full || !built) {
+		if slow := a.Float64() < s.tests.slowBuildShare; slow && (full || !built) {
 			t.cost.work *= 3
 		}
 	}
