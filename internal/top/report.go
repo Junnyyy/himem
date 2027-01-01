@@ -190,6 +190,7 @@ func summary(b io.Writer, runs []state.Run, build string) {
 		{"used more memory than himem expected", over},
 		{"used less than half of the memory that himem expected, and at least 1 GB less", under},
 		{"did so while free memory fell for another reason, such as work in Docker", underElsewhere},
+		{"were not watched all the time, because himem missed samples or restarted", func(r state.Run) bool { return r.Incomplete }},
 		{"logged by another version of himem", func(r state.Run) bool { return r.Build != build }},
 	} {
 		fmt.Fprintf(b, "  %d: %s\n", count(line.is), line.what)

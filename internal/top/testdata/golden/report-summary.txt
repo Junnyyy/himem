@@ -22,6 +22,7 @@ How many of the commands:
   1: used more memory than himem expected
   2: used less than half of the memory that himem expected, and at least 1 GB less
   1: did so while free memory fell for another reason, such as work in Docker
+  1: were not watched all the time, because himem missed samples or restarted
   1: logged by another version of himem
 A command that ran while himem did not answer is not counted anywhere. It said so when it started.
 
