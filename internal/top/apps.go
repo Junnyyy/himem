@@ -14,7 +14,7 @@ import (
 
 const (
 	namedApps = 3
-	appsEvery = 5 * time.Second // one reading takes about 10 ms, and apps grow slowly
+	appsEvery = 5 * time.Second // one reading takes a few milliseconds, and apps grow slowly
 )
 
 func appsHoldBack(jobs []state.Job) bool {

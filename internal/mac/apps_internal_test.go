@@ -45,7 +45,11 @@ func TestSumOfApps(t *testing.T) {
 
 func TestAppsStayUnnamedWhenMostProcessesAreUnreadable(t *testing.T) {
 	all := []process{{ID{1, 1}, 0, "Editor", 100, false}, {ID{2, 2}, 0, "", 0, true}, {ID{3, 3}, 0, "", 0, true}}
-	if got := sum(all, nil); len(got.Largest) > 0 || got.UnreadProcesses != 2 {
+	job := ID{4, 4}
+	for pid := 4; pid < 10; pid++ {
+		all = append(all, process{ID{pid, uint64(pid)}, 4, "", 100, false})
+	}
+	if got := sum(all, []ID{job}); len(got.Largest) > 0 || got.UnreadProcesses != 2 {
 		t.Errorf("%+v", got)
 	}
 }

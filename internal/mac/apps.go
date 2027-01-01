@@ -78,17 +78,21 @@ func sum(all []process, excludedTrees []ID) Apps {
 	}
 
 	var apps Apps
+	considered := 0
 	totals := make(map[string]sched.Bytes)
 	for _, p := range all {
+		if excluded[p.PID] {
+			continue
+		}
+		considered++
 		switch {
-		case excluded[p.PID]:
 		case p.unread:
 			apps.UnreadProcesses++
 		case p.app != "":
 			totals[p.app] += p.footprint
 		}
 	}
-	if apps.UnreadProcesses > len(all)/2 {
+	if apps.UnreadProcesses > considered/2 {
 		return apps
 	}
 	for name, footprint := range totals {
