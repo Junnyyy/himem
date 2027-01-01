@@ -246,6 +246,7 @@ func says(t *testing.T, got string, lines ...string) {
 }
 
 func TestScriptInstallsOnAMacWithoutHimem(t *testing.T) {
+	t.Parallel()
 	const want = `
   himem  Installing v0.2.0
 
@@ -291,6 +292,7 @@ func TestScriptInstallsOnAMacWithoutHimem(t *testing.T) {
 }
 
 func TestScriptUpdatesAnotherHimem(t *testing.T) {
+	t.Parallel()
 	for version, title := range map[string]string{
 		"v0.1.0": "Updating v0.1.0 to v0.2.0",
 		"":       "Updating to v0.2.0",
@@ -313,6 +315,7 @@ func TestScriptUpdatesAnotherHimem(t *testing.T) {
 }
 
 func TestScriptChecksTheLatestHimemWithoutADownload(t *testing.T) {
+	t.Parallel()
 	g, p, script := scripted(t)
 	p.installOld(p.standIn(), "v0.2.0")
 	p.reply("install", "himem is already installed. Nothing changed.\n", 0)
@@ -334,6 +337,7 @@ func TestScriptChecksTheLatestHimemWithoutADownload(t *testing.T) {
 }
 
 func TestScriptRunsNothingWithAWrongChecksum(t *testing.T) {
+	t.Parallel()
 	g, p, script := scripted(t)
 	g.sum = strings.Repeat("0", 64)
 	r := p.pipeInto("/bin/bash", script)
@@ -347,6 +351,7 @@ func TestScriptRunsNothingWithAWrongChecksum(t *testing.T) {
 }
 
 func TestScriptShowsTheCureOfDoctor(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct {
 		name, doctor, stderr, closing string
 		exit                          int
@@ -383,6 +388,7 @@ func TestScriptShowsTheCureOfDoctor(t *testing.T) {
 }
 
 func TestScriptDoesNotCallAMacWithoutAnAgentReady(t *testing.T) {
+	t.Parallel()
 	_, p, script := scripted(t)
 	p.reply("doctor", "ok    the files in ~/.himem are intact\nok    2 tools have a shim\n", 0)
 	r := p.pipeInto("/bin/bash", script)
@@ -393,6 +399,7 @@ func TestScriptDoesNotCallAMacWithoutAnAgentReady(t *testing.T) {
 }
 
 func TestScriptShowsWhyInstallFailedWithAPathThatStays(t *testing.T) {
+	t.Parallel()
 	_, p, script := scripted(t)
 	p.reply("install", "Created ~/.himem\n", 1)
 	p.complain("install", "himem: no room. Install stopped at the shims. `SELF install` continues, and `SELF uninstall` takes everything out\n")
@@ -412,6 +419,7 @@ func TestScriptShowsWhyInstallFailedWithAPathThatStays(t *testing.T) {
 }
 
 func TestScriptDoesNotAdviseAHimemThatIsNotThere(t *testing.T) {
+	t.Parallel()
 	_, p, script := scripted(t)
 	p.reply("install", "", 1)
 	p.complain("install", "himem: ~/.himem/bin/himem is not what himem made. Install stopped at ~/.himem. Done before that: nothing. `SELF install` continues, and `SELF uninstall` takes everything out\n")
@@ -423,6 +431,7 @@ func TestScriptDoesNotAdviseAHimemThatIsNotThere(t *testing.T) {
 }
 
 func TestScriptIgnoresWhatOthersPrintOnStderr(t *testing.T) {
+	t.Parallel()
 	_, p, script := scripted(t)
 	for _, command := range []string{"install", "doctor"} {
 		p.complain(command, "himem(811) MallocStackLogging: a notice of macOS\n")
@@ -435,6 +444,7 @@ func TestScriptIgnoresWhatOthersPrintOnStderr(t *testing.T) {
 }
 
 func TestScriptStopsAtALink(t *testing.T) {
+	t.Parallel()
 	for _, link := range []string{"/.himem", "/.himem/bin", "/.himem/bin/himem"} {
 		t.Run(link, func(t *testing.T) {
 			_, p, script := scripted(t)
@@ -453,6 +463,7 @@ func TestScriptStopsAtALink(t *testing.T) {
 }
 
 func TestScriptRemovesItsFolderWhenItIsToldToEnd(t *testing.T) {
+	t.Parallel()
 	_, p, script := scripted(t)
 	p.write(p.stand+"/interrupt", "")
 	r := p.pipeInto("/bin/bash", script)
@@ -462,6 +473,7 @@ func TestScriptRemovesItsFolderWhenItIsToldToEnd(t *testing.T) {
 }
 
 func TestScriptSaysWhyItCannotBegin(t *testing.T) {
+	// A parallel TLS server could take the port that "no GitHub" closes.
 	t.Run("no release", func(t *testing.T) {
 		g, p, script := scripted(t)
 		g.latest = ""
@@ -484,6 +496,7 @@ func TestScriptSaysWhyItCannotBegin(t *testing.T) {
 }
 
 func TestScriptThatIsCutOffDoesNothing(t *testing.T) {
+	t.Parallel()
 	g, p, script := scripted(t)
 	lines := strings.SplitAfter(strings.TrimSuffix(script, "\n"), "\n")
 	for _, part := range []string{strings.Join(lines[:len(lines)-1], ""), script[:len(script)/2]} {
@@ -495,6 +508,7 @@ func TestScriptThatIsCutOffDoesNothing(t *testing.T) {
 }
 
 func TestScriptColoursATerminal(t *testing.T) {
+	t.Parallel()
 	_, p, script := scripted(t)
 	p.write(p.stand+"/install.sh", script)
 	p.reply("doctor", "ok    2 tools have a shim\nskip  the rest\nFAIL  no shim for make. Run `himem install`.\nFAIL  ~/.zlogin is read-only. Run `chmod u+w '/Users/a  b/.zlogin'`, then `himem install`.\n", 1)
@@ -521,6 +535,7 @@ func TestScriptColoursATerminal(t *testing.T) {
 }
 
 func TestScriptInstallsTheRealHimem(t *testing.T) {
+	t.Parallel()
 	label := fmt.Sprintf("dev.himem.lab.script-%d", os.Getpid())
 	bin := filepath.Join(t.TempDir(), "himem")
 	build := exec.Command("go", "build", "-ldflags", "-X main.label="+label, "-o", bin, ".")

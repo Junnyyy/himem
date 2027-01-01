@@ -10,3 +10,4 @@
 - A caller rings at most four times. If the daemon dies after the fourth ring, the caller starts its command without scheduling. A test that kills the daemon more than three times must start new commands after every third kill.
 - To make a write to stderr slow, run six loops of `dd` and `sync` on the same disk. Load on the processor alone does not do it. An exit drops a write that is still going on. An exec did not drop one in about 4,000 runs.
 - Do not make a stopped command wait for room in a full stderr. During that wait the daemon can start it or die, and lines that already wait for room come out beside "never started". Two reviews found such cases.
+- Keep `TestAnInterruptedCallerStillRings` serial. It gives the four readers of the bell four Go workers and restores the old limit afterwards. With fewer workers the opens overlap less often. Check a change both with the retry in `ring` and with it removed.
