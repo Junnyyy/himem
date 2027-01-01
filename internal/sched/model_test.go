@@ -14,6 +14,8 @@ const (
 	airRAM   = 16.0
 	airCores = 10.0
 	hotCores = 8.1
+
+	stalledShare = 0.02 // of a job's cores, uncalibrated
 )
 
 type shape func(done float64) float64
@@ -118,6 +120,7 @@ type arm struct {
 	expect  func(m Machine, command, family Record, now time.Time) Estimate
 	adjust  func(s Snapshot, waiting *Job)
 	machine func(*Machine)
+	oracle  bool
 }
 
 type agent struct {
@@ -180,6 +183,7 @@ type world struct {
 	hot     bool
 	shortTo float64
 	changed bool
+	swapped bool
 }
 
 func simulate(sc scenario, a arm, seed uint64) outcome {
@@ -306,7 +310,8 @@ func (w *world) advance() {
 		}
 	}
 	free := airRAM - unexplained - explained
-	if free < 0 {
+	w.swapped = free < 0
+	if w.swapped {
 		w.shortTo = w.now + 20
 		w.overRAM += step
 	}
@@ -386,7 +391,7 @@ func (w *world) decide(m Machine, unexplained float64) {
 	sample := math.Mod(w.now, 2) == 0
 	for _, t := range w.tasks {
 		if !t.Waiting() && (sample || w.now-seconds(t.Started) <= 1) {
-			t.measure(w.now)
+			t.measure(w.now, w.swapped && !w.oracle)
 		}
 	}
 	if !sample && !w.changed {
@@ -442,13 +447,16 @@ func (w *world) decide(m Machine, unexplained float64) {
 	}
 }
 
-func (t *task) measure(now float64) {
+func (t *task) measure(now float64, stalled bool) {
 	t.Footprint = gb(t.memory())
 	t.Highest = max(t.Highest, t.Footprint)
 	if t.Highest > t.grownTo*105/100 {
 		t.grownTo, t.GrewAt = t.Highest, at(now)
 	}
 	t.Demand = t.kind.cores
+	if stalled {
+		t.Demand *= stalledShare
+	}
 	if t.Demand >= 0.1 {
 		t.ProgressAt = at(now)
 	}

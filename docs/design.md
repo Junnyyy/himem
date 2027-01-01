@@ -223,12 +223,14 @@ These checks happen after publication. A draft can still change, and a release c
 
 The [model](../internal/sched/model_test.go) simulates a 16 GB Mac with ten cores. It assumes costs for builds, swapping, and heat. Each of 12 workloads runs for two simulated hours with 48 seeds. The table shows hourly averages for three workloads. The two-command limit excludes development servers.
 
+While the simulated Mac is over RAM, a job shows 2% of its CPU demand. It waits for pages that macOS wrote to disk, and himem can't tell that wait from idleness. The 2% is *uncalibrated*. A process blocked on page faults from a file measured 0.10 to 0.13 cores for its one thread, and a fault can take longer on a Mac that is swapping.
+
 | Workload | Per hour | No limit | Two at a time | himem |
 |---|---|---:|---:|---:|
 | Apps use 8 GB, idle servers | Commands finished | 56 | 275 | 214 |
 | | Seconds over RAM | 3,345 | 75 | 1 |
-| Apps use 11 GB, idle servers | Commands finished | 23 | 189 | 153 |
-| | Seconds over RAM | 3,583 | 1,820 | 439 |
+| Apps use 11 GB, idle servers | Commands finished | 23 | 189 | 147 |
+| | Seconds over RAM | 3,583 | 1,820 | 739 |
 | Burst of subagents, half heavy | Commands finished | 31 | 165 | 175 |
 | | Seconds over RAM | 3,194 | 3 | 2 |
 
@@ -252,7 +254,7 @@ To repeat the first three checks on a quiet Mac, run `HIMEM_TARGETS=1 go test -c
 
 The simulation has two separate targets.
 
-- **Memory.** Stay within RAM at least 99% of the time for commands with history. Counting first runs too, himem missed the target in both workloads with 11 GB of apps. It stayed within RAM about 88% of the time in each.
+- **Memory.** Stay within RAM at least 99% of the time for commands with history. Counting first runs too, himem missed the target in both workloads with 11 GB of apps. It stayed within RAM about 80% of the time in each.
 - **Waits.** During a burst, keep other sessions' 95th percentile wait at or below 60% of their wait in arrival order. The simulations gave 29% to 42%. The original target used the median, which was zero under both policies. The percentile target came after that first simulation.
 
 The measurements don't cover a fanless Mac, a 16 GB Mac, real memory exhaustion, or sustained heat. Tests use stand-ins for Docker, Bazel, Gradle, and Maven builds.
