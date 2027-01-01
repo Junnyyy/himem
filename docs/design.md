@@ -403,6 +403,12 @@ In every state, the script then runs `himem install` and `himem doctor`. Install
 - **Only the script has colours.** Agents and logs read the output of `himem install` and `himem doctor`, so that output stays plain. The script reads it too, from stdout only, because macOS can print notices of its own on stderr.
 - **himem has no network code.** `curl` does the download, so the himem that runs beside every build never connects to anything.
 
+### What CI checks
+
+`go run ./tools/check` runs both sets of checks in order on a developer's Mac. The `ci` workflow starts them together on two Macs. The `race` job checks the modules and formatting, runs vet, builds without cgo and runs the short tests with the race detector. It also runs `govulncheck`. The `full` job runs all tests, including the scheduler simulation and the minute that a live server needs to settle.
+
+The required `test` check reads the two results and passes only if both jobs succeeded. It needs no checkout or permissions. The separate `guard` check still reads the entire history.
+
 ### How a release is made
 
 A person starts the `release` workflow on GitHub with a version, and the owner of the repository approves the result. [Release himem](release.md) lists the steps, and the settings of the repository that the rules below need.

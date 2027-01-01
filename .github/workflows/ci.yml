@@ -15,19 +15,49 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  test:
+  race:
     runs-on: macos-26 # Apple silicon; himem calls macOS APIs, so Linux cannot test it
     timeout-minutes: 15
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - &checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod # also exports GOTOOLCHAIN=local
-      - name: Everything that a commit has to pass
-        run: go run ./tools/check
+      - name: Check the source, build and test with the race detector
+        run: go run ./tools/check race
       - name: Known vulnerabilities, standard library included
         run: go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...
+
+  full:
+    runs-on: macos-26
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - *checkout
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          # GitHub saves only the first build under a key. The race job uses go.mod.
+          cache-dependency-path: |
+            go.mod
+            go.sum
+      - name: All tests, including the simulation and the live server
+        run: go run ./tools/check full
+
+  test:
+    needs: [race, full]
+    if: always()
+    runs-on: ubuntu-slim
+    timeout-minutes: 2
+    steps:
+      - name: Both macOS jobs passed
+        env:
+          RACE: ${{ needs.race.result }}
+          FULL: ${{ needs.full.result }}
+        run: test "$RACE" = success && test "$FULL" = success

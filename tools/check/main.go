@@ -1,5 +1,5 @@
 // Command check runs what a commit of himem has to pass. The ci workflow runs the same.
-// It prints the output of a step only when that step fails.
+// With no arguments it runs both suites and prints details only on failure.
 package main
 
 import (
@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"slices"
 	"strings"
 	"time"
 )
@@ -17,18 +18,39 @@ type step struct {
 	mustBeMute bool // it exits with 0 even when it finds something, and prints what it found
 }
 
-var steps = []step{
+var raceSteps = []step{
 	{name: "modules are tidy", command: "go mod tidy -diff"},
 	{name: "modules are unchanged", command: "go mod verify"},
 	{name: "format", command: "gofmt -l .", mustBeMute: true},
 	{name: "vet", command: "go vet ./..."},
 	{name: "build as released", command: "env CGO_ENABLED=0 go build -trimpath -o /dev/null ./..."},
 	{name: "tests with the race detector", command: "go test -race -short -count=1 ./..."},
+}
+
+var fullSteps = []step{
 	// The simulation is slow under the race detector, and has no shared state.
 	{name: "all tests", command: "go test -count=1 ./..."},
 }
 
+func checks(args []string) ([]step, error) {
+	switch {
+	case len(args) == 0:
+		return slices.Concat(raceSteps, fullSteps), nil
+	case slices.Equal(args, []string{"race"}):
+		return raceSteps, nil
+	case slices.Equal(args, []string{"full"}):
+		return fullSteps, nil
+	}
+	return nil, errors.New("usage: check [race|full]")
+}
+
 func main() {
+	steps, err := checks(os.Args[1:])
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(2)
+	}
+
 	failed := false
 	for _, s := range steps {
 		began := time.Now()
@@ -37,6 +59,9 @@ func main() {
 			failed = true
 			fmt.Printf("FAIL  %s: %s\n%s%v\n", s.name, s.command, out, err)
 			continue
+		}
+		if len(os.Args) > 1 {
+			fmt.Print(out)
 		}
 		fmt.Printf("ok    %s, %s\n", s.name, time.Since(began).Round(time.Second))
 	}

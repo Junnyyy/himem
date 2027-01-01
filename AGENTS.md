@@ -6,6 +6,8 @@ To try a change in a real himem, follow `.claude/skills/verify/SKILL.md`. When y
 
 Before you commit, run `go run ./tools/check`. It takes about 90 s. In a new clone, first run `go run ./tools/reports hooks` once.
 
+CI splits that command between `race` and `full`. Keep the required check named `test`. GitHub accepts a skipped job as a passing check, so `test` must run even when either job fails and require both to succeed.
+
 | Rule | What enforces it |
 |---|---|
 | Never commit a tester's report, a copy of one, or a test that needs one. Do not use `--no-verify`. | `.githooks/guard`, before a commit, before a push, and in CI |
