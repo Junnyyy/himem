@@ -14,12 +14,11 @@ import (
 type Process struct {
 	Usage
 	Dir  string
-	Path string // of the executed file, as given to exec
+	Path string
 	Argv []string
 	Env  map[string]string
 }
 
-// ReadProcess reads launch details once. Only named variables leave the parser.
 func ReadProcess(pid int, names ...string) (Process, error) {
 	var p Process
 	before, err := ReadUsage(pid)

@@ -15,8 +15,6 @@ import (
 	"github.com/Junnyyy/himem/internal/state"
 )
 
-// TestTargets measures the time and the memory that docs/design.md allows himem. It needs
-// a quiet Mac, so it runs only on request: HIMEM_TARGETS=1 go test -v -run TestTargets ./internal/daemon
 func TestTargets(t *testing.T) {
 	if os.Getenv("HIMEM_TARGETS") == "" {
 		t.Skip("set HIMEM_TARGETS=1")
@@ -35,7 +33,6 @@ func TestTargets(t *testing.T) {
 		must(t, os.Symlink("himem", root+"/bin/"+tool))
 		must(t, os.Symlink(real, root+"/real/"+tool))
 	}
-	// Unknown commands would not all start together.
 	h, hash := loadHistory(""), fnv.New64a()
 	hash.Write([]byte(root))
 	k := h.identify(int64(hash.Sum64()&caller.ProjectMask), root, append([]string{"make"}, busyLoop...))
@@ -87,7 +84,6 @@ func startDelay(l *lab) {
 	}
 }
 
-// busyLoop starts a process many times a second, like a build.
 var busyLoop = []string{"-c", "while :; do i=0; while [ $i -lt 9000 ]; do i=$((i+1)); done; /bin/sleep .05; done"}
 
 func daemonCost(l *lab) {

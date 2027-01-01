@@ -20,8 +20,6 @@ type hookOutput struct {
 	} `json:"hookSpecificOutput"`
 }
 
-// ClaudeHook answers `himem hook claude <event>`. envFile is $CLAUDE_ENV_FILE. It has no error to
-// return, because a hook must never stand in the agent's way: the caller always exits 0.
 func (c Config) ClaudeHook(event string, in io.Reader, out io.Writer, envFile string) {
 	defer func() { _ = recover() }()
 	var input hookInput

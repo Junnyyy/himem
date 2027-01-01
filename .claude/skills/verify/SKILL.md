@@ -1,111 +1,65 @@
 ---
 name: verify
-description: Drive a real himem (the CLI, its shims, its launchd daemon, and the himem top screen) in an isolated home folder, and capture proof of what it does. Use to try a change to himem the way an agent or a person meets it, to reproduce a report about queued commands, install, uninstall, doctor, status, top, or report, and before you say that a change works.
+description: Test the himem CLI, shims, launchd daemon, and dashboard in an isolated home. Use to verify changes or reproduce problems with queues, agent paths, installation, status, top, or reports.
 ---
 
 # Verify himem
 
-`tools/lab` builds the himem of this checkout and installs it in a lab. A lab is a home folder of its own, with its own launchd job, `dev.himem.lab.NAME`. You run commands in it the way Claude Code, Codex, OpenCode, or a person does.
+Run the checkout in a lab with its own home and launchd job. Never test against your installed `~/.himem`. Run lab commands outside the command sandbox so they can reach launchd.
 
-Never try a change with `~/.himem/bin/himem` outside a lab. Your own commands go through that himem.
+## Start a lab
 
-Run everything here outside the command sandbox, because the lab talks to launchd.
+1. Choose a unique `NAME` of up to 31 lowercase letters, digits, and hyphens. Start with a letter or digit. The name `evidence` is reserved. From the repository root, run `go run ./tools/lab up NAME`.
+2. Look for `The lab is ready.` Save the printed `LAB` and evidence paths. If another lab has the name, choose a new name.
+3. Set `LAB=~/Library/Caches/himem-lab/NAME/lab` in each new shell. Run `$LAB check` before testing and after unexpected results.
 
-## Launch
+`check` compares the installed binary with a fresh build, checks the launchd job, and runs `himem doctor`. After a code change, take the lab down and create a new one. Commits and Markdown edits alone don't change the build.
 
-From the root of the checkout, with a name that no other agent would choose:
+## Run a check
 
-```sh
-go run ./tools/lab up NAME
-```
+Choose a [feature](features/README.md). Use a new lab for each feature because himem learns from earlier commands.
 
-It takes a few seconds. The lab is ready when the output ends with `The lab is ready.`, the path `LAB`, and the folder with the evidence. If a step fails, `up` removes the lab again and exits with 1. If another lab has the name, `up` changes nothing.
-
-Shell variables do not last between your tool calls, so begin each one with:
-
-```sh
-LAB=~/Library/Caches/himem-lab/NAME/lab
-```
-
-Make a new lab for each feature file. himem learns from every command, so a journey changes the result of the next one in the same lab. Labs do not share a queue, so several can exist at once. They do share the memory and the processor of the Mac with your own work.
-
-## Doctor
-
-```sh
-$LAB check
-```
-
-Run it before the first drive after you edited code, and whenever something surprises you. It checks three things: the installed himem is the one that this checkout builds, launchd starts it, and `himem doctor` passes in the lab. If one of them is wrong, `check` names it and exits with 1.
-
-After you edit the code of himem, `check` fails, because the lab still has the old himem. Take the lab down and make a new one. A commit or a change to a document does not make `check` fail.
-
-## Drive
-
-| Command | Use it to |
+| Command | Result |
 |---|---|
-| `$LAB run AGENT 'COMMAND'` | run a command to its end. It prints stdout, stderr, and the exit code |
-| `$LAB start AGENT 'COMMAND'` | start a command that waits or keeps running. It returns after 3 s and prints the output until then |
-| `$LAB wait RUN` | wait for a started command, by the number that `start` printed |
-| `$LAB top 100x24 '?q'` | open `himem top`, press each key, and print the screen before and after it |
+| `$LAB run AGENT 'COMMAND'` | Waits for completion and prints stdout, stderr, and the exit status. |
+| `$LAB start AGENT 'COMMAND'` | Prints the first three seconds of output and a run number. The command can keep running. |
+| `$LAB wait RUN` | Waits for that run number and prints the full result. |
+| `$LAB top 100x24 '?q'` | Opens the dashboard in a terminal of the given size and captures each screen. |
 
-`AGENT` is `claude`, `codex`, `opencode`, or `person`. Each `run` or `start` is a session of its own. For several commands of one session, put them in one `COMMAND`, such as `'make quick-a & make quick-b & wait'`.
+Read `--- exit N` for the command's status. The lab can exit successfully even if the command fails.
 
-`run` and `start` exit with 0 even when the command fails. Read the line `--- exit N`.
+Use `claude`, `codex`, `opencode`, or `person` for `AGENT`. Agents find `himem` by name. A person uses `~/.himem/bin/himem`. Each run starts a new session in the lab's `~/project`. To share a session, put multiple commands in one string, such as `'make quick-a & make quick-b & wait'`.
 
-An agent finds `himem` in its path. A person does not, so a person types `~/.himem/bin/himem`.
+The lab provides three Makefile targets.
 
-A command starts in `~/project`, whose Makefile has these targets. `make` is the one that comes with macOS.
+- `make hold` runs until you remove `holding`. The lab sets its estimate to twice the Mac's RAM without allocating that memory.
+- `make quick-ANY` prints `quick-ANY ran`.
+- `make fail-ANY` writes to stderr and exits through `make` with status 2.
 
-| Target | What it does |
+To form a queue, start `make hold`, then start a target with a new name. A target that himem has learned is small can skip the wait. The first `hold` can keep other jobs waiting for several minutes. Later runs can release the queue sooner.
+
+## Check the evidence
+
+`up` and `down` print the evidence path under `~/Library/Caches/himem-lab/evidence/`. While the lab exists, `~/Library/Caches/himem-lab/NAME/evidence` links to it. Each numbered directory records one run.
+
+| Files | Contents |
 |---|---|
-| `make hold` | works until someone runs `rm holding`. himem believes that it needs twice the memory of the Mac, so it makes others wait |
-| `make quick-ANY` | prints `quick-ANY ran` |
-| `make fail-ANY` | prints a line to stderr. `make` then exits with 2 |
+| `agent`, `command`, `process` | Agent, command, PID, and process start time |
+| `stdout`, `stderr`, `exit`, `took` | Output, status or `signal N`, and elapsed time |
+| `session-text`, `claude-env` | Claude Code hook output and environment changes |
+| `screens`, `screens.ansi` | Dashboard text and raw terminal output |
 
-To form a queue, start `make hold`, then start a target with a name that this lab has not run before. If himem knows from an earlier run that a command is small, the command does not wait.
+Show the action and the resulting state. For a wait, capture the notice, `himem status` during the wait, and the final exit code. Verify side effects independently. For example, after uninstall, check both Git and launchd.
 
-The first `make hold` of a lab holds the others back for several minutes, and a later one for about two minutes.
+Don't edit the lab's `~/.himem` to manufacture a result. Report unexpected behavior without changing the test to make it pass. Never commit evidence. Quote only what proves the result. For tester reports, [use totals only](../../../AGENTS.md#tester-reports).
 
-Then open [the feature map](features/README.md) and follow the file of the feature that you changed.
+## Take down the lab
 
-## Evidence
+Run `$LAB down` even after a failed check. It stops remaining commands, uninstalls himem, and removes the lab. The evidence directory and `down.txt` remain.
 
-Each run is a numbered folder under `~/Library/Caches/himem-lab/evidence/NAME-TIME/`. `up` and `down` print the full path, and `~/Library/Caches/himem-lab/NAME/evidence` links to it while the lab exists.
+- If `up` was interrupted, run `down` if the lab command exists. Remove only labs you created.
+- If a process left its group, `down` identifies it before uninstalling. Confirm it belongs to your lab, stop it, and retry `down`. No new run can start once uninstall begins.
 
-| File | Holds |
-|---|---|
-| `agent`, `command` | who ran what |
-| `stdout`, `stderr`, `exit`, `took` | how it went |
-| `session-text`, `claude-env` | for `claude`, what the session hook said and what it put in the path |
-| `screens`, `screens.ansi` | for `top`, the screens as text, and the bytes with the colours |
-| `process` | the number and the start time of the process that acted as the agent |
+## Limits
 
-`down.txt`, beside the numbered folders, holds what the last uninstall said. If a signal ended a run, `exit` holds `signal N`. That includes the signal that `down` sends.
-
-A proof has to meet these rules:
-
-- Show the action and the state after it. For a queue, that is the notice, `himem status` while the command waits, and the exit code at the end.
-- Check each side effect in a second way. After `himem uninstall`, use `git status` in the home folder and `launchctl print`, not only the output of `uninstall`.
-- Do not write into `~/.himem` of a lab to get the state that you want. `up` does that once, for `make hold`.
-- If a journey does not end as the map says, report that. Do not change the journey until it passes.
-
-Never commit evidence. It describes this Mac, and the guard refuses some of it. In a pull request, quote the few lines that prove the point.
-
-## Cleanup
-
-```sh
-$LAB down
-```
-
-It stops the commands that still run, runs `himem uninstall`, and removes the lab. The evidence stays. You can run `down` at any time, even after an `up` that was killed. If it fails, correct what it names and repeat it. If `up` was killed so early that `LAB` does not exist, there is no lab to remove.
-
-If one of your commands started a process that left its process group, `down` prints the number of that process and exits with 1. Your other commands are stopped by then, but himem still works in the lab. End the process, then repeat `down`. Once `down` has begun to uninstall himem, nothing more can run in the lab.
-
-Take down only your own labs. `ls ~/Library/Caches/himem-lab` shows what exists besides `evidence`.
-
-## What a lab cannot show
-
-- **A real agent.** The lab starts the shell and the session hook as Claude Code and Codex do. It does not show what a model does with the text, or that a new version of an agent still starts its shell in that way.
-- **The person's own dotfiles.** The lab has short ones.
-- **Real shortage of memory, and heat.** `make hold` only claims memory.
-- **Tools that are not part of macOS.** A lab has shims for `make`, `swift`, and `xcodebuild`. `go test ./internal/caller ./internal/daemon` covers the rules for the others.
+The lab reproduces shell and hook behavior with sample settings. It can't show how a model interprets a message, how a user's dotfiles behave, or how the Mac responds to real heat or memory pressure. The lab includes shims for `make`, `swift`, and `xcodebuild`. Run `go test ./internal/caller ./internal/daemon` for other tool rules.

@@ -1,4 +1,3 @@
-// Package caller identifies heavy commands and waits in the process that will exec the tool.
 package caller
 
 import (
@@ -8,18 +7,16 @@ import (
 	"strings"
 )
 
-// A rule returns the family suffix and whether to schedule the command.
-// An empty suffix groups all invocations of a single-purpose tool.
 type rule func(t tool, args []string) (suffix string, heavy bool)
 
 type tool struct {
 	match    rule
-	verbs    string // what subcommands accepts
-	values   string // options before the verb that take a separate value, besides the common ones
-	queries  string // arguments, in any place, that make it only answer or print
-	external bool   // work runs outside the observed process tree
-	npm      bool   // needs `run` before the name of a script
-	bare     bool   // installs when it gets no arguments
+	verbs    string
+	values   string
+	queries  string
+	external bool
+	npm      bool // needs `run` before the name of a script
+	bare     bool
 	servers  string
 }
 
@@ -48,7 +45,7 @@ var tools = map[string]tool{
 	"pnpm":       {match: packages},
 	"yarn":       {match: packages, bare: true},
 	"bun":        {match: packages},
-	"npx":        {match: runner, queries: "--stdio"}, // a language server or an MCP server
+	"npx":        {match: runner, queries: "--stdio"},
 	"bunx":       {match: runner, queries: "--stdio"},
 	"node":       {match: node},
 	"vitest":     {match: build},
@@ -83,7 +80,6 @@ func Words() []string {
 	return words
 }
 
-// Family is empty for a command that should bypass himem.
 func Family(argv []string) string {
 	family, _ := classify(argv)
 	return family
@@ -141,14 +137,12 @@ func classify(argv []string) (family string, serves bool) {
 	return name, false
 }
 
-// has looks for a word in a list that is written as one string.
 func has(list, word string) bool { return slices.Contains(strings.Fields(list), word) }
 
 const commonValues = "-C --cwd --dir --prefix -F --filter --filter-prod --workspace --userconfig --registry --cache " +
 	"--location --package -p --color --config -c --context -H --host --package-path --project --directory --sdk " +
 	"--output_base --bazelrc --host_jvm_args --loglevel --reporter"
 
-// verb returns the first argument that is neither an option nor the value of one, and the rest.
 func (t tool) verb(args []string) (string, []string) {
 	for len(args) > 0 {
 		a := args[0]
@@ -163,9 +157,8 @@ func (t tool) verb(args []string) (string, []string) {
 	return "", nil
 }
 
-// asks is for what follows a verb, as in `cargo build --release --help`. Behind the first word
-// that is not an option, it can belong to the program that the command runs. `--version` also
-// takes a value, as in `cargo install --version 1.2 tool`.
+// After a positional argument, --help may go to the child program.
+// A bare --version asks for a version, but cargo install --version 1.2 selects one.
 func asks(rest []string) bool {
 	if len(rest) == 1 && rest[0] == "--version" {
 		return true
@@ -252,7 +245,7 @@ func docker(t tool, args []string) (string, bool) {
 	if v == "buildx" || v == "image" || v == "compose" {
 		v, rest = t.verb(rest)
 	}
-	// Without -d it need not end.
+	// An attached docker compose up can run indefinitely.
 	if v == "up" && slices.Contains(rest, "--build") && slices.ContainsFunc(rest, func(a string) bool { return has("-d --detach --wait", a) }) {
 		v = "build"
 	}
@@ -280,7 +273,7 @@ func packages(t tool, args []string) (string, bool) {
 	case "exec", "dlx", "x":
 		v, rest = t.verb(rest)
 		return v, v != "" && !asks(rest)
-	case "workspaces": // of Yarn
+	case "workspaces":
 		v, _ = t.verb(rest)
 		return "workspaces", has("foreach run focus", v)
 	case "list", "ls", "why", "outdated", "info", "view", "show", "help", "config", "root", "bin", "prefix",

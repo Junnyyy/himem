@@ -22,7 +22,6 @@ func TestDashboardWritesOnlyWhatChanged(t *testing.T) {
 	if again := d.frame(now, 80, 24); again != "" {
 		t.Errorf("nothing changed, and yet: %q", again)
 	}
-	// Three running and two waiting have a clock.
 	if tick := d.frame(now.Add(time.Second), 80, 24); strings.Count(tick, "\x1b[K") != 5 {
 		t.Errorf("one second later: %q", tick)
 	}
@@ -30,7 +29,6 @@ func TestDashboardWritesOnlyWhatChanged(t *testing.T) {
 		t.Errorf("a new size is not drawn whole: %q", resized)
 	}
 
-	// Trouble with the file shows at once, and so does the end of it.
 	for _, c := range []struct {
 		data []byte
 		want string
@@ -50,7 +48,6 @@ func TestDashboardWritesOnlyWhatChanged(t *testing.T) {
 	}
 }
 
-// An old state may name processes that ended, and whose numbers now belong to others.
 func TestStaleStateKeepsOnlyLiveProcesses(t *testing.T) {
 	me, err := mac.ReadUsage(os.Getpid())
 	if err != nil {

@@ -1,4 +1,3 @@
-// Package daemon owns the queue, process observations and scheduling decisions.
 package daemon
 
 import (
@@ -36,8 +35,6 @@ var messages = struct {
 	failed:       "himem: could not execute %s:",
 }
 
-// Only a plain prefix is public. The full argv is used solely for hashing. A URL ends the prefix,
-// because it can hold a password or a token.
 func display(argv []string) string {
 	name := filepath.Base(argv[0])
 	out := name

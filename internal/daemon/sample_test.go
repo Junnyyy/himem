@@ -175,8 +175,6 @@ func TestShortLivedChildrenCount(t *testing.T) {
 	var s samples
 	shell := mac.Usage{ID: mac.ID{PID: 7}}
 	for n := 1; n <= 20; n++ {
-		// A second goes to children that no sample sees. Then one lives through two samples, and
-		// the shell gets its time again when it ends.
 		tree := []mac.Usage{shell}
 		if n <= 10 {
 			tree[0].Children = time.Duration(n) * time.Second
@@ -207,9 +205,9 @@ func TestOnlyTheParentGetsTheTimeOfAChild(t *testing.T) {
 		work time.Duration
 	}{
 		{[]mac.Usage{leader, worker, child}, 5 * time.Second},
-		{[]mac.Usage{leader, worker}, 5 * time.Second},    // the child has ended, and the worker has not looked yet
-		{[]mac.Usage{leader, collected}, 5 * time.Second}, // now it has
-		{[]mac.Usage{reparented}, 6 * time.Second},        // the leader has ended, and the worker had a child that no sample saw
+		{[]mac.Usage{leader, worker}, 5 * time.Second},
+		{[]mac.Usage{leader, collected}, 5 * time.Second},
+		{[]mac.Usage{reparented}, 6 * time.Second},
 	} {
 		s.observe(&j, now.Add(time.Duration(n+1)*time.Second), 10, step.tree)
 		if s.work != step.work {

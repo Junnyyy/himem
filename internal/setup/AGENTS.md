@@ -1,22 +1,22 @@
-# Editing a person's files
+# Edit settings without losing user changes
 
-- Change files outside `~/.himem` only through `plan` and `apply` in install and `clean` in uninstall. They end in `swap`, which stops when a file no longer holds what himem last saw.
-- `apply` takes the old entry out, saves the record, and writes the new entry, in that order. A file then never holds an entry that the record does not know. `TestAStopInsideOneEdit` and `TestARunThatStopsCanBeContinuedOrRemoved` cover each stop.
-- Only `cut` may choose what to delete from a file that a person changed, and it goes by the record. `has` goes by sight. Use it to name an entry or to decline an edit, never to delete.
-- The record keeps texts as bytes. `encoding/json` replaces bytes in a string that are not UTF-8, so a string would not give a Latin-1 dotfile back.
-- When you change the text of a hook, the Codex block, the zsh line or the plist, the record already holds the older one. `TestAnOlderHimemIsReplacedAndRemoved` covers the upgrade. When you change the shape of the record, raise `recordVersion` and read the older shape, or every installation counts as damaged.
-- `layout.go` says which names and types belong to himem. Add a new file of the daemon to `laterFiles`, or uninstall leaves it. Write it as `<name>.himem-<digits>` and rename it, so that uninstall knows a leftover.
-- Shims go by the names in `Config.Tools`. If you drop a tool from that list, its shim stays in `bin` until something removes it.
-- `launchctl print` exits with 113 for a label that launchd does not know, and with 112 when the login session does not exist. Only 113 means that the job is gone.
-- `zsh -o sourcetrace` prints every startup file that zsh reads.
-- `zsh -n` accepts `a &&`, `for x in a b` and an open here-document at the end of a file, so it does not show that a line below stands alone. `functions[f]=$text` parses without running, and `$functions[f]` prints how zsh read it.
-- `jsontext.WithIndent` panics on anything but spaces and tabs. Take `\r` out of an indentation first.
-- A forked child holds a copy of a `flock` until it execs. Unlock explicitly before you close the file.
-- Doctor's cures are tested by following them. Give a new failure a case in `TestDoctorNamesTheProblemAndTheCure`.
-- Add a file that can hold an entry to `everywhere`. The search for entries at the end of uninstall and the search for stray copies go by it.
-- A `leave` from `takeOut` means that the person changed the entry or the text around it. Uninstall names what to delete and drops the record. A `leave` from `swap` means that the file itself is closed for now. Then `clean` has to fail, or the record goes while himem could still restore every byte. `TestObstacles` covers each one.
-- `access` with `W_OK` on a folder also asks for the right to make folders and to delete. Ask for the single right that an edit needs, by its bit from `sys/unistd.h`.
-- A name does not prove who made a file outside `~/.himem`. Name such a file, never delete it.
-- `defaults write` turns a plist into a binary one, so an entry in it cannot be found as XML.
-- A child that a killed installer was about to start keeps the lock until it execs, for up to 0.4 s in a loaded test. The next run is refused once. That is not a stale lock.
-- `File.Sync` is most of the test time, because macOS flushes the disk one caller at a time. Parallel tests help less than you would expect.
+Use `plan` and `apply` during install and `clean` during uninstall for files outside `~/.himem`. Write through `swap` so the edit stops if the file changes after planning.
+
+## Records and recovery
+
+- Remove the old entry, save the record, then write the replacement. `TestAStopInsideOneEdit` and `TestARunThatStopsCanBeContinuedOrRemoved` cover interruptions.
+- Store file contents as bytes. `encoding/json` replaces invalid UTF-8 in strings and would corrupt a Latin-1 file.
+- Only `cut` can remove a recorded entry from a file the user changed. Use `has` to report a possible entry or decline an edit. A filename alone never proves ownership outside `~/.himem`.
+- A `leave` from `takeOut` means the entry or surrounding text changed. Tell the user what remains. A `leave` from `swap` means the file is inaccessible. Fail `clean` and keep the record for a retry. `TestObstacles` covers both cases.
+- Check changed entries with `TestAnOlderHimemIsReplacedAndRemoved`. If the record format changes, increment `recordVersion` and keep reading the old format.
+- Add new locations for entries to `everywhere`. Register new daemon files in `laterFiles` in [layout.go](layout.go). Name temporary files `<name>.himem-<digits>`. If you remove a tool from `Config.Tools`, account for existing shims.
+- Add a case to `TestDoctorNamesTheProblemAndTheCure` for each new failure. The test follows the suggested fix.
+
+## macOS and shell behavior
+
+- `launchctl print` exits with 113 for an unknown label and 112 for a missing login session. Only 113 confirms removal.
+- Release `flock` explicitly. A forked child retains the descriptor until `exec`. After a killed install, a retry can briefly see a live lock.
+- For directory edits, request the specific right in `sys/unistd.h`. `W_OK` also checks for unrelated rights such as creating directories.
+- `zsh -o sourcetrace` lists startup files. `zsh -n` accepts an unfinished `&&`, loop, or here-document at EOF. Use `functions[f]=$text` to parse without executing the text and inspect `$functions[f]`.
+- Strip carriage returns before `jsontext.WithIndent`. It accepts only spaces and tabs.
+- `defaults write` can convert an XML plist to binary. Searching only for XML can miss an entry.

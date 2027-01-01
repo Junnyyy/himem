@@ -1,27 +1,18 @@
-# Feature map of himem
+# Verify a himem feature
 
-Each file here says how to reach one feature, how to drive it in a lab, and what proves that it works. Change the file in the same commit as the behavior.
+[Start a fresh lab](../SKILL.md#start-a-lab) for each guide. Follow the steps in order. Replace `NAME` with the lab name and `RUN` with the printed run number. If you repeat a step, choose a new target name. A known small command can skip the queue.
 
-## Before each journey
+| Guide | What to check |
+|---|---|
+| [Queue](queue.md) | Waits, turns, cancellation, and daemon recovery |
+| [Agent path](agent-path.md) | Shell paths, session instructions, and commands that bypass the queue |
+| [Install](install.md) | Installation, diagnosis, repair, and removal |
+| [Status](status.md) | Text and JSON snapshots |
+| [Top](top.md) | Live updates, help, and terminal restoration |
+| [Report](report.md) | Diagnostics and private data |
 
-- Make a new lab for each feature file, as in [the skill](../SKILL.md). himem remembers earlier commands, so a used lab gives different results.
-- Do the steps of a file in their order. Each one is a literal command after `LAB=~/Library/Caches/himem-lab/NAME/lab`. Replace `NAME`, and replace `RUN` with the number that `$LAB start` printed.
-- If you repeat a step, use a new name for `make quick-ANY` or `make fail-ANY`. A command that the lab has run before can skip the queue.
+Record the feature, sub-feature IDs, and run numbers. If an entry point is unavailable, report the command and what was missing. Check each entry point separately.
 
-## Proof
+## Maintain the guides
 
-- Name the feature, the sub-feature, and the run numbers in your report.
-- If you cannot reach an entry point, report the command that you tried and what was missing. Do not count it as covered by another entry point.
-
-## The form of a feature file
-
-A title and one paragraph, then four sections in this order: `Sub-features`, `How to get to it (user POV)`, `Driving it with the lab`, and `Gotchas`. Describe what a user sees. The reasons are in [the design](../../../../docs/design.md).
-
-## Features
-
-- [Queue](queue.md): a heavy command waits, says why, and starts by itself.
-- [Agent path](agent-path.md): which commands of which agent go through himem.
-- [Install](install.md): install, doctor, repair, and uninstall.
-- [Status](status.md): `himem status` and its JSON.
-- [Top](top.md): the live screen for a person.
-- [Report](report.md): what a tester sends.
+Update the guide in the same commit as a behavior change. Keep the introduction and four sections in order. Use `Sub-features`, `How to get to it (user POV)`, `Driving it with the lab`, and `Gotchas`. Describe observable results here and explain decisions in the [design](../../../../docs/design.md).

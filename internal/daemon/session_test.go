@@ -22,7 +22,6 @@ func TestAgentThroughShell(t *testing.T) {
 	}
 	t.Parallel()
 	dir := t.TempDir()
-	// Native executables have their own kernel command names.
 	binary, err := os.ReadFile(os.Args[0])
 	must(t, err)
 	for _, name := range []string{"codex", "claude"} {

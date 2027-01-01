@@ -6,7 +6,7 @@ on:
   pull_request:
   workflow_call:
   schedule:
-    - cron: "17 6 * * 1" # Mondays, so govulncheck sees advisories published without a commit
+    - cron: "17 6 * * 1" # govulncheck can find new advisories between commits
 
 permissions: {}
 
@@ -16,7 +16,7 @@ concurrency:
 
 jobs:
   test:
-    runs-on: macos-26 # Apple silicon; himem calls macOS APIs, so Linux cannot test it
+    runs-on: macos-26 # The tests need macOS on Apple silicon.
     timeout-minutes: 15
     permissions:
       contents: read

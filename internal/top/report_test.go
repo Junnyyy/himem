@@ -18,7 +18,7 @@ func runsFile(t *testing.T, dir string, runs ...state.Run) {
 	t.Helper()
 	var text strings.Builder
 	for i, r := range runs {
-		if i > 0 { // the first is of a himem that did not log it
+		if i > 0 {
 			r.Submitted = noon.Add(time.Duration(i) * time.Hour)
 		}
 		r.Pressure = max(r.Pressure, mac.PressureNormal)
@@ -40,7 +40,6 @@ func report(t *testing.T, dir, home string) string {
 	return b.String()
 }
 
-// part is the text below one heading.
 func part(text, heading string) string {
 	_, text, _ = strings.Cut(text, "\n"+heading)
 	text, _, _ = strings.Cut(text, "\n\n")
@@ -57,7 +56,7 @@ func TestReport(t *testing.T) {
 	}
 	now := example(t, "names")
 	for i := range now.Jobs {
-		now.Jobs[i].Session = "7/1" // the examples put the folder there, and the daemon does not
+		now.Jobs[i].Session = "7/1"
 	}
 	dir := himemDir(t, encode(t, now))
 	runsFile(t, dir,
@@ -140,7 +139,6 @@ func TestReportCountsFarUnder(t *testing.T) {
 	}
 }
 
-// A report has to come out of a himem that does not work, because that is when it is asked for.
 func TestReportOfABrokenHimem(t *testing.T) {
 	absent := filepath.Join(t.TempDir(), "gone")
 	damaged := himemDir(t, []byte("{bad"))

@@ -7,16 +7,13 @@ import (
 	"strings"
 )
 
-// Edits are made in the text of a settings file, at the positions that the decoder reports.
-// Writing the decoded values again would lose the order of the keys, the spacing and long numbers.
+// Re-encoding the settings would change key order, whitespace and large numbers.
 
-// part is one member of an object or a list. Its value is text[at:end].
 type part struct {
 	name           string
-	start, at, end int // it starts with its name
+	start, at, end int
 }
 
-// inside returns the members of the object or list that starts at text[open]. The text is valid.
 func inside(text string, open int) (parts []part) {
 	dec := jsontext.NewDecoder(strings.NewReader(text[open:]))
 	_, _ = dec.ReadToken()
@@ -38,12 +35,10 @@ func inside(text string, open int) (parts []part) {
 	return parts
 }
 
-// member returns the index of a name in an object, or -1.
 func member(parts []part, name string) int {
 	return slices.IndexFunc(parts, func(p part) bool { return p.name == name })
 }
 
-// object returns where the object of a settings file starts.
 func object(text string) (open int, err error) {
 	if strings.TrimSpace(text) == "" {
 		return 0, leave{"it is empty, which is not valid JSON", "Put {} in it"}
@@ -57,8 +52,6 @@ func object(text string) (open int, err error) {
 	return open, nil
 }
 
-// insert puts a value last into the object or list that starts at text[open], in the style of
-// the text around it.
 func insert(text string, open int, name string, value any) string {
 	parts := inside(text, open)
 	line := text[strings.LastIndexByte(text[:open], '\n')+1:]
@@ -89,7 +82,6 @@ func insert(text string, open int, name string, value any) string {
 	return text[:at] + strings.ReplaceAll(before+string(data)+after, "\n", newline(text)) + text[at:]
 }
 
-// style returns one step of indentation, and whether the object in text is spread over lines.
 func style(text string) (unit string, spread bool) {
 	_, inside, _ := strings.Cut(text, "{")
 	rest := strings.TrimLeft(inside, " \t\r\n")
@@ -101,7 +93,6 @@ func style(text string) (unit string, spread bool) {
 	return gap[i+1:], true
 }
 
-// remove cuts member i of the object or list that starts at text[open], and one comma.
 func remove(text string, open, i int) string {
 	parts := inside(text, open)
 	switch {

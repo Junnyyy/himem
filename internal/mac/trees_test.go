@@ -19,8 +19,7 @@ func identity(t testing.TB, pid int) mac.ID {
 	return u.ID
 }
 
-// The shell and its child each wait on a separate pipe. Closing the
-// shell's pipe leaves the child running under launchd.
+// When the shell exits, launchd adopts its child.
 func family(t *testing.T) (*exec.Cmd, io.WriteCloser, int, *os.File) {
 	t.Helper()
 	r, w, err := os.Pipe()

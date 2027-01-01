@@ -19,10 +19,9 @@ type checkup struct {
 	Config
 	rec    *record
 	failed int
-	broken bool // a fault in ~/.himem, which would make every shell miss the shims
+	broken bool
 }
 
-// Doctor checks an installation and prints one line per check. A failure says what to do.
 func (c Config) Doctor() error {
 	if err := c.check(); err != nil {
 		return err
@@ -52,7 +51,6 @@ func (d *checkup) report(ok bool, good, bad, action string) {
 	d.fail(bad, action)
 }
 
-// files reports whether there is an installation to check further.
 func (d *checkup) files() bool {
 	before := d.failed
 	for _, own := range slices.Concat(ownFolders, ownFiles) {
@@ -61,7 +59,7 @@ func (d *checkup) files() bool {
 		info, err := os.Lstat(path)
 		switch {
 		case errors.Is(err, fs.ErrPermission):
-			return false // the folder above has the wrong mode, which is reported
+			return false
 		case err != nil && (own.name == "." || own.name == "bin/himem"):
 			d.fail("himem is not installed", reinstall)
 			return false
@@ -70,7 +68,7 @@ func (d *checkup) files() bool {
 		case info.Mode().Type() != own.mode.Type():
 			d.fail(name+" is not what himem made", moveAway)
 			if own.mode.IsDir() {
-				return false // what lies below it is not himem's to read
+				return false
 			}
 		case info.Mode().Perm() != own.mode.Perm():
 			d.fail(name+" has the wrong mode", reinstall)
@@ -95,7 +93,6 @@ func (d *checkup) files() bool {
 	return true
 }
 
-// shims returns the tools that should resolve to a shim.
 func (d *checkup) shims() []string {
 	var good, missing, stale []string
 	for _, tool := range d.Tools {
@@ -131,7 +128,6 @@ func (d *checkup) job() {
 		"Allow himem in System Settings > General > Login Items & Extensions, then run `himem install`")
 }
 
-// entry asks what install would do to the file.
 func (d *checkup) entry(file target) (ok bool) {
 	name, why := d.short(file.path), leave{}
 	change, err := d.plan(d.rec, file)

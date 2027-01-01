@@ -1,497 +1,232 @@
 # How himem works
 
-himem starts the heavy commands of coding agents when the Mac has room for them. This page explains the design and the reason for each choice. Values marked *uncalibrated* have not been tested on a 16 GB MacBook Air.
+A build can compile for minutes before the linker allocates most of its memory. If four builds start together, each can look small until all four reach that step. himem reserves memory before a command starts. Once the command runs, himem can't reclaim that memory without disrupting the build.
 
-## The model
+## From the shell to the tool
 
-An agent types `cargo test`. `cargo` resolves to a himem shim. The shim announces its process, waits for the word `run`, and then execs the real `cargo` in the same process. One daemon makes every decision.
+When an agent runs `cargo test`, the shell finds a link named `cargo` in `~/.himem/bin`. That link starts himem as a *shim*, a program that waits for a turn and then replaces itself with the real tool. The process ID stays the same. The agent gets the tool's output, signals, and exit status.
 
-```
-agent -> shell -> shim (himem named `cargo`)  -- lock, bell -->   daemon (launchd, on demand)
-                    waits on a FIFO           <-- ok, say, run --  owns the queue, history, decisions
-                    execs in the same pid                          watches the pid with kqueue
-```
+One daemon decides when commands can start. A helper inside a restricted agent shell can't always read memory pressure or a child's exit status. Without the exit status, a build that fails after two seconds can look like a successful build that needs little memory.
 
-- **No wrapper stays behind.** The agent sees the real exit code, and signals reach the real process.
-- **Nothing runs when idle.** launchd starts the daemon when a caller needs it. The daemon exits 5 minutes after the last job.
-- **Decisions use the whole machine.** Free memory already reflects the person's apps and any command that bypassed himem.
-- **himem touches only what it starts.** It never pauses, slows, or stops another process. It sets the priority of an agent command once, at launch.
+The shim can take a read lock and read a named pipe even in environments that block sockets and writes to the home directory. It asks `launchd` to start the daemon on demand. The daemon exits after five minutes without jobs. If the daemon can't answer, the shim runs the tool without scheduling it.
 
-## Why a daemon that launchd starts
+### Protocol, version 1
 
-The default Codex sandbox refuses sockets and writes under the home directory. It allows a shared lock on a read-only file, a read from a FIFO, and `launchctl kickstart`. himem uses only those three, so a sandboxed command and an ordinary one follow the same path.
+The [shim](../internal/caller/wait.go) and the [daemon](../internal/daemon/server.go) communicate through files under `~/.himem`.
 
-The main alternative had no daemon: commands coordinated through kernel locks, with a small helper beside each job. A helper inside the Codex sandbox cannot read a job's exit status or the memory pressure level. A build that failed after two seconds would look like a small build, and himem would then admit too much. The daemon runs outside every sandbox and can read both.
+1. The shim takes a shared `fcntl` lock on one byte of `queue`. Its offset is `pid << 44 | project`. The lock length identifies the protocol version. The [project ID](../internal/caller/project.go) comes from the common Git directory and the relative path within the worktree. Outside a repository it comes from the working directory. The shim resolves Git paths. The daemon never opens a path supplied by a caller.
+2. The shim opens the `bell` pipe for reading. If `daemon.lock` is free, it calls `launchctl kickstart`. The daemon finds the waiting processes by their locks and reads command details from the kernel.
+3. The daemon writes `ok 1` to a private pipe before renaming it to `run/<pid>`. The shim waits up to three seconds for a pipe with that greeting already available. An empty pipe left by a dead daemon can't satisfy that check.
+4. The daemon sends `say <text>` for the shim to print on stderr. This lets a new daemon update notices for an older shim. While the shim waits, the daemon repeats the greeting after 30 seconds of silence. The line `run` lets the shim start the tool. Its lock disappears at `exec`.
 
-The cost is a dependency on `launchctl` staying available to Codex commands. If it is refused, the command runs at once, unscheduled, and says so.
+If the pipe closes, the shim reconnects up to three times. After 90 seconds of silence, or if it can't connect, it runs the command unscheduled. The daemon can still count a process it sees running this way, but reserves no extra memory for it.
 
-## Files
+### Crashes, cancellation, and child processes
 
-Everything is under `~/.himem`. The installer creates it with mode 0700. `~/.himem`, `bin`, and `run` must be folders, not links.
+A PID can refer to a different process after a restart. The daemon checks both PID and process start time when it restores jobs and session turns from `state.json`. A waiting shim reconnects with its original place. If someone cancels a queued command, a retry in the same folder can reclaim that place for ten minutes.
 
-| Path | Purpose |
-|---|---|
-| `queue` | Empty. A caller holds a shared `fcntl` lock on it, which exposes its pid. |
-| `bell` | FIFO. A caller opens it to wake the daemon. |
-| `run/<pid>` | FIFO from the daemon to one caller. |
-| `daemon.lock` | Held by the daemon. A caller tests it to learn whether a daemon is up. |
-| `state.json` | Jobs and machine figures, replaced atomically. Read by `status`, `top`, and a restarted daemon. |
-| `history.json` | The last five clean runs of each command, and its highest peak in 30 days. |
-| `runs.jsonl` | The last 2,000 commands: expected and measured memory, cores, and time, why each one waited, and whether it was stopped in the queue. For calibration and `himem report`. |
-| `path` | The `PATH` of `himem install`, for a shim that is started without a useful one. |
-| `path.zsh` | The guard that puts `bin/` first in an agent's `PATH`. |
-| `installed.json` | The text of each file that install edited, from before and after the edit. |
-| `bin/` | `himem`, and one symlink to it for each managed tool. |
+The daemon [publishes its decision](../internal/daemon/queue.go) before sending `run`. A crash between those steps leaves a reservation for the replacement daemon. If the disk is full, the command still starts, but a restart can lose the reservation.
 
-himem forgets a command that did not run for 30 days, and keeps about the 2,000 latest. It sorts them out when it starts, and when there are 2,500. A longer history would take the daemon over 20 MB.
-
-A file that himem replaces is first written as `<name>.himem-<digits>`. `himem uninstall` deletes only these names, and names anything else that it finds and leaves.
-
-## Protocol, version 1
-
-The caller:
-
-1. Opens `queue` read-only and takes `F_RDLCK` at offset `pid<<44 | project`, length 1. `project` is 44 bits of a hash of the Git common directory and the path inside the worktree. The length is the protocol version.
-2. Opens `bell` read-only and non-blocking, and keeps it open until step 4 succeeds.
-3. If `daemon.lock` is free, runs `launchctl kickstart gui/<uid>/dev.himem`. If that fails, runs the real command unscheduled at once.
-4. Opens `run/<pid>`, retrying for up to 3 s. Accepts it only when the greeting is readable immediately.
-5. Reads lines until `run`. After an end of file, rings again, at most three times. launchd restarts a daemon that died after about 1 s, so waiting commands survive a crash. After 90 s of silence the daemon hangs, and the caller runs the real command unscheduled.
-
-Every descriptor is close-on-exec, so nothing leaks into the build.
-
-The daemon sends one line at a time: `ok 1`, `say <text>`, or `run`. It writes `ok 1` before it renames the FIFO into place, and repeats `ok 1` when it has sent nothing for 30 s. The caller does not print it. The daemon owns the text of all queue messages, so an old shim prints current text after an upgrade.
-
-The daemon reads the command, folder, and agent of a pid from the kernel. A caller can take a place in the queue and nothing more. The daemon never runs, opens, or writes a path that a caller names.
-
-Six traps that need a standing test:
-
-- `F_GETLK` returns some conflicting lock, not the lowest. Search both sides of every hit.
-- `poll` and `kevent` on the FIFO can miss the daemon's death. Use a blocking read.
-- `open` on the bell can fail with `EINTR`, even with `O_NONBLOCK`, when a signal arrives while another caller opens the bell. Repeat the `open`. Go's runtime sends such signals to its own process.
-- Hold `daemon.lock` as a raw descriptor. The garbage collector closes an unreferenced `os.File`.
-- Skip every `PATH` entry that is himem itself, by file identity and by the target `himem` of a link. Otherwise a shim can exec itself, or two copies of himem can exec each other, forever.
-- `kevent` can report success while the registration was refused. Check the receipt.
-
-## Job states
-
-```
- lock + bell            Decide: start        NOTE_EXEC          NOTE_EXIT
-------------> Waiting -----------------> Granted -------> Running -------> gone, history updated
-                 | NOTE_EXIT                | NOTE_EXIT
-                 v                          v
-        place kept 10 minutes              gone
-```
-
-- A job is identified by pid and process start time, so a reused pid never matches.
-- A job waits only while its process holds the lock on `queue`. The lock ends at exec and at the end of the process. The kernel event tells which. A job that did the exec without a `run` is running unscheduled. The daemon then counts its memory and processor use and reserves nothing for it.
-- The daemon publishes a start before it sends `run`, so a crash in between does not lose the reservation. If the disk is full, commands still start, and a crash then loses it.
-- A command whose ancestor is an admitted job runs at once. A job never waits for itself.
-- A job lasts while any of its processes still makes progress, even after the command itself exits. A script that leaves a build running in the background keeps its reservation. If what it leaves behind does no work for about 4 s, as with a compiler server, the job ends. Once it has done some work, it gets 15 s without any. himem misses a program that was started less than 2 s before the command ended, unless it is a managed one.
-- A restarted daemon reloads `state.json` and keeps the jobs that still match, and the turns of each session. Waiting callers ring again and keep their arrival time and start tag. A job whose own process has ended is not restored, and what it left behind counts only through free memory.
+A child of a running job starts immediately. Queuing it behind its own parent could leave both waiting forever. If a script exits while a background build still works, the reservation follows the build. Idle helpers lose it after a short grace period. A child that starts between the last sample and its parent's exit can escape observation. After a restart, only jobs with a live original process keep their reservations.
 
 ## Admission
 
-`Decide` is a pure function over a snapshot. It runs on each arrival, exit, and sample. A job cannot be paused or killed, and memory cannot be taken back, so a start is final. Each rule below has one purpose: to know enough before the start.
+[Decide](../internal/sched/decide.go) runs when a command arrives or exits and when the daemon samples the Mac. It works from one snapshot. Memory already in use by apps and commands outside the queue reduces the space available for new work.
 
 ```
-free  = free + speculative + purgeable pages, + half of the other file cache while pressure is normal
 floor = max(1 GiB, RAM / 16)
-room  = free - floor - sum of claims
-fits  = memory is not short, the Mac is not hot, estimate <= room, and processor demand + its cores <= limit
+room  = free memory - floor - sum of outstanding claims
 ```
 
-1. **Fits.** Start the head of the queue while it fits.
-2. **Alone.** If no running job blocks it, start the head, whatever its size and the pressure. Waiting would not help.
-3. **Small.** A job known to need at most RAM/64 and one core starts at once, while such jobs together stay under RAM/64 and two cores. An idle small job still counts, because it can wake up. The head may use the memory that small jobs hold, so they never block it.
-4. **Early.** A later job may pass a blocked head when it fits with its full 30-day peak and does not hold the head back.
+The [free memory estimate](../internal/mac/machine.go) includes free, speculative, and purgeable pages. At normal pressure it also includes half the remaining file cache. The floor leaves room for macOS. A *claim* covers memory a running job expects to use beyond its current footprint.
 
-### Who is next
+1. **Fits.** Start the first job if its estimate fits in the available memory and CPU capacity, unless the Mac is hot or short of memory.
+2. **Alone or settled.** If no active job [justifies a wait](#what-a-running-job-holds), start the first job regardless of size or pressure. A single build can exceed available RAM.
+3. **Small.** A known job that needs at most one core can skip the queue if its full peak fits in the small-job allowance. The allowance totals `RAM / 64` and two cores. Idle jobs count because they can wake together. The first job can use that capacity too, so small jobs can't keep it waiting.
+4. **Early.** A job farther back can pass a blocked job if it fits at its full 30-day peak and meets a [time limit](#passing-the-head).
 
-One session can send ten builds at once through its subagents. In arrival order, everyone else would wait for all ten. himem therefore takes turns between sessions and keeps arrival order inside a session. The method is start-time fair queueing ([Goyal 1996](https://ccr.sigcomm.org/archive/1996/conf/goyal.pdf), and [Jin 2004](https://www.cs.unc.edu/~jasleen/papers/sigmetrics04.pdf) for several jobs at once), with the larger share of memory or cores as the cost, as in [DRFQ](https://people.csail.mit.edu/matei/papers/2012/sigcomm_drfq.pdf).
+### Which session goes next?
+
+A session includes the outermost agent and its subagents. Treating each subagent as a separate session would reward splitting a build into many requests.
+
+himem uses [start-time fair queueing](https://ccr.sigcomm.org/archive/1996/conf/goyal.pdf) adapted for [concurrent jobs](https://www.cs.unc.edu/~jasleen/papers/sigmetrics04.pdf). The [larger share](https://people.csail.mit.edu/matei/papers/2012/sigcomm_drfq.pdf) of memory or CPU sets the cost. A session that submits ten builds pays for all ten.
 
 ```
-cost  = max(memory / (RAM - floor), cores / limit) * run time
-start tag of a job = max(clock when it arrived, finish tag of its session)
+cost      = max(memory / (RAM - floor), cores / core limit) * run time
+start tag = max(queue clock at arrival, session finish tag)
 ```
 
-- The waiting job with the lowest start tag is the head. Ties go to the earlier arrival.
-- A job gets its tag at the moment when it becomes the first waiting job of its session. The tag never changes after that. A tag that moved with later use would let a session's own quick tests push its large build back for ever.
-- When a job starts, its expected cost moves the finish tag of its session and becomes the job's reserve. The job then uses up the reserve as it runs, and adds to the finish tag when the reserve is gone. What is left goes back when the job ends or stops making progress. Time without progress is free, so a dev server does not hold its session back.
-- When a head starts, the clock moves to its tag. An idle session therefore saves up no credit, and past use needs no decay setting. All tags return to zero when nothing waits and nothing makes progress. himem forgets a session that had no command for 10 minutes.
-- A job that has waited for an hour goes first, whatever its tag. Otherwise an endless row of new sessions could pass it for ever, because each one starts at the clock.
+An unknown duration counts as 20 seconds for this calculation. The lowest start tag goes first. Arrival order breaks ties. Each session's first waiting job gets a fixed tag. A later test that finishes early can't push the same session's large build back. After an hour, waiting jobs take precedence over all newer arrivals.
 
-A session is the outermost agent process, so all subagents of one session share one turn.
+When a job starts, [Turns](../internal/sched/turns.go) adds the expected cost to the session's finish tag. As the job runs, the daemon charges for actual use. It returns unused credit when the job ends or stops making progress. An idle server therefore costs its session no further time.
 
-The price is that a burst finishes later than it would in arrival order, because others get their turns.
+The queue clock advances to the tag of each job that starts at the front. An idle session can't accumulate credit. When no job waits or makes progress, the clock and tags reset.
 
 ### Passing the head
 
-A job that passes cannot be stopped if it takes too long. himem knows two safe cases:
+The first waiting job is the head. A job behind it can start early if it fits at its full peak and meets either condition.
 
-- **It ends in time.** The longest of its last five runs, times 1.25, ends before the head's predicted start. It needs at least two runs on record.
-- **It is short.** Its longest run is under 10 s. Each such pass uses up its run time from a budget of max(30 s, a quarter of the head's usual run). When the budget is gone, only the first case remains.
+- With at least two past runs, the longest of the last five plus 25% fits before the head's predicted start.
+- Its longest recent run took less than ten seconds and fits the head's remaining delay budget. Each pass deducts that duration. The initial budget is 30 seconds or a quarter of the head's usual duration, whichever is longer.
 
-An unknown command never passes. himem does not limit passing by the time that the head has waited. Such a limit turns passing off exactly when the queue is long, and the head gains nothing from it.
+Unknown durations don't qualify. The forecast averages the remaining times of past runs that lasted longer than the current run has so far. If none lasted longer, the end time is unknown.
 
 ### What a running job holds
 
-A **claim** is memory that a job has yet to use: `max(0, estimate - footprint)`. After 2 s, three of five full builds measured here had reached 7 to 31 % of their peak, so free memory alone admits too much.
+A job's [claim](../internal/sched/load.go) starts at its estimated peak minus its current footprint, with a minimum of zero. When a job exceeds the estimate, himem uses the larger of its full historical estimate and 120% of its observed peak.
 
-**An estimate that proves too low goes up.** When a job passes its estimate, the new estimate is the larger of its 30-day peak and 1.2 x its highest footprint. This repeats. A job that outgrows its estimate is the one that needs a claim most.
+A job *settles* once it has run for twice its usual duration and its peak has stopped growing by 5% at a time. The peak must stay within that range for a minute below one core or five minutes at higher demand. The longer interval allows for a late link step. The claim then falls to zero over a minute.
 
-**A claim ends when the peak is behind the job.** Otherwise a wrong estimate blocks the queue on an idle machine. A job **settles** when its peak has not grown by 5 % for a while: 60 s if it demands less than one core, and 5 minutes if it is busy, because a build can compile for minutes before a large link step. A job with a usual run time must also have run for twice that time. After it settles, its claim falls evenly to zero over 60 s.
+The daemon measures progress over 15 seconds. It counts a job as active if it uses or waits for at least a tenth of a core. Disk activity of at least 1 MB per second also counts. A job that stops making progress loses its claim. This lets the second command in a blocked pipeline start. A build waiting for CPU time still counts as active.
 
-**Processor demand** is the estimate for the first 15 s of a job. After that it is what the job's processes used or waited for, averaged over the last 15 s. `docker build`, `gradle`, and `bazel` hand their work to a process that himem did not start. They keep their estimated demand until they exit, and count as progressing. A `make` that runs `docker build` does the same for that time. Short-lived children count through the processor time that their parent collects from them.
+For the first 15 seconds, himem uses estimated CPU demand. After that it uses observed demand. Tools such as Docker hand work to processes outside the job's tree. While they run, himem keeps the estimate and counts the job as active.
 
-A job is **progressing** when, over the last 15 s, its demand is at least 10 % of a core, or it moves at least 1 MB/s to or from the disk. A job that is not progressing has no claim. A progressing job blocks rule 2, with two exceptions:
-
-- It has settled with no claim left and demands less than one core. A light file watcher never ends, so waiting for it does not help.
-- It has settled and the head has waited 10 minutes.
-
-These rules cover seven cases:
-
-- A dev server that has booted is idle. It counts for the memory it uses and blocks nobody.
-- Two jobs that wait for each other stop blocking the queue after 15 s.
-- A hung job stops holding memory it never took.
-- A job slowed by the person's apps still counts, because waiting for a processor is progress. himem does not add more work on top.
-- A first build that runs for an hour still blocks rule 2, so nothing starts on top of it when memory is short.
-- A light command that himem has never seen gives its claim back after two minutes.
-- A command that grows past its history gets a new claim.
+Jobs within the small-job allowance can't block the head. Neither can a settled job with no claim and less than one core of demand. After ten minutes of waiting, the head also stops waiting for other settled jobs. A busy job whose peak is still growing can block it longer.
 
 ### What a command is expected to need
 
-| Value | Rule | 16 GB, 10 cores | |
-|---|---|---|---|
-| Unknown command | min(4 GiB, 3/16 of RAM), 3/4 of the cores | 3 GiB, 7.5 | *uncalibrated* |
-| Known command | the larger of two peaks: the highest of the last five clean runs, and three quarters of the highest in 30 days | | *uncalibrated* |
-| New arguments of a known family | its 30-day peak, up to the estimate for an unknown command. Above that, the highest of its last five clean runs. If all five are below that estimate, the command counts as unknown. | | *uncalibrated* |
-| Time left of a running job | the mean of those of its last five run times that are longer than it has run. If none is, the time is not known. | | |
-| Core limit | 1.5 x cores | 15 | *uncalibrated* |
-| Memory is short | macOS reports critical pressure, or a warning while swap grew 256 MB in 20 s. Clears below 128 MB in 20 s. | | *uncalibrated* |
-| Hot | macOS reports thermal level trapping or sleeping | | *never observed* |
-| Samples | 0.05, 0.1, 0.25, 0.5, and 1 s after a start, then every 2 s. Every 30 s when all jobs have been idle for 2 minutes and none waits. | | |
+[History](../internal/daemon/history.go) groups commands by project, tool, and arguments. Git worktrees share two records for a command, one for first runs in a folder and one for repeats. Even a failed first build may have compiled the whole project. Repeats still count its peak, so one incremental build can't hide the cost of rebuilding after a rebase.
 
-- **No margin on top.** An estimate is already the highest recent peak, commands rarely peak together, and the floor covers the rest. In the simulation, a margin of 1 + 1/(2n) after n runs cost 8.0 % (± 0.8) of the finished commands and saved no time over memory.
-- **Same words, different cost.** Five builds with nothing to do must not make a build look free, because every worktree rebuilds after a rebase. Three quarters of the 30-day peak limits that error to a third. In the simulation, half of the peak raised the time over memory after a rebase from 3 to 35 s per hour, and the full peak cost 5.9 % (± 0.7) of the finished commands. Rules 3 and 4 use the full 30-day peak, because rule 3 does not check whether the job fits, and rule 4 is optional.
-- **Fresh worktrees.** himem learns the first run of a command in a folder, also a failed one, apart from its later runs. One command's peak differed about 9 times between a fresh build and a repeat. All worktrees of a repository share both records. Until a command has run again in a folder, the record of its first runs counts, because a first build does more work than the next ones. After that, the peak of the first runs still counts toward the 30-day peak. Otherwise, one repeat with nothing to do would hide that the next run can build everything.
-- **New arguments.** `pytest a::test_b` has no history of its own. It uses its family, once the family has three clean runs. The family is the tool, its subcommand or script name, and the project. For `go run`, it also includes the program, because two programs have nothing in common. The estimate is the family's 30-day peak while that peak is at most the estimate for an unknown command. Above that, only the highest of the family's last five clean runs counts. If those five are all small, the family once needed much and lately did not, so himem treats the new command as an unknown one, also for its cores. When the new command passes its estimate, all of the family's 30-day peak counts. Without this rule, one large test in 30 days made every new test wait for memory that it never used. In a simulation where 2 % of the tests need 7 GB, the rule finished 10 % more commands than the full peak did, and himem was over memory for 98 instead of 91 s per hour. With 10 % large tests, it finished 8 % more, for 169 instead of 117 s per hour.
-- **Commands that wait.** himem estimates them again whenever a command ends, because that run can be the first to show what they need.
-- **Runs that himem did not see to the end.** When the last sample is more than 4 s old at the exit, the run can raise an estimate and never lowers it.
-- **Servers.** `next start` runs until someone stops it, so SIGHUP, SIGINT, and SIGTERM are its normal end. A run that one of them ended counts as clean if the server had settled. A crash or a SIGKILL does not count. Without this rule, himem would never learn what the server needs, and would treat it as an unknown command every time.
-- **What a server does not teach.** Its run time says when someone stopped it, so himem predicts no end for it and never lets it pass the head under rule 4. The person's apps come and go while it runs, so himem learns nothing about work done elsewhere. The server on the next port can be another app, so himem learns nothing about the family.
-- **Servers that grow late.** A server can settle at a small size and need much more later. himem then lets the next command start beside it, and the first time, the two can need more memory than the Mac has.
-- **Servers that himem does not learn from.** `npm start` and `npm run dev` can run any script. A script that waits for a lock until a time limit stops it looks like a small server. `next dev` compiles when someone opens a page, which can happen long after it has settled. A stopped run of these counts as a failed run.
-- **Failed runs.** Any other failed or stopped run can raise an estimate and never lowers it. A build that waits for a lock until a time limit stops it looks small too. If a command has no clean run in any folder, a failed run counts only when it lasted 30 s or more.
-- **Work done elsewhere.** himem compares the fall in free memory during a run with what the running jobs explain. The rest counts toward the peak, up to the estimate for an unknown command. The smallest rest of the last three runs is used, so an app that the person opens once does not count for long. This comparison counts half of the file cache at every pressure level. Otherwise, a change of the level would look like a fall in free memory.
-- **Short peaks.** A link step can come and go between two samples. macOS keeps the highest footprint of each process, and himem uses it as a lower bound.
-- **Very short runs.** A run that ended before any sample counts as RAM/64.
+The [estimates](../internal/sched/estimate.go) below are *uncalibrated*. They come from simulations and haven't been tested on a 16 GB MacBook Air. A 16 GB Mac with ten cores gives an unknown command an estimate of 3 GiB and 7.5 cores.
 
-On a 16 GB Mac with apps open, a command that himem has never seen usually runs alone. That is a choice. An unknown build can need far more than 3 GiB, and himem cannot take memory back.
+| History | Memory estimate |
+|---|---|
+| No usable history | The smaller of 4 GiB and three sixteenths of RAM. CPU demand starts at three quarters of the cores. |
+| Earlier runs of this command | Use the higher of two values. Compare the highest peak in the last five clean runs with 75% of the 30-day peak. |
+| New arguments, at least three clean runs in the same family | Use the family's 30-day peak if it fits the unknown estimate. Otherwise use the highest recent peak if it exceeds that estimate. If only older runs were large, use the unknown estimate for both memory and CPU. |
 
-`runs.jsonl` keeps the last 2,000 commands with what himem expected and what they took. The uncalibrated values can be tested against it.
+In the rebuild simulation, lowering the share of the 30-day peak from 75% to 50% increased time over RAM from 3 to 35 seconds per hour. Using the full peak cut throughput by 5.9% across workloads. A job can pass the head only if its full peak fits.
 
-### Pressure and heat
+himem adds no margin to the initial peak estimate. In the simulation, multiplying it by `1 + 1/(2n)` after `n` recorded runs cut throughput by 8.0% on average without reducing time over RAM.
 
-**A pressure warning is not a stop.** macOS warns when compressed memory takes more room than all other memory that it can use. Free memory does not clear the warning, so it can outlast the build that caused it. During a warning, only pages that need no work from macOS count as free. himem ignores swap growth while pressure is normal, because macOS also swaps to tidy its compressed memory.
+A family groups a tool and its subcommand or script within a project. For `go run`, the program matters too. A rare large test would otherwise make every new test in the family wait for its peak. When a run ends, himem updates estimates for waiting commands.
 
-**Memory demand is the one load that priority cannot contain.** When an agent command needs memory that is not free, macOS compresses other pages on threads that outrank every app. Admission is the only protection against that.
+A clean run normally exits with status zero. The following cases need different treatment.
 
-**Heat does not lower the core limit.** In a [published test](https://github.com/uliano/maccorespeed), a fanless M5 Air reached the level `heavy` after 113 s of full load and stayed there. It kept all cores busy at a lower clock and lost 19 % of its output for 55 % less power. A limit at the core count does not cool a Mac whose cores are full. It only makes short jobs wait. A lower limit might speed up the person's apps. That needs a test on a fanless Mac. `himem status` names heat as a reason for slow work.
+- **Failed builds.** A failure can raise an estimate but can't lower it. With no clean history, a failure must last at least 30 seconds to count. A short failure may have done no work.
+- **Missing samples.** A daemon restart or missed sampling interval prevents learning. If only the final sample is too old, the peak can still raise the estimate. A clean run too short to sample counts as `RAM / 64`.
+- **Servers.** A settled `next start` that ends on `SIGHUP`, `SIGINT`, or `SIGTERM` teaches himem its memory use. Its stop time tells us nothing about how long another server will run. himem learns no duration, family cost, or external memory use from it. A development server can compile much later, and an npm script can run anything, so a stopped run of either counts as a failure.
+- **Work in another process.** A drop in free memory beyond the growth of tracked processes can reflect work in Docker. himem uses the smallest unexplained drop in the last three runs so that opening an app once has little effect. The extra allowance can't raise the estimate above the unknown command's memory allowance. Each comparison uses the same file cache calculation even when pressure changes.
 
-### Priority
+The daemon prunes old records after 30 days and keeps about 2,000. Every update rewrites `history.json`, so a longer history costs memory as well as disk space.
 
-Agent commands run through `taskpolicy -c utility`. macOS puts the person's apps ahead of utility work, however many threads that work has. In a short test with 18 busy threads on 18 cores, a foreground probe's 99th percentile wake-up delay fell from 5.05 ms to 0.50 ms, and the background work lost 4.3 % of its throughput. The person's own heavy work can slow an agent command by over 90 %. `himem status` reports that as slow, not stuck.
+### Pressure, heat, and priority
 
-The clamp reaches only what the command starts. Docker's virtual machine and a build service that was already running keep their own priority. Agent work also shares the clock speed of the cores with the person's apps.
+The core limit of 1.5 times the number of cores and the swap thresholds are *uncalibrated*.
+
+- Critical pressure means memory is short. A warning counts only after macOS writes at least 256 MiB to swap in 20 seconds. The threshold drops to 128 MiB until swapping subsides. Normal pressure resets the count, since macOS can swap in the background.
+- Thermal levels `trapping` and `sleeping` count as hot. Neither occurred in the original measurements. A fanless Mac can sustain `heavy` under [load](https://github.com/uliano/maccorespeed) at a lower clock speed. Stopping new work at that level could leave short commands waiting indefinitely.
+
+Scheduled commands run at utility priority through `taskpolicy -c utility`. macOS can give foreground apps CPU time first, but priority can't prevent memory pressure. Existing build services and Docker's virtual machine keep their own priority. Pausing a command wouldn't release its memory and could cause tests to time out. himem leaves build flags such as `-j` alone.
 
 ## What agents see
 
-A command that starts within 1 s prints nothing, unless memory is short. Otherwise himem writes to stderr.
+The [README](../README.md#watch-the-queue) shows a queue notice. After a second, the daemon reports a wait and its cause. It sends reminders at 30 seconds, one minute, two minutes, and every two minutes after that. A position can change as sessions take turns. The start time is an estimate and can be unknown.
 
-```
-himem: NOT STARTED YET: `cargo test` is queued, position 2 of 3 for now. Other agent commands hold the memory it needs, or will need it.
-himem: Expected start: in about 1m40s. It starts by itself, so keep it running and do not start a second copy. Details: himem status
-himem: If it is stopped before a line that says "starting", it did nothing and is safe to run again.
-```
+The shim writes notices to stderr. Once the tool takes over, run `himem status` to check its progress. The [messages](../internal/daemon/text.go) and [wait reasons](../internal/words/words.go) avoid phrases that make Codex retry a failed command.
 
-The reason is one of these:
+- A merged pipe or socket carries only tool output. An extra line could break `jq` or replace a line requested by `head`. A shared regular file can still carry notices. If the tool itself can't start, the shim reports the error even in a pipe.
+- A start notice can wait one second for space on stderr. Each write gets up to half a second to finish. A full or closed stream can therefore hide a notice. A cancelled shim never waits for space to report cancellation.
+- A signal that stops a waiting shim gives exit status 128 plus the signal number. An ignored `SIGHUP` or `SIGINT` stays ignored.
 
-- `Other agent commands hold the memory it needs, or will need it.`
-- `Other apps on this Mac are using the memory it needs.`
-- `It is expected to need more memory than this Mac can give, so it waits to run alone.`
-- `The running commands are expected to need the processor cores.`
-- `The Mac is too hot to start another command beside the running ones.`
-- `macOS reports that memory is short.`
-- `Another command is ahead of it in the queue.`
-- `Another agent has had less of this Mac, so its command goes first.`
+### Status and the dashboard
 
-Later lines:
+`himem status --json` exposes a [versioned document](../internal/top/json.go) independent of the daemon's state format. Times use RFC 3339, durations use seconds, and `null` means unknown. Lists are always arrays. Consumers should accept new fields and reasons. A change in a field's meaning requires a new version.
 
-| When | Text |
-|---|---|
-| After 30 s, 1 min, 2 min, then every 2 min | ``himem: still queued after 1m30s: `cargo test`, position 1 of 3 for now. Expected start: in about 40s.`` |
-| Started after a wait | ``himem: starting `cargo test` now, after 2m5s in the queue. The output below is its own.`` |
-| Started by rule 2 while memory is short | ``himem: starting `cargo test` now. Memory is short, but no other agent command is running, so waiting would not help. It may be slow.`` |
-| Started while other work fills the processor | ``himem: starting `cargo test` now. Other work is using most of the processor, so it may be slow. `himem status` shows whether it is making progress.`` |
-| Stopped by a signal while queued | ``himem: stopped while still queued. `cargo test` never started, so this is not a failure of the command.`` |
-| Started by rule 2 past a settled job | ``himem: starting `cargo test` now. Memory is short, and waiting for the commands ahead would not help. It may be slow.`` |
-| himem cannot schedule | ``himem: starting `cargo test` now without scheduling, because himem is not answering. The command itself is not affected.`` |
+If the last update is over 90 seconds old, `current` is false and `machine` is null. The lists describe the last snapshot. A job in that snapshot may already have ended. A null `exit` with a start time means himem missed the exit. A null start time means the command never ran.
 
-Rules for every message:
+The [dashboard](../assets/top.svg) shows which commands are making progress, why others are waiting, and what could free enough memory for them to start. The bar separates what agents use now from what they may still need. **Reserved** includes the floor for macOS. **Free** is the room left for new commands. Labels and patterns carry the same information with `NO_COLOR` set.
 
-- A position can get worse, because sessions take turns. The text says `for now`, and an expected start is an estimate.
-- himem gives a time only when each running job it depends on has a history. Otherwise it says that the time is not known. It never names a cause that `Decide` did not find.
-- No message holds a phrase that Codex reads as a sandbox denial. A test checks this.
-- After any queue message, a line with the word "starting" comes before the command runs. If stderr is full, the command waits up to 1 s for a reader to take that line, and then runs without it.
-- Each write to stderr gets up to 0.5 s to end. A write to a busy disk can take 40 ms, and an exit drops a write that has not ended. If stderr is full when a signal stops a queued command, the shim exits at once without its last line.
-- himem shows the tool and the plain words before the first flag or URL, and nothing after. Other agents can read this text, and flags and URLs can hold secrets.
-- A closed or full stderr never stops a command. The shim ignores `SIGPIPE` while it waits and restores it before exec. Agents often add `2>&1 | head -n 20`.
-- himem never exits by itself while a command waits, and never invents an exit code. A shim stopped by signal *n* exits with 128 + *n*. `SIGALRM` stops it too, because `perl -e 'alarm 60; exec @ARGV'` is how macOS users set a time limit. A signal that the parent ignores, as `nohup` does, does not.
+## What happens to a report
 
-**himem prints nothing about the queue when stdout and stderr are the same pipe.** Agents write `build 2>&1 | head -n 5` and `tool --json 2>&1 | jq`. A himem line there would replace the output that the agent asked for, or break the parser. Claude Code captures output in one regular file, and Codex in two pipes, so a command without a pipe still gets every message in both. When the real tool is missing or cannot start, there is no other output, so himem says that in a pipe too.
+`himem report` writes diagnostics to stdout even if installation checks fail. The daemon records about 2,000 recent commands in `runs.jsonl`, independently of the history used for scheduling. A busy disk can cost a log entry without delaying a start. A command that never reached the daemon leaves no entry.
 
-`himem status --json` is for programs. Times are RFC 3339, durations are seconds, and `null` means not known.
+The summary separates cancellations, duplicate submissions, and signals that commonly stop servers from failures. A command counts as far below estimate if it used less than half its estimate and at least 1 GiB less. The report flags cases where other processes could explain the difference. An incomplete observation can't establish that a job used less than expected.
 
-| Field | Meaning |
-|---|---|
-| `current` | `false` when himem last looked over 90 s ago. The lists then hold what it saw, and commands can have ended since. |
-| `reason` | Why a command waits: `memory`, `apps`, `size`, `cores`, `hot`, `short`, `behind`, or `turn`. In the order of the list above. |
-| `progress` | `working`, `slow` (other work holds the processor), `idle`, or `elsewhere` (the work runs in a process that himem did not start). |
-| `exit` | The exit code, or 128 plus the signal. `null` when the command never ran, and also when himem missed its end. `started_at` tells which. |
+The [beta guide](../BETA.md#send-feedback) lists what testers share. A plain command argument can contain a password. Maintainers use `go run ./tools/reports add FILE` without opening the original. The tool leaves the original intact and saves a filtered copy under `~/himem-reports`.
 
-Two other channels cover the silent case. `himem status` works in every sandbox, and lists recent commands with the time each one waited. A short text at session start tells the agent that himem is in the path, that a piped command can wait without a message, and that `himem status` explains it.
+- The [filter](../tools/reports/scrub.go) keeps numbers and known words. It replaces other words with consistent labels such as `word3`. The filter splits command words only at spaces and colons. It treats a hyphenated password as one word even if part of it is a tool name.
+- Text fields without a rule stay empty. All timestamps use one fixed offset before the tool removes the time zone. Durations stay correct across daylight saving changes.
+- `go run ./tools/reports show NAME` lists failed checks and the five longest waits alongside concurrent work. Add a time such as `"29 Dec 15:00"` to see commands within 15 minutes of it. A dash means the version that logged the run didn't record that value.
 
-A running command cannot receive a new message, because no himem code remains in it. An agent learns that a job is slow from `himem status`.
-
-### What a person can watch
-
-A person opens `himem top` with one of three questions. Is my agent stuck, and when does its command start? Why is my Mac slow, and who has the memory? What can I do about it? The screen shows what answers them, and nothing else.
-
-```
- ● The Mac is fine                                              ? help   q quit
-
-  Memory  ▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓█████████████▒▒▒▒▒▒▒▒▒▒▒············
-          ▓ apps  7.7   █ agents  3.0   ▒ reserved  2.6   · free  2.7 GB
-
- Running                                                      uses
-   2m05s  cargo build          working, ~1m left            2.1 GB  …/himem
-
- Waiting                                                     needs
-   1m12s  xcodebuild test      starts in ~2m                3.4 GB  …/walks/ios
-     20s  cargo test           in line                      3.0 GB  …/himem
-```
-
-- **Memory.** The four parts add up to the memory of the Mac. Reserved memory is what himem expects the running commands to still need, and what it keeps free for macOS. Without that part, a command would seem to wait beside free memory. The free part is the room for the next command.
-- **Running.** Each command says in words how it goes. The time left is the usual time of that command, less the time that it has run.
-- **Waiting.** The commands are in the order of the queue. Each one says when it starts. If himem cannot predict that, it says what the command waits for.
-
-`?` explains the words and the shapes. A window that is too small for every command says how many it leaves out.
-
-These things are not on the screen, because no answer needs them: the use of the processor, the past, commands that ended, and the inner figures of the scheduler. A command that lacks processor time says `slowed by other work`. An agent already has the result of its own command. `himem status` has more figures, and the commands that ended.
-
-| Colour | Meaning | Also shown by |
-|---|---|---|
-| cyan | memory for agents | `█` and `▒` |
-| green | it goes as it should | `●` and `working` |
-| yellow | it is slower than it could be, and nothing is wrong | `slowed`, `longer than usual`, and what a command waits for |
-| red | the Mac is in trouble | `▲` |
-
-A command that is only in line has no colour. The colours come from the theme of the terminal, and `NO_COLOR` turns them off.
-
-### What a person can send
-
-`himem report` prints one text for the authors of himem: a summary, the result of `himem doctor`, the state, and `runs.jsonl`. The daemon collects all of it anyway, so a person who noticed nothing at the time can still send evidence days later.
-
-- himem never sends anything. It has no network code.
-- The report leaves out the folder of each command, and writes `~` for the home folder. It holds the first words of each command, as `himem status` does, and those can name a project or a script.
-- It goes to stdout. himem would need a permission of macOS to write to the desktop, and an agent in a sandbox can choose a folder that it may write to.
-- A command that ran while the daemon did not answer leaves no entry, because only the daemon writes the log and a sandbox would not let the caller do it. The report says so.
-- After an update, the old daemon goes on until it has been idle for 5 minutes. Each entry names the version of its daemon.
-- A himem that is broken or missing still gives a report, because that is when one is asked for.
-- Each entry holds what may have slowed the run: the free memory at its start, the lowest free memory until its end, what macOS wrote to swap in that time, and whether other work held the processor.
-- The summary counts commands that used less than half of the memory that himem expected, and at least 1 GB less, because memory held for nothing makes others wait. It counts apart those whose estimate may be right, because free memory fell for another reason, such as work in Docker.
-- The summary counts programs that SIGHUP, SIGINT, or SIGTERM ended apart from errors, because a stopped server is not a failure.
-- Two entries show an agent that misread the queue: a command that was stopped while it waited, and a second copy in the same session of a command that was still waiting.
-
-### What happens to a report
-
-A report can hold a password that someone typed as a plain word. No pattern finds such a word, so `tools/reports` does not look for secrets. It rebuilds the report from what is known to be harmless.
-
-- `go run ./tools/reports add FILE` reads the report into the types that himem writes, and saves a copy in `~/himem-reports`.
-- The copy keeps the numbers. It keeps a word of a command only if a list of tools, subcommands, and common script names holds that word. Every other word becomes a label such as `word3`, and the same word gets the same label in the whole report.
-- Only a space or a colon ends a word. If a hyphen did too, `dev` could stay from a password such as `my-dev-pass`.
-- A text field without a rule is saved empty. A field that someone adds to `state.Run` therefore shows nothing until it has a rule.
-- Times keep what the tester's clock showed when the report was made. The time zone goes, because it tells where the tester lives. A time from before a change to or from summer time is therefore an hour off that clock, but each wait and run keeps its length.
-- `add` prints none of the words that it replaced. It does not change the file that the tester sent, and that file still holds everything.
-
-`go run ./tools/reports show NAME` prints the summary, the failed checks, and the five longest waits. For each wait it prints what the waiting command was expected to use, and the highest that it used if it ran, because an estimate that is too high can cause the wait itself. It also names the commands that ran meanwhile, also those that had not ended when the report was made. With a time, such as `"29 Dec 15:00"`, it prints each command that waited or ran within 15 minutes of that time. An older himem logged less, and `show` prints `-` for what it did not log.
-
-The copy stays out of git too, because its times and sizes still describe one person's day. `.githooks/guard` refuses a file that holds text of a report or of `show`. It also refuses every kind of file that is not on its list. A log was once pushed as a `.tsv`, and no search for the text of a report would have found it. The made-up report among the tests of `internal/top` is allowed by its content, not by its name. When you change it, add its `git hash-object` to the guard.
-
-| Where | What it checks |
-|---|---|
-| `.gitignore` | keeps `himem-report*`, `runs.jsonl`, `*.tsv`, and `*.csv` out of `git add -A` |
-| Before a commit | every file that the commit would hold |
-| Before a push | the whole history of what is pushed, so also a file that a later commit deletes |
-| CI, on each push to any branch | the whole history of the branch |
-
-`add` copies the hooks into the `hooks` folder of the clone, which all worktrees share. The setting `core.hooksPath` would name a folder of the branch instead, and an older branch without that folder would have no guard. If you have a hook of your own there, `add` leaves it alone and stops until you move it. It writes over the hooks that it put there itself, also when you have edited them.
-
-The guard has these limits:
-
-- `--no-verify` skips the hooks. CI then fails, but the file is on GitHub by that time.
-- The guard does not read commit messages or the text of a pull request.
-- It does not recognise a row that someone copied into Go code, or a report in UTF-16.
+Even the filtered copy describes a tester's day. The [Git guard](../.githooks/guard) checks the proposed tree before a commit and the history before a push. CI checks pushed history again. The guard can miss fragments, UTF-16 text, commit messages, and pull request descriptions. Use [only totals](../AGENTS.md#tester-reports) in commit messages and pull requests.
 
 ## Getting into the path
 
-himem uses `PATH` shims and never rewrites a command. Rewriting let a denied command run in Claude Code, and broke allow rules in Codex.
+himem changes how the shell finds tools. Rewriting the command itself would change what the agent's permission rules evaluate.
 
-| Agent | Path | Session text |
-|---|---|---|
-| Claude Code | A `SessionStart` hook appends an `export PATH` line to `$CLAUDE_ENV_FILE` | The same hook, and `SubagentStart` |
-| Codex, OpenCode | One guarded line in `.zshenv` and `.zlogin` | A marked block in `~/.codex/AGENTS.md` |
+- **Claude Code.** A `SessionStart` hook adds `~/.himem/bin` to `PATH` through `$CLAUDE_ENV_FILE`. That hook and `SubagentStart` explain queue messages.
+- **Codex and OpenCode.** Noninteractive zsh sessions load `path.zsh` from `.zshenv`. Login shells repeat the step in `.zlogin` because macOS can reorder `PATH` between those files. With a separate `ZDOTDIR`, install also updates an existing `~/.zshenv` for agents started from the Dock. Codex gets the queue instructions in its `AGENTS.md`.
 
-The two zsh files are in `$ZDOTDIR`, or in the home folder when it is not set. With `$ZDOTDIR` set, an existing `~/.zshenv` gets the line too, because an agent started from the Dock reads that one.
+The [tool rules](../internal/caller/tools.go) distinguish heavy commands from queries such as `cargo --version` and `make -n`. Invoking a tool by path bypasses its shim. A shell that resets `PATH`, a Codex command in Bash, or a launcher such as `xcrun` can bypass it too.
 
-The guarded line acts only when an agent's variable is set and the shell is not interactive, so the person's terminal is unchanged. There, `himem` is `~/.himem/bin/himem`, and `install`, `uninstall`, `doctor`, and the result of `doctor` in `report` name commands with the path that they were started by. Hooks end in `|| exit 0`, so a himem that is gone or broken shows no error in every session.
+There are small differences at launch. A scheduled tool normally sees its path as `argv[0]`. The Go runtime reopens closed standard streams on `/dev/null`, handles most ignored signals, and keeps the first value of a duplicate environment variable. Diagnostic settings such as `GODEBUG=inittrace=1` also affect the shim.
 
-himem manages only the subcommands that do heavy work, such as `cargo build` and `cargo test`. `cargo --version`, `cargo metadata`, and every subcommand that is not in the table run the real tool at once. So do questions to a managed subcommand, such as `cargo build --help`, `make -n`, and `xcodebuild -list`.
+### Editing settings
 
-Two managed commands in one pipe can block each other when the second must wait. himem sees that neither makes progress and starts the second after about 15 s.
+Install, repair, and upgrade use the same [edit record](../internal/setup/record.go). For each file, install removes the previous entry, saves the record, then writes the new entry. It updates agent settings last. A stopped install can resume without undoing edits the user made in the meantime.
 
-A few things about a command change, because the shim is a Go program and starts the tool through `taskpolicy`:
+`~/.himem/installed.json` stores the original and edited bytes of each file with mode `0600`. The record can contain secrets. A version, checksum, and launchd entry distinguish a valid record from a damaged one.
 
-- A scheduled tool gets its full path as `argv[0]`.
-- A signal that the parent ignores stays ignored only if it is `SIGHUP` or `SIGINT`. The Go runtime resets the others.
-- A standard stream that the parent closed is open on `/dev/null`.
-- When a variable is in the environment twice, the tool gets only the first one.
-- `GODEBUG` settings that print, such as `inittrace=1`, also print for the shim.
+- Uninstall restores untouched files byte for byte and deletes files himem created if they contain nothing else.
+- After a user edit, uninstall removes only the recorded lines or hook groups it can identify once. Ambiguous entries, changed hooks, and lines that now belong to a preceding zsh command stay in place. Uninstall lists anything the user needs to remove.
+- A temporary obstacle such as a locked file keeps the record available for a retry. Without a usable record, uninstall leaves external files alone. A matching name alone can't prove that himem created a file outside `~/.himem`.
+- If the queue, bell, or daemon lock needs replacement, install stops the daemon first. Otherwise the daemon and new shims could open different files under the same names.
 
-These bypass himem: absolute paths, `xcrun xcodebuild`, `env -i`, `node_modules/.bin/x` by path, `zsh -lc` inside Claude Code for tools in `/etc/paths`, and `/bin/bash` in Codex. Their memory still counts.
-
-### Editing a person's files
-
-Install edits files that belong to a person: the settings of Claude Code, `AGENTS.md`, the zsh files, and a launchd plist. `installed.json` holds the whole text of each from before and after the edit, with mode 0600, because dotfiles can hold secrets.
-
-- **Taking himem out.** If a file still holds the text from after the edit, it gets the earlier text back, byte for byte. A file that himem made is deleted. If the person has changed the file since, only the recorded lines or hook groups go. If they are not there exactly once, or zsh would read them as part of the command above, the file stays as it is. himem names each file that still holds an entry, and says what to delete. It looks in the recorded files, where the variables point now, and in the usual places.
-- **Install, repair and upgrade are one path.** For a file without today's entry, install takes the old entry out, saves the record, and writes the new entry. A file never holds an entry that the record does not know.
-- **There is no rollback.** Undoing an install would mean deleting from files that a person may have saved in the meantime. A failed install stops, and says what is in place. `himem install` continues from there, and `himem uninstall` takes it out. The files of the agents come last, so a session never hears of a himem that does not work.
-- **A running daemon stops before its files are replaced.** When the queue, the bell or the lock is missing, install stops the job first, because a daemon that holds the old file would never hear from new callers. An install that stops in between then leaves a job that the next one starts.
-- **Without a sound record, himem changes no file of the person's.** A version, a checksum, and the launchd job that every install has show whether it is sound. Uninstall then names the files that hold an entry, stops the job, and removes `~/.himem`.
-- **A killed run leaves at most a stray copy.** himem writes the new text to `<name>.himem-<digits>` beside the file and swaps the two. The next install or uninstall names such a copy. It does not delete it, because a person's backup can have the same kind of name.
-- **Some files cannot be changed yet:** they or their folder are read-only, locked, or closed by an access list, they have several hard links, or a link to them leads to a disk that is away. himem names the cause and the command that lifts it. Install goes on without the file. Uninstall takes himem out of the other files and stops there, because it needs the record until the last entry is out.
-- **Some files are left alone:** settings that are not plain JSON with unique keys, files of another user, and entries that the person has edited. A launchd job with himem's label that himem did not make stops the install.
-
-These rules cover a person or a tool that changes files between two runs, or saves one during a run. They do not cover an attacker who swaps folders during a run.
+The installer checks for concurrent edits. It assumes nobody deliberately swaps directories during an edit.
 
 ### The install script
 
-`curl … | bash` runs `install.sh`, which installs himem, updates it, and checks the setup. What it does first depends on the himem that it finds:
+[install.sh](../install.sh) runs only after the shell reaches the last line. An interrupted download of the script can't start the installation. The script rejects symlinks at `~/.himem`, `bin`, and the executable. A link could change which directory himem treats as home.
 
-| State | When | First step |
-|---|---|---|
-| Fresh | `~/.himem/bin/himem` does not exist or cannot run | Download the latest release |
-| Current | `himem version` prints the tag of the latest release | None |
-| Old | `himem version` prints anything else, or fails. A build from source is in this state. | Download the latest release |
+If the installed version differs from the latest release or can't run, the script downloads the archive and checks it against that release's `checksums.txt`. This catches corruption. Verifying who built the binary requires a [separate attestation check](../README.md#install-or-update).
 
-In every state, the script then runs `himem install` and `himem doctor`. Install repairs what is wrong and adds shims for tools that are new on this Mac. The script says Ready only when doctor finds no fault and at least one agent finds the shims.
-
-- **The checksum has to match before the download runs.** The script compares the archive with `checksums.txt` of the same release. The comparison finds a damaged download. It does not prove who made the release. The attestation does, and [How a release is made](#how-a-release-is-made) explains it. The script does not check the attestation, because that needs `gh` and an account.
-- **A script that arrives in part changes nothing.** Everything before the last line only sets variables and defines functions.
-- **The script stops at a link.** himem finds its home folder by the real path of its own file. If `~/.himem` led to another folder, install and doctor would work on that folder, and the agents of this home would miss the shims.
-- **Only the script has colours.** Agents and logs read the output of `himem install` and `himem doctor`, so that output stays plain. The script reads it too, from stdout only, because macOS can print notices of its own on stderr.
-- **himem has no network code.** `curl` does the download, so the himem that runs beside every build never connects to anything.
+Even with the current version installed, the script runs `himem install` and `himem doctor`. This repairs missing shims and adds newly installed tools. The script on `main` parses stdout from the latest release, so changes to output prefixes must work across versions. It prints `Ready` only after the checks pass and at least one agent finds the shims.
 
 ### How a release is made
 
-A person starts the `release` workflow on GitHub with a version, and the owner of the repository approves the result. [Release himem](release.md) lists the steps, and the settings of the repository that the rules below need.
+The [release workflow](../.github/workflows/release.yml) builds the same commit on macOS and Linux. Both use the Go version in `go.mod`. The packaging job checks the binary against each build's checksum. Passing those checksums as job outputs lets the next job check a downloaded artifact independently of its contents. Both builds still rely on the same Go toolchain.
 
-| Job | What it does | What it can reach |
-|---|---|---|
-| `test` | Runs the `ci` workflow on the commit | Reads the code |
-| `build-macos`, `build-linux` | Build himem, each on its own system | Read the code |
-| `package` | Stops unless both builds have the same checksum, then makes the archive and `checksums.txt` | Nothing |
-| `tag` | Waits for approval, then pushes the tag | The key that can push a tag |
-| `publish` | Signs the checksums, then creates the release | Creates releases and attestations |
+The [repository settings](release.md#set-up-the-repository-once) restrict tag creation to deploy keys. Only the `release` environment holds the write key. The tag job requires `main`, passing tests, a matching build, and approval. A branch run stops before tagging. Jobs with write credentials never execute repository code.
 
-- **Code from this repository never runs beside a credential that can write.** The jobs that run it can only read. `tag` and `publish` run only `git`, `gh`, and actions of GitHub.
-- **Each job checks what it gets.** Every job of a run can replace the files that one job leaves for the next, and `test` executes code that is not in himem. So a job also passes on the checksum as an output, which only that job can set, and the next job compares.
-- **Two systems have to agree on the binary.** A changed runner image would have to change both in the same way. Both use the Go release that `go.mod` names, so the comparison does not find a fault in Go itself.
-- **Write access to the repository is not enough to create a tag, and every release needs one.** Only a deploy key can create a tag. The repository has one, only the `release` environment holds it, and the environment takes only `main` and waits for approval. A change reaches `main` only through a pull request.
-- **The files and the tag of a release do not change.** Immutable releases lock both. The title, the notes, and the mark for the latest release stay open to change.
-- **`publish` checks the public release.** It compares the files with its own, because a release is a draft for some seconds and a draft is not locked. It also checks that immutable releases are on. It finds a fault only after the release is public.
-- **The attestation covers the binary too.** Install copies the binary without a change, so a person can check the himem that runs on their Mac.
-- **A run on another branch than `main` releases nothing.** It runs every job before `tag`, so a change to the workflow can be tried first.
+The publish job verifies the approved archive and attests to both the archive and the binary. It then compares the public assets with the approved checksums and verifies that the release is [immutable](https://docs.github.com/en/code-security/concepts/supply-chain-security/immutable-releases).
 
-Someone with write access, or with a stolen account that has it, can still do harm in these ways:
-
-- They can delete a release, or mark an older one as the latest. The install script then installs that older himem.
-- They can attach a release of their own to a new tag in the minute before `publish` does. They can also change the draft. `publish` then fails, but the install script has no way to know, and installs their file until the owner deletes the release. The attestation does not match that file.
-
-The owner of the repository can turn all of this off, so nothing here protects against a stolen owner's account.
-
-## Modules
-
-```
-main.go             picks shim, daemon, or subcommand from argv
-internal/sched      Decide, estimates, and their types. Pure. Standard library only.
-internal/words      what himem says in more than one place, and names made harmless
-internal/state      the shape of state.json, shared by the daemon and its readers
-internal/mac        everything read from macOS
-internal/caller     announce, listen, exec, and the table of managed commands
-internal/daemon     event loop, state, history, and message text
-internal/setup      install, uninstall, doctor, hooks
-internal/top        dashboard, status, and report, drawn from the files of the daemon
-tools/reports       takes in the reports of testers. Not part of the himem binary.
-tools/lab           a himem in a home folder of its own, to try a change. Not part of the himem binary.
-tools/check         what a commit has to pass, here and in CI. Not part of the himem binary.
-```
-
-himem has one dependency, `golang.org/x/sys`, and builds without cgo.
+These checks happen after publication. A draft can still change, and a release can appear between tagging and publication. A mismatch can therefore reach users before the workflow reports it. Even an immutable release can lose its latest designation. The install script follows that designation. An administrator can change the repository rules.
 
 ## What the simulation says
 
-`internal/sched/model_test.go` models a 16 GB, 10-core Mac under 12 mixes of commands, for 2 hours with 48 random seeds. It is a model. The costs of commands, of swapping, and of heat are assumptions, so it can compare policies and cannot predict a real Mac. `internal/sched/AGENTS.md` says how to run it.
+The [model](../internal/sched/model_test.go) simulates a 16 GB Mac with ten cores. It assumes costs for builds, swapping, and heat. Each of 12 workloads runs for two simulated hours with 48 seeds. The table shows hourly averages for three workloads. The two-command limit excludes development servers.
 
-| Per hour | No control | Two at a time | himem |
-|---|---|---|---|
-| Apps use 8 GB: commands finished | 56 | 275 | 214 |
-| Apps use 8 GB: seconds over memory | 3345 | 75 | 1 |
-| Apps use 11 GB: commands finished | 23 | 189 | 153 |
-| Apps use 11 GB: seconds over memory | 3583 | 1820 | 439 |
-| Burst of subagents, half of it heavy: commands finished | 31 | 165 | 175 |
-| Burst of subagents, half of it heavy: seconds over memory | 3194 | 3 | 2 |
+| Workload | Per hour | No limit | Two at a time | himem |
+|---|---|---:|---:|---:|
+| Apps use 8 GB, idle servers | Commands finished | 56 | 275 | 214 |
+| | Seconds over RAM | 3,345 | 75 | 1 |
+| Apps use 11 GB, idle servers | Commands finished | 23 | 189 | 153 |
+| | Seconds over RAM | 3,583 | 1,820 | 439 |
+| Burst of subagents, half heavy | Commands finished | 31 | 165 | 175 |
+| | Seconds over RAM | 3,194 | 3 | 2 |
 
-- **A fixed limit of two finishes more commands in 8 of the 12 mixes.** It gambles that two large commands seldom meet, and often wins. himem reserves the peak of each command, because it cannot take memory back. The gamble loses when the person's apps are large: the Mac is then over its memory for half of the time.
-- **Waits have a longer tail than with two at a time**, for example 302 s against 136 s at the 95th percentile with 8 GB of apps. A large command waits for room, and small ones pass it.
-- **With 11 GB of apps, himem is over memory for about 12 % of the time**, and for more than 90 % of that time a single command is running. That command alone is too much, and rule 2 starts it because waiting would not help.
-- **When everything rebuilds after a rebase, himem is over memory for 0.1 % of the time.** It was 1.3 % before the peak of a first build counted for its repeats.
-- **Turns between sessions** cut the 95th percentile wait of a lone session beside a burst from between 273 and 496 s to between 116 and 144 s. The bursting session pays: its own rises from between 408 and 716 s to between 543 and 1108 s. These come from 8 seeds.
+The fixed limit finishes more commands in eight of the twelve workloads. Reserving for a peak can leave memory unused and lengthen waits. But with 11 GB already in use and idle servers, two commands at a time exceed RAM for half the hour. Even one build can exceed the remaining memory.
+
+[Run the simulations](../internal/sched/AGENTS.md) to compare scheduling policies. The test of session order uses eight seeds. For ten simultaneous builds, taking turns cuts the other sessions' 95th percentile wait from 326 to 126 seconds. The session that submitted the builds waits longer, from 526 to 747 seconds at the same percentile.
 
 ## Targets
 
-These were set before himem was measured. The README reports each result, also a missed one. himem is judged against them and not against other tools, which it does not run. One target changed after the first simulation: the wait of other sessions during a burst was a median, at most a quarter. That median is zero in either order, so it says nothing.
+The original measurements used a MacBook Pro with an M5 Pro, 18 cores, 48 GB of RAM, and macOS 27.2. Apps and a development server were open. The first three rows give the range over three runs.
 
-| Target | Limit |
-|---|---|
-| A managed command that need not wait | starts at most 10 ms later, median |
-| A command of a managed tool that himem lets through, such as `cargo --version` | at most 6 ms, median |
-| The daemon with 10 running commands | at most 0.3 % of one core, and 20 MB |
-| The daemon with nothing to do | no process after 5 min |
-| A command that waits longer than 1 s | says so, says why, and says when it starts |
-| What a command writes, its exit status, and its signals | the same as without himem, apart from the list under "Getting into the path" |
-| The daemon is killed at any moment | no waiting command is lost, and none starts twice |
-| A waiting command that fits | is never held back without a reason that `himem status` names |
-| One session starts many commands | the 95th percentile wait of the other sessions is at most 60 % of that in order of arrival (simulated) |
-| Commands with a history | together stay within memory at least 99 % of the time (simulated, and counted with first runs included, which is stricter) |
-| `himem uninstall` | gives every file that nobody changed since back byte for byte |
-| Outside code | one Go module, and no third-party action in CI |
+| On the Mac | Target | Observed |
+|---|---|---|
+| Added time for a scheduled command with no wait, median of 300 | At most 10 ms | 3.8 to 3.9 ms |
+| Added time for a query such as `cargo --version`, median of 300 | At most 6 ms | 2.1 ms |
+| Daemon with ten commands | At most 0.3% of one core and 20 MiB | 0.06% to 0.07% and 12 MiB |
+| Daemon with 2,000 synthetic history entries | At most 20 MiB | 17 MiB |
+| Idle daemon | Exit after five minutes | 301 seconds |
 
-## Not in version 1
+To repeat the first three checks on a quiet Mac, run `HIMEM_TARGETS=1 go test -count=1 -v -run TestTargets ./internal/daemon`.
 
-- **Stopping or pausing a job for memory.** Pausing frees no memory and breaks test timeouts. Other tools stopped valid runs.
-- **Slowing a running job.** `taskpolicy -b -p` can move one to the slower cores, which might help a person who returns to a busy Mac. It also makes the job hold its memory 3 to 4 times as long. It needs a test on a fanless Mac.
-- **Changing `-j` or other flags.** That changes the agent's command.
-- **Settings and priorities.** No evidence yet that anyone needs them. `HIMEM=off` skips the queue.
-- **Gemini CLI, bash shells, Intel Macs, and Linux.** No tested way in.
+The simulation has two separate targets.
+
+- **Memory.** Stay within RAM at least 99% of the time for commands with history. Counting first runs too, himem missed the target in both workloads with 11 GB of apps. It stayed within RAM about 88% of the time in each.
+- **Waits.** During a burst, keep other sessions' 95th percentile wait at or below 60% of their wait in arrival order. The simulations gave 29% to 42%. The original target used the median, which was zero under both policies. The percentile target came after that first simulation.
+
+The measurements don't cover a fanless Mac, a 16 GB Mac, real memory exhaustion, or sustained heat. Tests use stand-ins for Docker, Bazel, Gradle, and Maven builds.
