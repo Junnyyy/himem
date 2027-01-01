@@ -80,7 +80,8 @@ func TestGuardRefuses(t *testing.T) {
 		"docs/bare.md":                bare,
 		madeUpReport:                  report,
 		"log.tsv":                     "1\t2\t3\n",
-		".claude/skills":              report,
+		".claude/skills":              "notes\n",
+		".claude/skills\nreport.gz":   "notes\n",
 		".claude/skills/notes":        "notes\n",
 		"deep/down/" + name + ".json": saved,
 	} {
