@@ -292,8 +292,8 @@ func TestAStoppedServerShowsWhatItNeeds(t *testing.T) {
 		j := &job{keys: h.identify(1, "a", argv), exit: c.exit}
 		j.Started, j.GrewAt, j.ProgressAt = now.Add(-2*time.Minute), now.Add(-c.sinceGrowth), now
 		j.Estimate, j.Highest, j.Demand = unknown, 130*sched.MiB, c.demand
-		j.samples.elsewhere = 2 * sched.GiB
-		h.Learn(j.keys, j.outcome(now, c.unseen, m), m, now)
+		j.samples.elsewhere, j.log.Incomplete = 2*sched.GiB, c.unseen
+		h.Learn(j.keys, j.outcome(now, m), m, now)
 
 		next := h.Estimate(h.identify(1, "a", argv), m, now)
 		if learned := next.Memory == 130*sched.MiB; learned != c.learned || !learned && next.Memory != unknown.Memory {

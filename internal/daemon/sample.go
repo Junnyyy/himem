@@ -15,6 +15,7 @@ const (
 	often      = 2 * time.Second
 	seldom     = 30 * time.Second
 	resting    = 2 * time.Minute
+	longGap    = 5 * time.Second
 )
 
 var startup = []time.Duration{50 * time.Millisecond, 100 * time.Millisecond, 250 * time.Millisecond, 500 * time.Millisecond, time.Second}
@@ -68,17 +69,24 @@ type samples struct {
 	freeAtNormal, growthBase, unexplained, elsewhere sched.Bytes
 	work, cpu                                        time.Duration
 	growth                                           []state.Growth
-	lostAt                                           time.Time
-	busy                                             bool
+	restarted                                        time.Time
+	busy, missed                                     bool
 }
 
-// lose makes himem watch the job for a full window before it can count as idle.
-func (s *samples) lose(j *state.Job, now time.Time) {
-	s.lostAt, s.last, s.recent = now, time.Time{}, nil
+func (s *samples) late(j *state.Job, now time.Time, by time.Duration) {
+	s.missed = true
+	j.GrewAt = j.GrewAt.Add(min(by, now.Sub(j.GrewAt)))
+	// A Mac that samples late again and again must still find out which jobs are idle.
+	if by >= longGap && now.Sub(s.restarted) >= 2*window {
+		s.restart(j, now)
+	}
+}
+
+func (s *samples) restart(j *state.Job, now time.Time) {
+	s.missed = true
+	s.restarted, s.last, s.recent = now, time.Time{}, nil
 	j.ProgressAt = now
 }
-
-func (s *samples) missed() bool { return !s.lostAt.IsZero() }
 
 // A parent reports CPU time for children it reaps, including those that ran
 // between samples. Subtract any child CPU time we already counted.
@@ -107,7 +115,7 @@ func (s *samples) collected(next map[mac.ID]mac.Usage) {
 func (s *samples) observe(j *state.Job, now time.Time, cpus int, tree []mac.Usage) {
 	if s.last.IsZero() {
 		s.last = j.Started
-		if s.missed() {
+		if !s.restarted.IsZero() {
 			s.last = now
 		}
 	}
@@ -167,7 +175,7 @@ func (s *samples) observe(j *state.Job, now time.Time, cpus int, tree []mac.Usag
 	j.Demand = demand / float64(span)
 	j.Slowed = j.Demand >= .1 && j.Cores < min(j.Demand, float64(cpus))*.5
 	progressed := progress(j.Demand, input/span.Seconds())
-	if now.Sub(s.lostAt) < window {
+	if now.Sub(s.restarted) < window {
 		j.Demand = max(j.Demand, before)
 	}
 	if progressed {
@@ -177,7 +185,7 @@ func (s *samples) observe(j *state.Job, now time.Time, cpus int, tree []mac.Usag
 	}
 }
 
-// grew keeps a step for each growth by half, so that a long run adds little to its log entry. The last step is within 5% of the peak.
+// Merging steps of less than half again keeps the log entry of a long run small.
 func (s *samples) grew(step state.Growth) {
 	if n := len(s.growth); n > 1 && s.growth[n-1].Highest < s.growth[n-2].Highest*3/2 {
 		s.growth = s.growth[:n-1]

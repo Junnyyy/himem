@@ -83,7 +83,7 @@ The daemon measures progress over 15 seconds. It counts a job as active if it us
 
 For the first 15 seconds, himem uses estimated CPU demand. After that it uses observed demand. Tools such as Docker hand work to processes outside the job's tree. While they run, himem keeps the estimate and counts the job as active.
 
-A busy Mac can keep the daemon from sampling, and a new daemon has no samples. Neither shows that a job is idle. After a restart or a sample more than a second late, himem counts each running job as active and keeps the last demand it knew, unless it measures more. This lasts until 15 seconds of new samples show what the job does.
+A busy Mac can keep the daemon from sampling, and a new daemon has no samples. Neither shows that a job is idle. After a restart or a sample at least five seconds late, himem counts each running job as active and keeps the last demand it knew, unless it measures more. This lasts until 15 seconds of new samples show what the job does. It happens at most every 30 seconds, or a Mac that keeps sampling late would never see that a job is idle. Time that himem didn't watch, such as a Mac's sleep, doesn't count toward a flat peak either.
 
 Jobs within the small-job allowance can't block the head. Neither can a settled job with no claim and less than one core of demand. After ten minutes of waiting, the head also stops waiting for other settled jobs. A busy job whose peak is still growing can block it longer.
 
@@ -116,7 +116,7 @@ himem doesn't guess from other projects. With 8 GB of apps and [a new project ev
 A clean run normally exits with status zero. The following cases need different treatment.
 
 - **Failed builds.** A failure can raise an estimate but can't lower it. With no clean history, a failure must last at least 30 seconds to count. A short failure may have done no work.
-- **Missing samples.** A daemon restart or missed sampling interval prevents learning. If only the final sample is too old, the peak can still raise the estimate. A clean run too short to sample counts as `RAM / 64`.
+- **Missing samples.** After a daemon restart, a missed sample or a final sample that is too old, a run counts like a failed one. macOS keeps each process's highest footprint, so the run can still raise an estimate. A clean run too short to sample counts as `RAM / 64`.
 - **Servers.** A settled `next start` that ends on `SIGHUP`, `SIGINT`, or `SIGTERM` teaches himem its memory use. Its stop time tells us nothing about how long another server will run. himem learns no duration, family cost, or external memory use from it. A development server can compile much later, and an npm script can run anything, so a stopped run of either counts as a failure.
 - **Work in another process.** A drop in free memory beyond the growth of tracked processes can reflect work in Docker. himem uses the smallest unexplained drop in the last three runs so that opening an app once has little effect. The extra allowance can't raise the estimate above the unknown command's memory allowance. Each comparison uses the same file cache calculation even when pressure changes.
 

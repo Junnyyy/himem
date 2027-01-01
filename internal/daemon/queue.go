@@ -65,11 +65,10 @@ func (s *server) finish(j *job, now time.Time) {
 	if now.Equal(j.end) {
 		j.log = j.logAtEnd
 	}
-	unseen := !j.samples.last.IsZero() && now.Sub(j.samples.last) > 2*often
-	j.log.Incomplete = j.samples.missed() || unseen
-	run := j.outcome(now, unseen, s.machine.Machine)
+	j.log.Incomplete = j.samples.missed || !j.samples.last.IsZero() && now.Sub(j.samples.last) > 2*often
+	run := j.outcome(now, s.machine.Machine)
 	s.record(j, now, run)
-	if !j.Waiting() && !j.unscheduled && !j.samples.missed() && j.keys.Command != "" {
+	if !j.Waiting() && !j.unscheduled && j.keys.Command != "" {
 		s.history.Learn(j.keys, run, s.machine.Machine, now)
 		s.saveHistory = true
 		for _, other := range s.jobs {
@@ -91,9 +90,9 @@ func (s *server) expect(j *job, now time.Time) {
 	j.log.Estimate = j.Estimate
 }
 
-func (j *job) outcome(now time.Time, unseen bool, m sched.Machine) sched.Run {
-	run := j.samples.result(j.Job, now, j.exit == 0 && !unseen, m)
-	stoppedAtPeak := !unseen && state.ToldToEnd(j.exit) && j.Settled(m, now)
+func (j *job) outcome(now time.Time, m sched.Machine) sched.Run {
+	run := j.samples.result(j.Job, now, j.exit == 0 && !j.log.Incomplete, m)
+	stoppedAtPeak := !j.log.Incomplete && state.ToldToEnd(j.exit) && j.Settled(m, now)
 	run.Served = j.keys.Server && (run.Clean || stoppedAtPeak)
 	return run
 }
@@ -169,7 +168,8 @@ func (s *server) sample(now time.Time) error {
 		}
 	}
 	// Use wall time too. The monotonic clock can pause during system sleep.
-	gap := !s.next.IsZero() && now.Round(0).Sub(s.next.Round(0)) > time.Second
+	late := now.Round(0).Sub(s.next.Round(0))
+	gap := !s.next.IsZero() && late > time.Second
 	var growth sched.Bytes
 	for _, j := range s.jobs {
 		if j.Waiting() {
@@ -189,7 +189,7 @@ func (s *server) sample(now time.Time) error {
 			}
 		}
 		if gap {
-			j.samples.lose(&j.Job, now)
+			j.samples.late(&j.Job, now, late)
 		}
 		if j.exited && (len(tree) == 0 || len(tree) == 1 && tree[0].ID == j.id()) {
 			end := now
@@ -208,7 +208,7 @@ func (s *server) sample(now time.Time) error {
 	}
 	quiet := true
 	for _, j := range s.jobs {
-		if !j.Waiting() && !gap && !j.samples.missed() {
+		if !j.Waiting() && !gap && !j.samples.missed {
 			j.samples.outside(j.samples.freeAtNormal-s.machine.last.FreeAtNormal, growth)
 			j.samples.freeAtNormal = s.machine.last.FreeAtNormal
 		}
@@ -240,7 +240,7 @@ func (s *server) leftovers(j *job, now time.Time) {
 	if j.lives {
 		grace = window
 	}
-	if min(now.Sub(j.end), now.Sub(j.samples.lostAt)) >= grace {
+	if min(now.Sub(j.end), now.Sub(j.samples.restarted)) >= grace {
 		s.finish(j, j.end)
 	}
 }
@@ -262,7 +262,7 @@ func (s *server) snapshot(now time.Time, list []*job) sched.Snapshot {
 				continue
 			}
 		}
-		if j.unscheduled && j.Demand < .1 {
+		if j.unscheduled && j.Demand < .1 && !j.MayStall(s.machine.Machine, now) {
 			continue
 		}
 		item := j.placed()
@@ -370,7 +370,8 @@ func (s *server) restore() {
 		}
 		j := &job{Job: old, notice: old.Submitted.Add(time.Second)}
 		j.external = old.Delegates || caller.External(strings.Fields(old.Command + " -")[0])
-		j.samples.lose(&j.Job, now)
+		j.samples.late(&j.Job, now, max(0, now.Sub(saved.Updated)))
+		j.samples.restart(&j.Job, now)
 		j.log.Estimate = j.Estimate
 		j.log.Family, _, _ = strings.Cut(j.Command, " ")
 		j.samples.growthBase = old.Highest

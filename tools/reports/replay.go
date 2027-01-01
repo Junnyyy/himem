@@ -164,8 +164,10 @@ func (w *world) finish() {
 		if end := j.leaves(); end.IsZero() || end.After(w.now) {
 			return false
 		}
-		if t := j.task; !t.Stopped && !t.Incomplete && !t.unfinished {
-			w.known.Learn(t.keys, t.Run.Run, w.machine, w.now)
+		if t := j.task; !t.Stopped && !t.unfinished {
+			run := t.Run.Run
+			run.Clean = run.Clean && !t.Incomplete
+			w.known.Learn(t.keys, run, w.machine, w.now)
 		}
 		for _, i := range w.next[j.PID-1] {
 			w.due[i] = w.following(w.tasks[i])

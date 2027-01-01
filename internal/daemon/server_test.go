@@ -75,17 +75,40 @@ func TestIdleLockSurvivesGC(t *testing.T) {
 	}
 }
 
-func TestMissedSample(t *testing.T) {
-	now := time.Now()
-	j := &job{keys: sched.Keys{Command: "test"}, exited: true}
-	j.PID = 999999
-	j.Started = now.Add(-time.Hour)
-	s := server{jobs: map[int]*job{j.PID: j}, next: now.Add(-time.Minute), history: loadHistory("")}
-	if err := s.sample(now); err != nil {
-		t.Fatal(err)
+func TestARunWithMissedSamplesCanOnlyRaiseAnEstimate(t *testing.T) {
+	now, mac := time.Now(), sched.Machine{CPUs: 10, RAM: 16 * sched.GiB, Free: 8 * sched.GiB}
+	known := sched.Run{Peak: sched.GiB, Cores: 1, Duration: time.Minute, Clean: true}
+	for highest, want := range map[sched.Bytes]sched.Bytes{100 * sched.MiB: sched.GiB, 3 * sched.GiB: 3 * sched.GiB} {
+		keys := sched.KeysOf(true, "make build", "make")
+		j := &job{keys: keys, exited: true}
+		j.PID, j.Started, j.Highest = 999999, now.Add(-time.Hour), highest
+		s := server{jobs: map[int]*job{j.PID: j}, next: now.Add(-time.Minute), history: loadHistory("")}
+		s.machine.Machine = mac
+		s.history.Learn(keys, known, mac, now.Add(-2*time.Hour))
+		must(t, s.sample(now))
+		if len(s.jobs) != 0 {
+			t.Fatal("still running")
+		}
+		if e := s.history.Estimate(keys, mac, now); e.Most != want || e.Duration != known.Duration {
+			t.Errorf("after a run that reached %d MiB: at most %d MiB for %v, want %d MiB for %v", highest/sched.MiB, e.Most/sched.MiB, e.Duration, want/sched.MiB, known.Duration)
+		}
 	}
-	if !j.samples.missed() || len(s.history.Records) != 0 {
-		t.Fatal("missed interval trained the model")
+}
+
+func TestAnUnscheduledJobCanStallToo(t *testing.T) {
+	now := time.Now()
+	for age, want := range map[time.Duration]bool{time.Minute: false, 6 * time.Minute: true} {
+		stalled, next := &job{}, &job{}
+		stalled.PID = 41
+		stalled.bypass(now.Add(-age))
+		stalled.Highest, stalled.Footprint, stalled.Demand = 4*sched.GiB, 4*sched.GiB, .05
+		stalled.ProgressAt, stalled.GrewAt = now.Add(-20*time.Second), now.Add(-20*time.Second)
+		next.PID, next.Submitted, next.Place, next.Estimate = 42, now, now, sched.Estimate{Memory: 3 * sched.GiB, Cores: 2}
+		s := &server{jobs: map[int]*job{41: stalled, 42: next}, replies: map[int]int{42: -1}}
+		s.machine.Machine = sched.Machine{CPUs: 10, RAM: 16 * sched.GiB, MemoryShort: true}
+		if d := sched.Decide(s.snapshot(now, []*job{stalled, next}))[0]; d.Start != want {
+			t.Errorf("beside an unscheduled job that stalled %v after its start: %+v", age, d)
+		}
 	}
 }
 

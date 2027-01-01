@@ -14,15 +14,14 @@ import (
 	"github.com/Junnyyy/himem/internal/state"
 )
 
-// A build that has run for a while, and a command that fits only once the build holds no claim.
-type pair struct {
+type buildAndNext struct {
 	*server
 	t           *testing.T
 	build, next *job
 	stop        func()
 }
 
-func besideABuild(t *testing.T, start time.Time, sinceGrowth time.Duration, cores float64) pair {
+func besideABuild(t *testing.T, start time.Time, sinceGrowth time.Duration, cores float64) buildAndNext {
 	t.Helper()
 	done := t.TempDir() + "/done"
 	process := exec.Command("/bin/sh", "-c", `
@@ -42,7 +41,7 @@ func besideABuild(t *testing.T, start time.Time, sinceGrowth time.Duration, core
 	usage, err := mac.ReadUsage(process.Process.Pid)
 	must(t, err)
 
-	p := pair{t: t, build: &job{}, next: &job{}}
+	p := buildAndNext{t: t, build: &job{}, next: &job{}}
 	b, n := p.build, p.next
 	p.stop = func() {
 		must(t, os.WriteFile(done, nil, 0600))
@@ -63,19 +62,18 @@ func besideABuild(t *testing.T, start time.Time, sinceGrowth time.Duration, core
 	p.machine.Machine = sched.Machine{CPUs: 10, RAM: 16 * sched.GiB}
 
 	p.at(start)
-	p.sees(start.Add(often/10), cores)
+	p.advanceAfterWork(start.Add(often/10), cores)
 	return p
 }
 
-func (p pair) tree() []mac.Usage {
+func (p buildAndNext) tree() []mac.Usage {
 	p.t.Helper()
 	trees, err := new(mac.Trees).Snapshot([]mac.ID{p.build.id()})
 	must(p.t, err)
 	return trees[p.build.id()]
 }
 
-// sees moves himem's clock to now once the build has done enough work since the last sample.
-func (p pair) sees(now time.Time, cores float64) {
+func (p buildAndNext) advanceAfterWork(now time.Time, cores float64) {
 	p.t.Helper()
 	span := now.Sub(p.build.samples.last)
 	cpu := func() (sum time.Duration) {
@@ -93,12 +91,12 @@ func (p pair) sees(now time.Time, cores float64) {
 	}
 }
 
-func (p pair) at(now time.Time) {
+func (p buildAndNext) at(now time.Time) {
 	p.t.Helper()
 	must(p.t, p.advance(now, mac.Reading{Free: 8 * sched.GiB, FreeAtNormal: 8 * sched.GiB, Pressure: mac.PressureNormal}))
 }
 
-func (p pair) waitsForAWindowAfter(back time.Time) {
+func (p buildAndNext) waitsForAWindowAfter(back time.Time) {
 	p.t.Helper()
 	for since := time.Duration(0); since < window; since += often {
 		if p.at(back.Add(since)); !p.next.Waiting() {
@@ -115,17 +113,64 @@ func TestABuildKeepsItsClaimThroughMissedSamples(t *testing.T) {
 	for name, c := range map[string]struct {
 		sinceGrowth time.Duration
 		cores       float64
+		gap         time.Duration
 	}{
-		"it grew lately":             {0, 0.15},
-		"it is flat, but still busy": {3 * time.Minute, 1.1},
+		"it grew lately":             {0, 0.15, time.Minute},
+		"it is flat, but still busy": {3 * time.Minute, 1.1, time.Minute},
+		"the Mac slept":              {0, 1.1, time.Hour},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			start := time.Now()
 			p := besideABuild(t, start, c.sinceGrowth, c.cores)
 			p.stop()
-			p.waitsForAWindowAfter(start.Add(time.Minute))
+			p.waitsForAWindowAfter(start.Add(c.gap))
 		})
+	}
+}
+
+func TestAnIdleBuildIsSeenAlthoughSamplesKeepComingLate(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]struct {
+		every int
+		late  time.Duration
+	}{
+		"one in five": {5, 1100 * time.Millisecond},
+		"all":         {1, 1100 * time.Millisecond},
+		"all by far":  {1, longGap},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			start := time.Now()
+			p := besideABuild(t, start, 0, 0.15)
+			p.build.Estimate.Duration = time.Hour
+			p.stop()
+			at := start
+			for i := 1; p.next.Waiting() && at.Sub(start) < time.Minute; i++ {
+				at = p.server.next
+				if i%c.every == 0 {
+					at = at.Add(c.late)
+				}
+				p.at(at)
+			}
+			if waited := at.Sub(start); p.next.Waiting() || waited < window || waited > 2*window {
+				t.Errorf("after %v, the next command waits: %t", waited, p.next.Waiting())
+			}
+		})
+	}
+}
+
+func TestAnIdleHelperIsLeftBehindAlthoughSamplesKeepComingLate(t *testing.T) {
+	now := time.Now()
+	j := &job{exited: true}
+	j.PID, j.Started, j.GrewAt = 5, now, now
+	s := &server{jobs: map[int]*job{j.PID: j}, log: make(chan state.Run, 1), history: loadHistory("")}
+	for late := 4 * time.Second; len(s.jobs) > 0; late += 4 * time.Second {
+		if late > 2*window {
+			t.Fatalf("still counted as running after %v", late)
+		}
+		j.samples.late(&j.Job, now.Add(late), longGap)
+		s.leftovers(j, now.Add(late))
 	}
 }
 
@@ -154,8 +199,8 @@ func TestABuildLeftBehindKeepsItsReservationThroughMissedSamples(t *testing.T) {
 	start := time.Now()
 	p := besideABuild(t, start, 0, 0.15)
 	p.build.exited = true
-	p.sees(start.Add(often/5), 0.15)
-	p.sees(start.Add(often*3/10), 0.15)
+	p.advanceAfterWork(start.Add(often/5), 0.15)
+	p.advanceAfterWork(start.Add(often*3/10), 0.15)
 	p.stop()
 	p.at(p.server.next)
 	p.at(p.server.next)
