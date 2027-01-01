@@ -18,6 +18,7 @@ go run ./tools/reports show NAME replay | diff -y -W 240 "$TMPDIR/before" -
 - Count the waits of commands still running when the simulation ends.
 - If an `arm` can't vary a constant, experiment in a copy of the package. Keep test switches out of the production code.
 - Keep the memory limit in `simulateAll`. It raises the garbage collection target to 50 times the live heap. Without the limit, the tests used up to 9 GB on an 18-core Mac.
+- Keep `stalledShare` low enough that a job with one core drops below a tenth of a core. At 0.1 or more, the model no longer shows commands starting beside a stalled job.
 - Keep a job's start tag fixed. Otherwise short jobs from the same session can push a large build back indefinitely.
 - `Decide` takes a snapshot by value, but the slice of jobs and all three maps in `Turns` still share their storage with the caller. When adding a reference to the snapshot, copy and compare it in `TestPropertiesOfRandomSnapshots`.
 - Test a command that ends before the first sample while another arrives in that snapshot. Refunding its full cost would let one session run for free.
