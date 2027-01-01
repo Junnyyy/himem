@@ -92,7 +92,7 @@ func TestSwapHysteresis(t *testing.T) {
 	for _, step := range []struct {
 		seconds, mb int
 		short       bool
-	}{{0, 0, false}, {5, 100, false}, {10, 260, true}, {22, 260, true}, {26, 270, false}, {70, 900, false}} {
+	}{{0, 0, false}, {5, 100, false}, {10, 260, true}, {22, 260, true}, {26, 270, false}, {70, 500, false}, {110, 1200, true}} {
 		m.update(at.Add(time.Duration(step.seconds)*time.Second), mac.Reading{Pressure: mac.PressureWarning, SwapOut: sched.Bytes(step.mb) * sched.MiB})
 		if m.MemoryShort != step.short {
 			t.Fatal(step, m)

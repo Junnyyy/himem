@@ -10,10 +10,11 @@ import (
 )
 
 const (
-	window  = 15 * time.Second
-	often   = 2 * time.Second
-	seldom  = 30 * time.Second
-	resting = 2 * time.Minute
+	window     = 15 * time.Second
+	swapWindow = 20 * time.Second
+	often      = 2 * time.Second
+	seldom     = 30 * time.Second
+	resting    = 2 * time.Minute
 )
 
 var startup = []time.Duration{50 * time.Millisecond, 100 * time.Millisecond, 250 * time.Millisecond, 500 * time.Millisecond, time.Second}
@@ -31,14 +32,11 @@ type machine struct {
 }
 
 func (m *machine) update(now time.Time, r mac.Reading) {
-	for len(m.swap) > 0 && now.Sub(m.swap[0].at) > 20*time.Second {
+	for len(m.swap) > 1 && now.Sub(m.swap[0].at) > swapWindow {
 		m.swap = m.swap[1:]
 	}
-	if len(m.swap) > 0 {
-		m.busy = r.BusySince(m.last) >= .9
-	} else {
-		m.busy = false
-	}
+	current := len(m.swap) > 0 && now.Sub(m.swap[0].at) <= swapWindow
+	m.busy = current && r.BusySince(m.last) >= .9
 	// Normal pressure permits background swap housekeeping. Start a new
 	// baseline so a later warning cannot charge it to a build.
 	if r.Pressure == mac.PressureNormal {
@@ -46,6 +44,9 @@ func (m *machine) update(now time.Time, r mac.Reading) {
 	}
 	m.swap = append(m.swap, swapPoint{now, r.SwapOut})
 	delta := r.SwapOut - m.swap[0].bytes
+	if span := now.Sub(m.swap[0].at); span > swapWindow {
+		delta = sched.Bytes(float64(delta) * swapWindow.Seconds() / span.Seconds())
+	}
 	m.swapping = delta >= 256*sched.MiB || m.swapping && delta >= 128*sched.MiB
 	m.MemoryShort = r.Pressure == mac.PressureCritical || r.Pressure == mac.PressureWarning && m.swapping
 	m.Hot = r.ThermalKnown && r.Thermal >= mac.ThermalTrapping
