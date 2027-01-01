@@ -144,7 +144,7 @@ func TestTheLogSaysWhyACommandStarted(t *testing.T) {
 	s.machine.Machine = sched.Machine{CPUs: 10, RAM: 16 * sched.GiB}
 	for pid, needs := range map[int]sched.Bytes{1<<30 + 1: 2 * sched.GiB, 1<<30 + 2: 3 * sched.GiB, 1<<30 + 3: 9 * sched.GiB} {
 		j := &job{}
-		j.PID, j.Submitted = pid, now
+		j.PID, j.Session, j.Submitted = pid, "4711/17", now
 		j.Place = now.Add(time.Duration(pid-1<<30) * time.Millisecond)
 		j.Estimate = sched.Estimate{Memory: needs}
 		s.jobs[pid], s.replies[pid] = j, -1
@@ -157,6 +157,9 @@ func TestTheLogSaysWhyACommandStarted(t *testing.T) {
 	got := map[sched.Reason][]sched.Bytes{}
 	for row := range s.log {
 		got[row.StartReason] = append(got[row.StartReason], row.StartRoom)
+		if row.Session != "4711/17" {
+			t.Errorf("session %q", row.Session)
+		}
 	}
 	slices.Sort(got[sched.Fits])
 	want := map[sched.Reason][]sched.Bytes{sched.Fits: {7 * sched.GiB, 9 * sched.GiB}, "": {0}}

@@ -35,7 +35,7 @@ himem prints a plain text report. It never uploads it.
 | Included | Omitted |
 |---|---|
 | The tool and leading arguments, which can name projects or scripts | Flags, URLs, and arguments after them |
-| The agent, process ID, times, wait reason, memory use, and exit status | Command output, source code, and the working directory field |
+| The agent, its session number, process ID, times, wait reason, memory use, and exit status | Command output, source code, and the working directory field |
 | Mac model, memory, macOS version, and installation checks that name settings files | Settings file contents, apart from a setting name in an error |
 
 We use a [filtered copy](docs/design.md#what-happens-to-a-report) for analysis. The original keeps the words you sent until we delete it. Both files stay out of Git.

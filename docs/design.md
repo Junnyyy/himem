@@ -173,6 +173,8 @@ The [dashboard](../assets/top.svg) shows which commands are making progress, why
 
 Each entry keeps the last reason for a wait, the reason for the start, and the room himem saw when it decided. Comparing that room with the estimate separates a command that fit from one that started because waiting would not have helped. Entries from older versions lack the last two, so the summary counts their start reasons as unknown.
 
+An entry names the session by the number and start time of its process. Without it, nobody can tell whether a command waited behind its own session or another one.
+
 An entry also keeps the [compressor's share](#pressure-heat-and-priority) of memory that isn't wired, at the start and at its highest. Free memory can't show how close macOS is to a warning, and the pressure level shows only that the warning came. himem [estimates the share](../internal/mac/machine.go) from two counters. Against `vm_stat` it read up to two points high. It doesn't affect scheduling, and `himem status --json` leaves it out because himem can't promise what an estimate from undocumented counters will mean on a later macOS.
 
 An entry also lists the elapsed time and the CPU time at which the command's memory had grown by half again, and at its last growth of 5%. These steps show whether a command peaks at the same point in each run, and whether its memory climbs or jumps. himem doesn't use them to schedule.
@@ -192,7 +194,7 @@ Even the filtered copy describes a tester's day. The [Git guard](../.githooks/gu
 
 A [replay](../tools/reports/replay.go) starts a report's commands again in simulated time with the real `Decide`, `Expect`, and session turns. It puts the logged waits beside those of the current code, no limit, and one command at a time. To judge a change, compare the output before and after it.
 
-- **Arrivals.** An agent submits a command after an earlier one ends. The log has no session, so each command follows the same agent's command that had ended last. Replaying at the logged times instead would let waiting commands pile up that the agent would never have submitted together.
+- **Arrivals.** An agent submits a command after an earlier one ends. Each command follows the one of its session that had ended last. Logs of older versions have no session, so there each kind of agent counts as one. Replaying at the logged times instead would let waiting commands pile up that the agent would never have submitted together.
 - **Estimates.** The filter leaves only the first words of a command, but each logged estimate repeats the exact run times of the command's last runs. Those times tell apart commands that share their first words. The history starts empty and learns as commands end. All projects share one history for each family, so a replay can know more about a command in a new project than himem did. It can't test a guess from other projects.
 - **Memory of apps.** At each logged start, free memory plus what running commands held gives the memory that commands could use. The lowest free memory of each run corrects this between starts. Under a warning, free memory leaves out the file cache and stops falling, so such a reading can only lower the result.
 - **Memory of a command.** If the log says [when memory grew](#what-happens-to-a-report), the replay holds each step until the next one. That can be a third too low just before a step. Older versions logged only the peak. For those runs, one table assumes even growth over half of the run and the other a late jump, as in a link step. A change should win in both.

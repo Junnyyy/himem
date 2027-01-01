@@ -206,7 +206,7 @@ func (w *world) arrive() {
 		}
 		w.due[i] = time.Time{}
 		t := &w.tasks[i]
-		j := &running{task: t, Job: sched.Job{PID: i + 1, Session: t.Agent, Submitted: w.now, Delegates: t.delegates}}
+		j := &running{task: t, Job: sched.Job{PID: i + 1, Session: t.session(), Submitted: w.now, Delegates: t.delegates}}
 		if t.Unscheduled {
 			w.run(j)
 		} else {

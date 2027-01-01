@@ -107,14 +107,14 @@ func olderRuns(t task) (r sched.Record) {
 	return r
 }
 
-// chain links each command to the same agent's command that had ended last. The log has no session.
+// chain links each command to the command of the same session that had ended last.
 func (w *workload) chain() {
 	var idle []int
 	for i, t := range w.tasks {
 		latest := -1
 		for k, p := range idle {
 			end := w.tasks[p].ended()
-			if w.tasks[p].Agent == t.Agent && !end.After(t.Submitted) && (latest < 0 || end.After(w.tasks[idle[latest]].ended())) {
+			if w.tasks[p].session() == t.session() && !end.After(t.Submitted) && (latest < 0 || end.After(w.tasks[idle[latest]].ended())) {
 				latest = k
 			}
 		}
@@ -139,6 +139,9 @@ var shapes = []shape{
 		return max(0.35*min(1, max(0.05, 5*done)), min(1, 0.35+13*(done-0.85)))
 	}},
 }
+
+// Logs of older versions have no session, so each kind of agent counts as one.
+func (t task) session() string { return cmp.Or(t.Session, t.Agent) }
 
 func (t task) footprint(s shape, age time.Duration) sched.Bytes {
 	if t.Stopped || age < 0 || age >= t.Duration {

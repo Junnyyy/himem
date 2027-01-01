@@ -263,7 +263,7 @@ func TestNumbersSurvive(t *testing.T) {
 		StartReason: sched.Alone, StartRoom: -sched.GiB,
 		Estimate: sched.Estimate{Memory: 2 * sched.GiB}, Run: sched.Run{Peak: 5 * sched.GiB, Duration: time.Minute},
 		Exit: 137, LowestFree: sched.GiB, SwapOut: 3 * sched.MiB, Pressure: 2, Thermal: 1, Slowed: true,
-		CompressorShare: 44, HighestCompressorShare: 61,
+		CompressorShare: 44, HighestCompressorShare: 61, Session: "4711/1798761600123456",
 		Growth: []state.Growth{{After: 50 * time.Second, CPU: 2 * time.Minute, Highest: 5 * sched.GiB}},
 	}
 	saved, _, _, _ := added(t, reportText(t, made, nil, "", run))

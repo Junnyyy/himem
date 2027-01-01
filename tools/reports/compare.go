@@ -20,7 +20,7 @@ Commands that ran: %d. Cancelled while they waited: %d. Left out, because they s
 WHAT IT ASSUMES
 An agent submits its next command when an earlier one has ended, after the same gap. A gap over a minute keeps its time of day.
 A command runs as long and peaks as high whenever it starts. Swapping costs no time here.
-Each kind of agent is one session, and projects share what himem knows about a family of commands.
+Each kind of agent is one session if the log names none, and projects share what himem knows about a family of commands.
 Apps use the same memory at the same time of day. The log shows it only when a command starts and at the lowest point of a run.
 Over RAM is demand above what left %s GB free. That is the least seen without a warning, or a sixteenth of RAM if that is less.
 The memory rows of the logged column come from the same model, applied to the logged starts.

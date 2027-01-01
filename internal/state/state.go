@@ -53,7 +53,7 @@ func ToldToEnd(exit int) bool {
 type Run struct {
 	Build           string
 	Submitted       time.Time
-	Agent           string
+	Agent, Session  string
 	Command, Family string
 	First           bool
 	Estimate        sched.Estimate

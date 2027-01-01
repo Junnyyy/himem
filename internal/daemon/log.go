@@ -30,7 +30,7 @@ func (j *job) logReading(r mac.Reading) {
 func (s *server) record(j *job, now time.Time, run sched.Run) {
 	row := j.log
 	row.Build = state.Build()
-	row.Submitted, row.Agent, row.Command = j.Submitted, j.Agent, j.Command
+	row.Submitted, row.Agent, row.Session, row.Command = j.Submitted, j.Agent, j.Session, j.Command
 	row.Exit = j.exit
 	row.Unscheduled = j.unscheduled
 	if row.Stopped = j.Waiting(); row.Stopped {

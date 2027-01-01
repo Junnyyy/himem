@@ -268,6 +268,25 @@ func TestReplayCoversCancelledAndUnfinishedCommands(t *testing.T) {
 	}
 }
 
+func TestReplayFollowsEachSession(t *testing.T) {
+	ran := func(session string, from, until time.Duration) task {
+		return task{entry: entry{Run: state.Run{Agent: "claude", Session: session, Submitted: afternoon.Add(from), Run: sched.Run{Duration: until - from}}}}
+	}
+	for name, c := range map[string]struct {
+		mine, other string
+		after       int
+	}{
+		"the log names the sessions":        {"1/1", "2/1", 0},
+		"an older log knows only the agent": {"", "", 1},
+	} {
+		w := workload{tasks: []task{ran(c.mine, 0, 100*time.Second), ran(c.other, 10*time.Second, 103*time.Second), ran(c.mine, 105*time.Second, 110*time.Second)}}
+		w.chain()
+		if got := w.tasks[2].after; got != c.after {
+			t.Errorf("%s: the last command follows command %d, want %d", name, got, c.after)
+		}
+	}
+}
+
 func TestReplayNeedsMemoryReadings(t *testing.T) {
 	_, _, store, name := added(t, reportText(t, made, nil, "", at(0, "make", 0, time.Minute)))
 	err := show(io.Discard, store, name, "replay")
