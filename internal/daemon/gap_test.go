@@ -161,29 +161,61 @@ func TestAnIdleBuildIsSeenAlthoughSamplesKeepComingLate(t *testing.T) {
 	}
 }
 
+type sampledBuild struct {
+	samples
+	state.Job
+	used mac.Usage
+	now  time.Time
+}
+
+func newSampledBuild(sinceGrowth time.Duration) *sampledBuild {
+	b := &sampledBuild{now: time.Now(), used: mac.Usage{ID: mac.ID{PID: 1, Start: 1}}}
+	b.Started, b.GrewAt, b.ProgressAt = b.now.Add(-sinceGrowth), b.now.Add(-sinceGrowth), b.now
+	return b
+}
+
+func (b *sampledBuild) sample(after time.Duration, cores float64) {
+	b.now = b.now.Add(after)
+	b.used.CPU += time.Duration(cores * float64(after))
+	if late := after - often; late > time.Second {
+		b.late(&b.Job, b.now, b.now.Add(-late))
+	}
+	b.observe(&b.Job, b.now, 10, []mac.Usage{b.used})
+}
+
 func TestDemandFallsAlthoughSamplesKeepComingLate(t *testing.T) {
-	for _, every := range []time.Duration{often, 8 * time.Second, 12 * time.Second, 32 * time.Second} {
-		start := time.Now()
-		var s samples
-		var j state.Job
-		j.Started, j.GrewAt, j.ProgressAt = start, start, start
-		used, now := mac.Usage{ID: mac.ID{PID: 1, Start: 1}}, start
-		sample := func(after time.Duration, cores float64) {
-			now = now.Add(after)
-			used.CPU += time.Duration(cores * float64(after))
-			if late := after - often; late > time.Second {
-				s.late(&j, now, now.Add(-late))
-			}
-			s.observe(&j, now, 10, []mac.Usage{used})
-		}
+	for _, seconds := range [][]int{{2}, {8}, {12}, {32}, {16, 14}, {24, 6}, {2, 16}, {18, 2, 2, 2, 2, 2, 2}} {
+		b := newSampledBuild(0)
 		for range 10 {
-			sample(often, 8)
+			b.sample(often, 8)
 		}
-		for slowed := now; now.Sub(slowed) < 2*time.Minute; {
-			sample(every, 0.5)
+		slowed := b.now
+		for i := 0; b.now.Sub(slowed) < 6*time.Minute; i++ {
+			b.sample(time.Duration(seconds[i%len(seconds)])*time.Second, 0.5)
 		}
-		if j.Demand > 1 {
-			t.Errorf("a sample every %v: two minutes after a build dropped from 8 cores to 0.5, himem counts %.1f", every, j.Demand)
+		if b.Demand > 1 {
+			t.Errorf("samples after %v seconds, repeated: six minutes after a build dropped from 8 cores to 0.5, himem counts %.1f", seconds, b.Demand)
+		}
+	}
+}
+
+func TestABuildStaysBusyThroughASecondStall(t *testing.T) {
+	for _, c := range []struct{ watched, stall time.Duration }{
+		{10 * time.Second, 10 * time.Second},
+		{6 * time.Second, 20 * time.Second},
+		{often, time.Minute},
+	} {
+		b := newSampledBuild(3 * time.Minute)
+		for range 10 {
+			b.sample(often, 1.1)
+		}
+		b.sample(time.Minute, 0)
+		for range c.watched / often {
+			b.sample(often, 1.1)
+		}
+		b.sample(c.stall, 0)
+		if idle := b.now.Sub(b.ProgressAt); b.Demand < 1 || idle > 0 {
+			t.Errorf("stalled again for %v after %v: himem counts %.2f cores and %v without progress for a build that was busy whenever it watched", c.stall, c.watched, b.Demand, idle)
 		}
 	}
 }

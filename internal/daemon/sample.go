@@ -70,6 +70,8 @@ type samples struct {
 	work, cpu                                        time.Duration
 	growth                                           []state.Growth
 	restarted                                        time.Time
+	watched                                          time.Duration
+	demandBefore, demandSince                        float64
 	busy, missed                                     bool
 }
 
@@ -77,15 +79,21 @@ func (s *samples) late(j *state.Job, now, due time.Time) {
 	s.missed = true
 	// Go's clock pauses while the Mac sleeps, so only the time until the sample was due is certain to have been watched.
 	j.GrewAt = now.Add(-max(0, due.Sub(j.GrewAt)))
-	progressedSinceRestart, watchedSinceRestart := j.ProgressAt.After(s.restarted), now.Sub(s.restarted) >= 2*window
-	if now.Round(0).Sub(due.Round(0)) >= longGap && progressedSinceRestart && watchedSinceRestart {
+	progressedSinceRestart := j.ProgressAt.After(s.restarted)
+	if now.Round(0).Sub(due.Round(0)) >= longGap && progressedSinceRestart {
 		s.restart(j, now)
 	}
 }
 
 func (s *samples) restart(j *state.Job, now time.Time) {
 	s.missed = true
-	s.restarted, s.last, s.recent = now, time.Time{}, nil
+	if s.restarted.IsZero() {
+		s.demandBefore = j.Demand
+	} else {
+		share := s.watched.Seconds() / window.Seconds()
+		s.demandBefore = share*s.demandSince + (1-share)*s.demandBefore
+	}
+	s.restarted, s.last, s.recent, s.watched = now, time.Time{}, nil, 0
 	j.ProgressAt = now
 }
 
@@ -171,13 +179,13 @@ func (s *samples) observe(j *state.Job, now time.Time, cpus int, tree []mac.Usag
 		input += float64(p.input) * fraction
 	}
 	span := min(window, now.Sub(s.recent[0].from))
-	before := j.Demand
 	j.Cores = cpu / float64(span)
 	j.Demand = demand / float64(span)
 	j.Slowed = j.Demand >= .1 && j.Cores < min(j.Demand, float64(cpus))*.5
+	s.watched, s.demandSince = span, j.Demand
 	progressed := progress(j.Demand, input/span.Seconds())
 	if now.Sub(s.restarted) < window {
-		j.Demand = max(j.Demand, before)
+		j.Demand = max(j.Demand, s.demandBefore)
 	}
 	if progressed {
 		j.ProgressAt = now
