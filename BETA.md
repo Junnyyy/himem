@@ -1,104 +1,55 @@
-# Testing the himem beta
+# Test the himem beta
 
-Install himem, then use your coding agents as you always do. himem keeps its own notes on your Mac. When you are asked for feedback, or when something seems wrong, you run one command and send the file that it makes.
-
-## What you need
-
-- A Mac with Apple silicon. himem has only been tested on macOS 27, so tell us if yours is older.
-- Claude Code or Codex. OpenCode works too, if its shell is zsh.
-- [Go](https://go.dev/dl/) 1.27.5 or later.
-- An invitation to this repository.
+Use your coding agents as usual for two or three days, then send a report. Runs with several agents building or testing at once tell us the most.
 
 ## Install
 
-1. In Terminal, build and install himem:
+You need an invitation to the repository, a Mac with Apple silicon, and [Go](https://go.dev/dl/) 1.27.5 or later. Use Claude Code, Codex, or OpenCode. Codex and OpenCode need zsh. We've tested himem on macOS 27. If you run an older version, mention it in your feedback.
 
-   ```sh
-   git clone https://github.com/Junnyyy/himem && cd himem
-   go build -trimpath -o himem . && ./himem install
-   ```
+1. [Build and install himem from source](README.md#build-from-source).
+2. Run `~/.himem/bin/himem doctor`. Follow the instructions on any `FAIL` line and check again.
+3. Open a new agent session. To watch the queue, run `~/.himem/bin/himem top` in Terminal.
 
-2. Check the installation. Every line should start with `ok`. A line that starts with `FAIL` says what to do.
-
-   ```sh
-   ~/.himem/bin/himem doctor
-   ```
-
-3. Quit your agent sessions and start new ones. An older session may not use himem, or may not know what its messages mean.
-
-## Use your Mac as usual
-
-There is nothing to configure, and you do not have to tell your agents about himem. Heavy days help most: several agents that build and test at once, with your own apps open.
-
-An agent may say that a command is queued. That is himem at work, and the command starts by itself. The first runs of a command can wait longer than later ones, because himem does not know yet how much memory it needs.
-
-To watch, run `~/.himem/bin/himem top`.
+Queued commands start automatically. A new command may wait longer the first time because himem has no record of its memory use.
 
 ## Send feedback
 
-You do not have to notice or write down anything. himem keeps notes on the last 2,000 heavy commands, so a report that you make on Friday still covers Tuesday.
+himem keeps about 2,000 recent commands on your Mac. Send a report sooner if your Mac slows down, gets hot, or runs out of memory. Also report long waits, retries, or a command that works only when you bypass the queue with `HIMEM=off`.
 
-1. Make the report. This saves it on your desktop and shows it in Finder:
+1. Save the report and show it in Finder. If your shell starts slowly, this can take a minute.
 
-   ```sh
-   ~/.himem/bin/himem report > ~/Desktop/himem-report.txt && open -R ~/Desktop/himem-report.txt
-   ```
+	```sh
+	~/.himem/bin/himem report > ~/Desktop/himem-report.txt && open -R ~/Desktop/himem-report.txt
+	```
 
-   It can take up to a minute if your shell starts slowly.
+2. Before you share it, check the command names under `COMMANDS` and the rest of the file for private text. Replace each private word with `REMOVED` everywhere it occurs. A password or token typed as a plain argument can appear in the report. If you ask an agent to check the file, choose one you trust with its contents and review the result yourself.
+3. Send only `himem-report.txt` to the person who invited you. Never send `~/.himem`. Its `installed.json` contains copies of settings files that may hold secrets.
+4. If something went wrong, add the approximate time and what you noticed. For example, "On Tuesday around 15:00 the Mac got hot and my agent gave up on a build."
 
-   Or paste this to an agent, which then also looks for anything private:
+The report can't tell us how responsive your Mac felt or what the agent said. If himem didn't answer, the command may have run without a log entry.
 
-   ```
-   Run `himem report > ~/Desktop/himem-report.txt`. If you cannot write to the desktop, save it in $TMPDIR and give me the full path.
-   Read the file down to the line that starts with RUNS. Tell me in two sentences what the summary says.
-   Then list every command in it that seems to hold a password, a token, or a name that I may want to keep private. Offer to replace each one with REMOVED everywhere in the file, and wait for my answer.
-   Do not send the file anywhere. At the end, show it to me with `open -R`.
-   ```
+### What you share
 
-2. Send the file to the person who invited you, in any way you like: a message, AirDrop, or email.
+himem prints a plain text report. It never uploads it.
 
-3. If you noticed something, add one sentence with the rough time, such as "Tuesday around 15:00 the Mac got hot".
-
-Send a report after two or three days, and whenever one of these happens:
-
-- The Mac lagged, got hot, or ran out of memory.
-- A command waited for a long time and you do not see why.
-- An agent gave up on a queued command, or called it a failure.
-- A command failed that works without himem. To run one without himem, put `HIMEM=off` in front, as in `HIMEM=off cargo test`.
-
-A report cannot show that your Mac felt slow, or what an agent said. It also misses a command that printed "without scheduling, because himem is not answering". Your sentence is the only record of these.
-
-## What a report holds
-
-himem has no network code. Nothing leaves your Mac unless you send it.
-
-| In the report | Not in the report |
+| Included | Omitted |
 |---|---|
-| The first words of each command, such as `pnpm test`, up to the first flag or web address. These can name a project or a script. | Flags and web addresses, and all that follows them |
-| Which agent ran it and when, why it waited, the memory and time it took, its exit code, and its process number | The output of commands, and your code |
-| The model of your Mac, its memory, and its macOS version | The folder that a command ran in |
-| The result of `himem doctor`, which names your settings files | What is in your settings files, except the name of a setting that himem cannot read |
+| The tool and leading arguments, which can name projects or scripts | Flags, URLs, and arguments after them |
+| The agent, process ID, times, wait reason, memory use, and exit status | Command output, source code, and the working directory field |
+| Mac model, memory, macOS version, and installation checks that name settings files | Settings file contents, apart from a setting name in an error |
 
-When your report arrives, a tool makes a copy of it for us to work with. The copy keeps the numbers and the names of common tools, and every other word is replaced. Neither your file nor the copy goes into this repository. Your file still holds your words until we delete it.
+We use a [filtered copy](docs/design.md#what-happens-to-a-report) for analysis. The original keeps the words you sent until we delete it. Both files stay out of Git.
 
-The report is plain text. A password that was typed as a plain word would be in it, so let your agent check it with the prompt above, or read the list under COMMANDS yourself. Do not send the folder `~/.himem` itself. Its file `installed.json` holds copies of your shell and agent settings, and those can hold secrets.
+## Update your build
 
-## Update
-
-Quit your agent sessions and their dev servers, and wait five minutes, so that the old himem stops. Then run this in the `himem` folder that you cloned:
+Quit agent sessions and their development servers. Wait five minutes for the daemon to exit. In your clone, run the following command.
 
 ```sh
 git pull && go build -trimpath -o himem . && ./himem install
 ```
 
-Start new agent sessions. himem keeps its notes.
+Start new agent sessions. The update keeps your command history.
 
-## Stop
+## Uninstall
 
-Make a report first, because this deletes the notes:
-
-```sh
-~/.himem/bin/himem uninstall
-```
-
-It puts your files back as they were. If you have edited one since, only what himem added goes.
+[Save a final report](#send-feedback) before you [uninstall himem](README.md#uninstall). Uninstalling deletes the history.
