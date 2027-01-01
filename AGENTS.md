@@ -20,6 +20,8 @@ A report can contain passwords. Never open a tester's file. Run `go run ./tools/
 - Check new agent-facing text against `words.Denial`. Codex can mistake a failure for a blocked command and run it again. Extend the relevant tests in `internal/daemon`, `internal/setup`, `internal/top`, or `tools/reports`.
 - Show missing values as unknown. Tests in `internal/top` and `tools/reports` cover only the fields they list.
 
+The installer tests give each case its own home, HTTPS server and process group. Keep the process groups separate because one stand-in sends TERM to its whole group. In `tools/reports`, set the Git environment in `TestMain`. Go forbids `t.Setenv` in parallel tests, even when each has its own repository and remote.
+
 ## Check by hand
 
 - Use names and structure to explain the code. Keep comments for external constraints and reasons the code can't express.

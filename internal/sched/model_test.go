@@ -172,6 +172,7 @@ type world struct {
 	appsEnd float64
 	agents  []*agent
 	tasks   []*task
+	scratch []Job
 	history map[string]Record
 	turns   Turns
 	pids    int
@@ -396,10 +397,11 @@ func (w *world) decide(m Machine, unexplained float64) {
 	if w.arm.machine != nil {
 		w.arm.machine(&m)
 	}
-	s := Snapshot{Now: at(w.now), Machine: m}
+	s := Snapshot{Now: at(w.now), Machine: m, Jobs: w.scratch[:0]}
 	for _, t := range w.tasks {
 		s.Jobs = append(s.Jobs, t.Job)
 	}
+	w.scratch = s.Jobs
 	expect := Expect
 	if w.expect != nil {
 		expect = w.expect

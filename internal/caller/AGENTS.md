@@ -8,6 +8,7 @@ Use a private installation with the binary at `bin/himem` and the tool links bes
 - A caller tries at most four connections. In a crash test, submit fresh commands after every third daemon restart. After the fourth failure, the tool runs unscheduled.
 - Never set `O_NONBLOCK` on stderr, even through a duplicate descriptor. The shell and the tool share its flags. Suppress notices for a merged pipe, but keep them for a shared regular file.
 - To reproduce slow stderr writes, run six loops of `dd` and `sync` on the same disk. CPU load alone won't do it. Exiting can drop an unfinished write. A cancelled caller must exit without waiting for space or the daemon could start the command during that wait.
+- Keep `TestAnInterruptedCallerStillRings` serial. It gives the four readers of the bell four Go workers and restores the old limit afterwards. With fewer workers the opens overlap less often. Check a change both with the retry in `ring` and with it removed.
 
 ## Starting the tool
 

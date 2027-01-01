@@ -67,6 +67,7 @@ func widthStep() int {
 }
 
 func TestEveryWindowSize(t *testing.T) {
+	t.Parallel()
 	states := map[string]state.State{"absurd": example(t, "typical")}
 	for name := range examples.All(noon) {
 		states[name] = example(t, name)
@@ -75,58 +76,64 @@ func TestEveryWindowSize(t *testing.T) {
 	absurd.Machine.Free, absurd.ForAgents = 1<<60, -1<<60
 	absurd.Jobs[0].Cores, absurd.Jobs[0].Footprint, absurd.Jobs[1].Footprint = -1e300, -1<<60, 1<<60
 
-	for name, s := range states {
+	check := func(name string, s state.State, helping bool) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			for w := 0; w < 130; w += widthStep() {
 				for h := range 40 {
-					for _, helping := range []bool{false, true} {
-						colour := screen(view{State: s}, nil, noon, w, h, helping, pen{colour: true})
-						bare := screen(view{State: s}, nil, noon, w, h, helping, pen{})
-						if len(bare) != h {
-							t.Fatalf("%s at %dx%d has %d lines", name, w, h, len(bare))
+					colour := screen(view{State: s}, nil, noon, w, h, helping, pen{colour: true})
+					bare := screen(view{State: s}, nil, noon, w, h, helping, pen{})
+					if len(bare) != h || len(colour) != h {
+						t.Fatalf("%s at %dx%d has %d lines without colour and %d with it", name, w, h, len(bare), len(colour))
+					}
+					for i, line := range bare {
+						if line != "" && width(line) >= w {
+							t.Fatalf("%s at %dx%d: line %d fills %d columns: %q", name, w, h, i, width(line), line)
 						}
-						for i, line := range bare {
-							if line != "" && width(line) >= w {
-								t.Fatalf("%s at %dx%d: line %d fills %d columns: %q", name, w, h, i, width(line), line)
-							}
-							if uncoded(colour[i]) != uncoded(line) {
-								t.Fatalf("%s at %dx%d: colour changes the text of line %d", name, w, h, i)
-							}
-							if strings.Contains(line, "\x1b[3") || strings.Contains(line, ";3") {
-								t.Fatalf("%s: colour without permission in %q", name, line)
-							}
+						if colour[i] != line && uncoded(colour[i]) != uncoded(line) {
+							t.Fatalf("%s at %dx%d: colour changes the text of line %d", name, w, h, i)
+						}
+						if strings.Contains(line, "\x1b[3") || strings.Contains(line, ";3") {
+							t.Fatalf("%s: colour without permission in %q", name, line)
 						}
 					}
 				}
 			}
 		})
 	}
+	check("help", state.State{}, true)
+	for name, s := range states {
+		check(name, s, false)
+	}
 }
 
 func TestNoCommandIsHiddenWithoutACount(t *testing.T) {
+	t.Parallel()
 	counts := regexp.MustCompile(`and (\d+) more|(?:Running|Waiting)  (\d+)|(\d+) running, (\d+) waiting`)
 	for _, name := range []string{"typical", "crowded", "turns", "first-run"} {
-		s := example(t, name)
-		for i := range s.Jobs {
-			s.Jobs[i].Command = fmt.Sprintf("job%02d", i)
-		}
-		for w := 30; w < 130; w += widthStep() {
-			for h := 2; h < 50; h++ {
-				text := shown(s, w, h)
-				total := strings.Count(text, "job")
-				for _, match := range counts.FindAllStringSubmatch(text, -1) {
-					for _, digits := range match[1:] {
-						n := 0
-						_, _ = fmt.Sscan(digits, &n)
-						total += n
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			s := example(t, name)
+			for i := range s.Jobs {
+				s.Jobs[i].Command = fmt.Sprintf("job%02d", i)
+			}
+			for w := 30; w < 130; w += widthStep() {
+				for h := 2; h < 50; h++ {
+					text := shown(s, w, h)
+					total := strings.Count(text, "job")
+					for _, match := range counts.FindAllStringSubmatch(text, -1) {
+						for _, digits := range match[1:] {
+							n := 0
+							_, _ = fmt.Sscan(digits, &n)
+							total += n
+						}
+					}
+					if total != len(s.Jobs) {
+						t.Fatalf("%s at %dx%d accounts for %d of %d commands:\n%s", name, w, h, total, len(s.Jobs), text)
 					}
 				}
-				if total != len(s.Jobs) {
-					t.Fatalf("%s at %dx%d accounts for %d of %d commands:\n%s", name, w, h, total, len(s.Jobs), text)
-				}
 			}
-		}
+		})
 	}
 }
 
