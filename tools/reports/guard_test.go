@@ -80,6 +80,9 @@ func TestGuardRefuses(t *testing.T) {
 		"docs/bare.md":                bare,
 		madeUpReport:                  report,
 		"log.tsv":                     "1\t2\t3\n",
+		".claude/skills":              "notes\n",
+		".claude/skills\nreport.gz":   "notes\n",
+		".claude/skills/notes":        "notes\n",
 		"deep/down/" + name + ".json": saved,
 	} {
 		t.Run(file, func(t *testing.T) {
@@ -130,6 +133,12 @@ func TestGuardLetsWorkThrough(t *testing.T) {
 		madeUpReport: string(fixture),
 	} {
 		write(t, filepath.Join(repo, file), text)
+	}
+	if err := os.Mkdir(filepath.Join(repo, ".claude"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("../.agents/skills", filepath.Join(repo, ".claude", "skills")); err != nil {
+		t.Fatal(err)
 	}
 	git(t, repo, "add", "-A")
 	git(t, repo, "commit", "-q", "-m", "work")

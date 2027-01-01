@@ -4,7 +4,9 @@ In a new clone, run `go run ./tools/reports hooks` once. Before each commit, run
 
 CI splits that command between `race` and `full`. Keep the required check named `test`. GitHub accepts a skipped job as a passing check, so `test` must run even when either job fails and require both to succeed.
 
-Update the [design](docs/design.md) in the same commit as a behavior change. For a user-visible change, update the [feature map](.claude/skills/verify/features/README.md) in that commit too. Follow the [lab guide](.claude/skills/verify/SKILL.md) to try the built CLI. Check the package's `AGENTS.md` for local constraints.
+Update the [design](docs/design.md) in the same commit as a behavior change. For a user-visible change, update the [feature map](.agents/skills/verify/features/README.md) in that commit too. Follow the [lab guide](.agents/skills/verify/SKILL.md) to try the built CLI. Check the package's `AGENTS.md` for local constraints.
+
+Keep project skills in `.agents/skills`, where Codex lists them. Claude Code lists only `.claude/skills`, which links there.
 
 ## Tester reports
 

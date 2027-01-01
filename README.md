@@ -1,5 +1,3 @@
-<img src="assets/icon.svg" width="64" height="64" alt="">
-
 # himem
 
 himem queues builds, tests, and installs when several coding agents share a Mac. If four agents start Xcode builds at once, himem runs the ones it expects to fit in memory. The others wait and start automatically.
