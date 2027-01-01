@@ -175,7 +175,7 @@ Each entry keeps the last reason for a wait, the reason for the start, and the r
 
 An entry names the session by the number and start time of its process. Without it, nobody can tell whether a command waited behind its own session or another one.
 
-An entry also keeps the [compressor's share](#pressure-heat-and-priority) of memory that isn't wired, at the start and at its highest. Free memory can't show how close macOS is to a warning, and the pressure level shows only that the warning came. himem [estimates the share](../internal/mac/machine.go) from two counters. Against `vm_stat` it read up to two points high. It doesn't affect scheduling, and `himem status --json` leaves it out because himem can't promise what an estimate from undocumented counters will mean on a later macOS.
+An entry also keeps the [compressor's share](#pressure-heat-and-priority) of memory that isn't wired, at the start and at its highest. Free memory can't show how close macOS is to a warning, and the pressure level shows only that the warning came. himem [computes the share](../internal/mac/machine.go) from the counts that `vm_stat` prints. It doesn't affect scheduling, so `himem status --json` leaves it out.
 
 An entry also lists the elapsed time and the CPU time at which the command's memory had grown by half again, and at its last growth of 5%. These steps show whether a command peaks at the same point in each run, and whether its memory climbs or jumps. himem doesn't use them to schedule.
 

@@ -2,6 +2,7 @@ package mac_test
 
 import (
 	"fmt"
+	"math"
 	"os/exec"
 	"strings"
 	"testing"
@@ -90,7 +91,7 @@ func TestMachine(t *testing.T) {
 	}
 	held := pages("occupied by compressor")
 	share := 100 * held / (held + pages("free") + pages("speculative") + pages("active") + pages("inactive"))
-	if off := float64(after.CompressorShare) - share; after.CompressorShare == 0 || off < -5 || off > 10 {
+	if off := float64(after.CompressorShare) - share; after.CompressorShare == 0 || math.Abs(off) > 3 {
 		t.Errorf("compressor share %d%%, vm_stat %.1f%%", after.CompressorShare, share)
 	}
 	t.Logf("compressor share %d%%, vm_stat %.1f%%", after.CompressorShare, share)

@@ -10,18 +10,15 @@ import (
 func TestCompressorShare(t *testing.T) {
 	for _, c := range []struct {
 		name  string
-		level uint32
-		wired uint32
+		pages vmStatistics
 		want  int
 	}{
-		{"half of what isn't wired", 40, 200, 50},
-		{"nothing wired", 30, 0, 70},
-		{"almost nothing compressed", 80, 200, 1},
-		{"a level from before the wired count rose", 90, 200, 1},
-		{"everything wired", 0, 1000, 0},
-		{"a level that isn't a percent", 101, 0, 0},
+		{"half of what isn't wired", vmStatistics{free: 100, active: 200, inactive: 100, compressor: 400}, 50},
+		{"almost nothing compressed", vmStatistics{free: 1000, compressor: 1}, 1},
+		{"nothing compressed", vmStatistics{free: 1000}, 1},
+		{"no counts", vmStatistics{}, 0},
 	} {
-		if got := compressorShare(c.level, c.wired, 1000); got != c.want {
+		if got := c.pages.compressorShare(); got != c.want {
 			t.Errorf("%s: %d%%, want %d%%", c.name, got, c.want)
 		}
 	}

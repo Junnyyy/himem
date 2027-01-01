@@ -10,6 +10,11 @@ TEXT statistics<>(SB),NOSPLIT,$0-0
 GLOBL ·hostProcessorInfo(SB), RODATA, $8
 DATA ·hostProcessorInfo(SB)/8, $statistics<>(SB)
 
+TEXT memory<>(SB),NOSPLIT,$0-0
+	JMP libc_host_statistics64(SB)
+GLOBL ·hostStatistics64(SB), RODATA, $8
+DATA ·hostStatistics64(SB)/8, $memory<>(SB)
+
 TEXT register<>(SB),NOSPLIT,$0-0
 	JMP libc_notify_register_check(SB)
 GLOBL ·notifyRegisterCheck(SB), RODATA, $8

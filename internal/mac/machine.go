@@ -109,30 +109,32 @@ func ReadMachine() (Reading, error) {
 	return r, nil
 }
 
-func readCompressorShare() int {
-	level, err := unix.SysctlUint32("kern.memorystatus_level")
-	if err != nil {
-		return 0
-	}
-	wired, err := pageCount("vm.page_wired_count")
-	if err != nil {
-		return 0
-	}
-	memory, err := unix.SysctlUint64("hw.memsize")
-	if err != nil {
-		return 0
-	}
-	return compressorShare(level, wired, memory/uint64(os.Getpagesize()))
+// struct vm_statistics64, up to the fields added in macOS 10.9. free includes speculative pages.
+type vmStatistics struct {
+	free, active, inactive uint32
+	_                      [29]uint32
+	compressor             uint32
+	_                      [5]uint32
 }
 
-// level is the percent of all pages that are neither wired nor in the compressor, rounded down.
-// A share below 1 becomes 1, because 0 means unknown.
-func compressorShare(level, wired uint32, total uint64) int {
-	unwired := float64(total) - float64(wired)
-	if level > 100 || unwired <= 0 {
+func readCompressorShare() int {
+	const hostVMInfo64 = 4
+	host, _ := ports()
+	var v vmStatistics
+	words := uint32(unsafe.Sizeof(v) / 4)
+	if status, _, _ := call(hostStatistics64, host, hostVMInfo64, uintptr(unsafe.Pointer(&v)), uintptr(unsafe.Pointer(&words)), 0, 0); status != 0 {
 		return 0
 	}
-	return int(min(100, max(1, math.Round(100-float64(level)*float64(total)/unwired))))
+	return v.compressorShare()
+}
+
+func (v vmStatistics) compressorShare() int {
+	held := float64(v.compressor)
+	unwired := held + float64(v.free) + float64(v.active) + float64(v.inactive)
+	if unwired == 0 {
+		return 0
+	}
+	return int(max(1, math.Round(100*held/unwired)))
 }
 
 // pageCount reads a counter that is four or eight bytes wide, depending on its name.
