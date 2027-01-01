@@ -3,13 +3,11 @@ package sched
 import (
 	"maps"
 	"math/rand/v2"
-	"reflect"
 	"slices"
 	"testing"
 	"time"
 )
 
-// randomSnapshot draws from values that sit on and beside the limits of the rules.
 func randomSnapshot(r *rand.Rand) Snapshot {
 	pick := func(d ...time.Duration) time.Duration { return d[r.IntN(len(d))] }
 	size := func(b ...Bytes) Bytes { return b[r.IntN(len(b))] }
@@ -29,7 +27,7 @@ func randomSnapshot(r *rand.Rand) Snapshot {
 			High: size(0, 45*MiB, 100*MiB, 256*MiB, GiB, 6*GiB, 20*GiB),
 		}
 		if j.High > 0 {
-			j.Estimate.Memory = j.High * Bytes(3+r.IntN(2)) / 4 // a command that was cheap lately counts less
+			j.Estimate.Memory = j.High * Bytes(3+r.IntN(2)) / 4
 			j.Estimate.Most = j.High
 			often(j.Estimate.Duration)(&j)
 		}
@@ -63,9 +61,10 @@ func TestPropertiesOfRandomSnapshots(t *testing.T) {
 	}
 	for range snapshots {
 		s := randomSnapshot(r)
-		before := s
-		before.Jobs = slices.Clone(s.Jobs)
-		before.Turns.Finish, before.Turns.Jobs = maps.Clone(s.Turns.Finish), maps.Clone(s.Turns.Jobs)
+		jobs := slices.Clone(s.Jobs)
+		finish := maps.Clone(s.Turns.Finish)
+		active := maps.Clone(s.Turns.Active)
+		turns := maps.Clone(s.Turns.Jobs)
 		verdicts := Decide(s)
 		for _, d := range verdicts {
 			seen[d.Reason]++
@@ -73,7 +72,8 @@ func TestPropertiesOfRandomSnapshots(t *testing.T) {
 		if broken := brokenProperty(s, verdicts); broken != "" {
 			t.Fatalf("%s\nmachine %+v\njobs %+v\nverdicts %+v", broken, s.Machine, s.Jobs, verdicts)
 		}
-		if !reflect.DeepEqual(before, s) {
+		if !slices.Equal(jobs, s.Jobs) || !maps.Equal(finish, s.Turns.Finish) ||
+			!maps.Equal(active, s.Turns.Active) || !maps.Equal(turns, s.Turns.Jobs) {
 			t.Fatal("Decide changed its input")
 		}
 	}
@@ -84,9 +84,8 @@ func TestPropertiesOfRandomSnapshots(t *testing.T) {
 	}
 }
 
-// brokenProperty names the first property that the verdicts break.
 func brokenProperty(s Snapshot, verdicts []Decision) string {
-	if !reflect.DeepEqual(verdicts, Decide(s)) {
+	if again := Decide(s); (again == nil) != (verdicts == nil) || !slices.Equal(again, verdicts) {
 		return "the same snapshot gets the same verdicts"
 	}
 	progress := slices.ContainsFunc(s.Jobs, func(j Job) bool { return !j.Waiting() && j.progressing(s.Now) })
@@ -119,7 +118,6 @@ func brokenProperty(s Snapshot, verdicts []Decision) string {
 
 	var head *Job
 	position, byRule2 := 0, false
-	// Small jobs that were started because they fit are not in the lane. They count against the room.
 	var lanePeak Bytes
 	var laneCores float64
 	for _, d := range verdicts {

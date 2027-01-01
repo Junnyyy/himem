@@ -5,20 +5,17 @@ import (
 	"strings"
 )
 
-// leave is why himem will not change a person's file, and what the person can do about it. It is
-// said, and is not a failure.
 type leave struct{ why, cure string }
 
 func (l leave) Error() string { return l.why }
 
-// mark knows himem's entry in one kind of file.
 type mark struct {
-	what    string                                     // the entry, for a person who has to delete it
-	blank   string                                     // the file with nothing in it
-	current func(text string) bool                     // the text holds today's entry
-	has     func(text string) bool                     // it holds any entry. By sight, so no reason to delete.
-	add     func(text string) (string, error)          // puts today's entry into a text without one
-	cut     func(text string, e entry) (string, error) // takes out what e put in, and nothing that only looks like it
+	what    string
+	blank   string
+	current func(text string) bool
+	has     func(text string) bool
+	add     func(text string) (string, error)
+	cut     func(text string, e entry) (string, error)
 }
 
 func (c Config) mark(kind string) mark {
@@ -53,8 +50,6 @@ var (
 	zshMark   = block(zshLine, ".himem/path.zsh", "the line in it that sources ~/.himem/path.zsh", standsAlone)
 )
 
-// block is the mark for whole lines at the end of a text. The sign is in every version of them.
-// fits refuses a place where the lines would be read as part of what is above them.
 func block(lines, sign, what string, fits func(above string) error) mark {
 	return mark{
 		what:    what,
@@ -95,8 +90,6 @@ func holdsLines(text, lines string) bool {
 	return start >= 0
 }
 
-// findLines returns the first place where text has these whole lines, or -1. Line ends may
-// differ, because an editor can convert them all.
 func findLines(text, lines string) (start, end int) {
 	have, want := slices.Collect(strings.Lines(text)), slices.Collect(strings.Lines(lines))
 	same := func(a, b string) bool { return strings.TrimRight(a, "\r\n") == strings.TrimRight(b, "\r\n") }

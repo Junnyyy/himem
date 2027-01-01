@@ -34,7 +34,7 @@ func admit(root, label string, say func(string)) bool {
 		switch listen(fd, say, 90*time.Second) {
 		case granted:
 			return true
-		case silent: // the daemon hangs, because a live one speaks every 30 s
+		case silent:
 			return false
 		}
 	}
@@ -99,7 +99,7 @@ func ring(root, label string) int {
 type answer int
 
 const (
-	ended answer = iota // the daemon is gone, and another can take over
+	ended answer = iota
 	granted
 	silent
 )

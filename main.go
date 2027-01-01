@@ -1,4 +1,3 @@
-// Command himem schedules the heavy commands that coding agents run on one Mac.
 package main
 
 import (
@@ -46,8 +45,6 @@ func main() {
 	}
 }
 
-// named puts the path of this himem into the commands that it tells a person to run, unless the
-// shell finds it by name. A person's terminal does not have himem in its path.
 type named struct{ exe, home string }
 
 func (n named) in(text string) string {

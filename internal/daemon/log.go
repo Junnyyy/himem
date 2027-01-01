@@ -25,8 +25,6 @@ func (j *job) logReading(r mac.Reading) {
 	c.Thermal = max(c.Thermal, r.Thermal)
 }
 
-// record hands the writer a value copy. It never sees the queue or a mutable job, so a stalled
-// disk can cost observations, never a start.
 func (s *server) record(j *job, now time.Time, run sched.Run) {
 	row := j.log
 	row.Build = state.Build()
@@ -78,8 +76,6 @@ func writeRuns(path string, rows <-chan state.Run) {
 	}
 }
 
-// Compact in batches and once on idle exit. Only read the tail, even if
-// another version left an oversized file.
 func trim(path string) int {
 	f, err := os.OpenFile(path, os.O_RDONLY|unix.O_NONBLOCK|unix.O_NOFOLLOW, 0)
 	if err != nil {

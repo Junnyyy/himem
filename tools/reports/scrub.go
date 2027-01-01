@@ -24,16 +24,15 @@ var rules = map[string]rule{
 	"Session": matching(session),
 	"Finish":  matching(session),
 	"Active":  matching(session),
-	"Build":   matching(version),
-	"Himem":   matching(version),
+	"Build":   matching(allowedBuildVersion),
+	"Himem":   matching(allowedBuildVersion),
 	"Mac":     matching(`(Mac|MacBookAir|MacBookPro|Macmini|MacStudio|MacPro|iMac|VirtualMac)\d+,\d+`),
 	"MacOS":   matching(`\d+(\.\d+){0,2}`),
 }
 
 const (
-	session = `\d+(/\d+)?`
-	// version is that of a Go module, with what the go command adds to it.
-	version = `\(devel\)|unknown|v\d+\.\d+\.\d+(-(alpha|beta|rc)\.\d+)?([-.](0\.)?\d{14}-[0-9a-f]{12})?(\+dirty)?`
+	session             = `\d+(/\d+)?`
+	allowedBuildVersion = `\(devel\)|unknown|v\d+\.\d+\.\d+(-(alpha|beta|rc)\.\d+)?([-.](0\.)?\d{14}-[0-9a-f]{12})?(\+dirty)?`
 )
 
 func agentNames() []string {
@@ -127,8 +126,6 @@ func (s *scrubber) walkMap(v reflect.Value, field string) {
 	v.Set(clean)
 }
 
-// testersClock is one clock for the whole report, so that a change to or from summer time does not
-// change how long something took.
 func testersClock(r Report) *time.Location {
 	var latest time.Time
 	if r.State != nil {

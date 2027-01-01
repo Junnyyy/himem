@@ -1,6 +1,5 @@
 #!/bin/sh
-# himem guard: `go run ./tools/reports hooks` copies this file to the hooks folder of the clone,
-# and writes over the copy each time.
+# himem guard: `go run ./tools/reports hooks` replaces the installed copy.
 export LC_ALL=C
 export GIT_NO_REPLACE_OBJECTS=1 # a push sends the real objects
 
@@ -8,8 +7,7 @@ pattern='(Submitted|LowestFree|ProcessStart|ForAgents|SwapOut|Unscheduled|Incomp
 shown='SUBMITTED  +WAITED|^LONGEST WAITS.?$|^[0-9]+  +[0-9]+[smhd]([0-9]{2}[smh])?  +[0-9]+[smhd]'
 shown="$shown|^[0-9]+ [A-Z][a-z]+ [0-9]{2}:[0-9]{2}:[0-9]{2}  |^  meanwhile: |^(waiting|running) since [0-9]"
 shown="$shown|within 15 minutes of [0-9]|Report made [0-9]"
-# Each version of internal/top/testdata/golden/report-summary.txt, as `git hash-object` prints it.
-made_up_reports='0609e0933e62617265166471b0f2a865bdab6497 14d6101e49e07d158f959c05c924c57676953188
+golden_report_blob_ids='0609e0933e62617265166471b0f2a865bdab6497 14d6101e49e07d158f959c05c924c57676953188
 ac45784acbec1ea852b51e28f4fb84b97ed7233e
 3037a83e20bd11bcee00851f0193690e0fae19bc'
 
@@ -44,7 +42,7 @@ while IFS= read -r line; do
 	*) printf '  %s: not a kind of file that this repository takes\n' "$path" >>"$tmp/found" ;;
 	esac
 	printf '%s %s\n' "$oid" "$path" >>"$tmp/blobs"
-	case $made_up_reports in
+	case $golden_report_blob_ids in
 	*"$oid"*) ;;
 	*) echo "$oid" >>"$tmp/scan" ;;
 	esac

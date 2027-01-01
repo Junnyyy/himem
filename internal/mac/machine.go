@@ -1,4 +1,3 @@
-// Package mac reads macOS: the machine, its processes, and the calls x/sys lacks.
 package mac
 
 import (
@@ -13,7 +12,6 @@ import (
 	"github.com/Junnyyy/himem/internal/sched"
 )
 
-// Capacity returns the processor count and memory of this Mac.
 func Capacity() (cpus int, ram sched.Bytes, err error) {
 	n, err := unix.SysctlUint32("hw.ncpu")
 	if err != nil {
@@ -26,7 +24,6 @@ func Capacity() (cpus int, ram sched.Bytes, err error) {
 	return int(n), sched.Bytes(memory), nil
 }
 
-// Values of Reading.Pressure.
 const (
 	PressureNormal   = 1
 	PressureWarning  = 2
@@ -58,8 +55,6 @@ type Reading struct {
 	ticks        [4]uint32 // PROCESSOR_CPU_LOAD_INFO: user, system, idle, nice
 }
 
-// BusySince returns the fraction of all CPU time spent busy, or zero
-// if the host counters have not advanced.
 func (r Reading) BusySince(prev Reading) float64 {
 	var total uint64
 	for i, ticks := range r.ticks {
@@ -72,13 +67,11 @@ func (r Reading) BusySince(prev Reading) float64 {
 	return float64(total-idle) / float64(total)
 }
 
-// freePages estimates what new work can use. The free count leaves speculative pages out, unlike
-// the one in vm_stat, and the external count includes them. Half of the file cache stands in for
-// what macOS can recover while it is at ease. Under pressure only pages that need no work count.
+// vm.page_free_count excludes speculative pages. Both vm_stat's free
+// count and vm.page_pageable_external_count include them.
 func freePages(free, speculative, purgeable, external, pressure uint32) sched.Bytes {
 	pages := sched.Bytes(free) + sched.Bytes(speculative) + sched.Bytes(purgeable)
 	if pressure == PressureNormal {
-		// The counters can change between reads.
 		pages += sched.Bytes(external-min(external, speculative)) / 2
 	}
 	return pages
@@ -125,8 +118,7 @@ func pageCount(name string) (uint32, error) {
 	return binary.LittleEndian.Uint32(data), nil
 }
 
-// host_statistics caches the aggregate across short samples. Fetch the
-// live per-processor counters and release the array returned by Mach.
+// host_statistics can return a cached total across short samples.
 func (r *Reading) readCPU() error {
 	const processorCPULoadInfo = 2
 	host, task := ports()

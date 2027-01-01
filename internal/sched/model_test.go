@@ -8,37 +8,30 @@ import (
 	"time"
 )
 
-// This file models a 16 GB MacBook Air on which coding agents work. It is a model, not
-// a Mac: the costs of commands, the swap penalty, and the heating are assumptions.
-
 const (
-	step     = 0.5 // seconds
+	step     = 0.5
 	simTime  = 2 * 3600.0
-	airRAM   = 16.0 // GB
+	airRAM   = 16.0
 	airCores = 10.0
-	hotCores = 8.1 // a fanless M5 Air lost 19 % of its output
+	hotCores = 8.1
 )
 
-// shape is the memory of a job, as a share of its peak, when a share of its work is done.
 type shape func(done float64) float64
 
 func ramp(until float64) shape {
 	return func(done float64) float64 { return min(1, max(0.05, done/until)) }
 }
 
-// lateLink is flat while the compiler works. The link step then takes the rest at once.
 func lateLink(done float64) float64 {
 	return max(0.35*ramp(0.2)(done), min(1, 0.35+13*(done-0.85)))
 }
 
-// waves is a test runner whose workers come and go.
 func waves(done float64) float64 {
 	return ramp(0.15)(done) * (0.75 + 0.25*math.Sin(40*done))
 }
 
-type cost struct{ peak, work float64 } // GB, and seconds on an idle Mac
+type cost struct{ peak, work float64 }
 
-// kind is a family of commands. The full cost comes up when much has changed.
 type kind struct {
 	name          string
 	full, partial cost
@@ -46,8 +39,8 @@ type kind struct {
 	cores         float64
 	shape         shape
 	weight        float64
-	newArguments  float64 // share of runs with arguments that no run had before
-	elsewhere     float64 // GB used by a process that himem did not start, such as docker's
+	newArguments  float64
+	elsewhere     float64
 }
 
 var (
@@ -67,13 +60,11 @@ var (
 	mixed = []kind{xcodebuild, cargoBuild, vitest, pytest, tsc, playwright, lint, format, docker}
 )
 
-// session is one agent process. A lone session submits a command, reads the result, and
-// thinks. The subagents of a bursting session start together, and then it pauses.
 type session struct {
 	kinds     []kind
-	heavy     float64 // share of kinds[0], or zero to draw by weight
-	subagents [2]int  // fewest and most, or zero for a lone session
-	each      int     // commands that each subagent submits, one after the other
+	heavy     float64
+	subagents [2]int
+	each      int
 }
 
 const burstPause = 400.0
@@ -93,16 +84,16 @@ type servers int
 const (
 	noServers servers = iota
 	idleServers
-	busyServers // each keeps 0.3 cores busy for ever
+	busyServers
 )
 
 type scenario struct {
 	name     string
-	person   float64 // GB that the person's apps use
+	person   float64
 	servers  servers
 	sessions []session
-	shape    shape // when set, every command ramps this way
-	rebase   bool  // everything costs its full price once every half hour, and little in between
+	shape    shape
+	rebase   bool
 }
 
 var scenarios = []scenario{
@@ -120,39 +111,35 @@ var scenarios = []scenario{
 	{name: "all ramps link late", person: 8, servers: idleServers, sessions: lone(8, mixed...), shape: lateLink},
 }
 
-// arm is one way to schedule. A nil function leaves that part as the daemon has it.
 type arm struct {
 	name    string
 	decide  func(w *world, s Snapshot) []Decision
-	arrival bool // all commands count as one session's, so they start in order of arrival
+	arrival bool
 	expect  func(m Machine, command, family Record, now time.Time) Estimate
 	adjust  func(s Snapshot, waiting *Job)
-	machine func(*Machine) // changes what Decide is told
+	machine func(*Machine)
 }
 
-// agent submits one command at a time. It has its own random numbers, so the sequence
-// of its commands is the same under every arm.
 type agent struct {
 	*rand.Rand
 	session int
 	project string
-	next    float64 // time of its next command
-	left    int     // commands left to submit or finish
+	next    float64
+	left    int
 	built   map[string]float64
 }
 
-// task is a job and what it really does.
 type task struct {
 	Job
 	command, family string
 	kind            kind
 	agent           *agent
 	cost            cost
-	length          float64 // share of the work before it exits, below 1 when it fails
-	done            float64 // seconds of work
+	length          float64
+	done            float64
 	grownTo         Bytes
-	before          float64 // unexplained memory when it started
-	elsewhere       float64 // most unexplained memory since
+	before          float64
+	elsewhere       float64
 	position        int
 	overtaken       int
 }
@@ -162,18 +149,17 @@ func (t *task) progress() float64     { return t.done / t.cost.work }
 func (t *task) memory() float64       { return t.cost.peak * t.kind.shape(t.progress()) }
 func (t *task) elsewhereNow() float64 { return t.kind.elsewhere * t.kind.shape(t.progress()) }
 
-// result is one command as its agent saw it. Run is zero if it had not ended.
 type result struct {
 	session   int
-	wait, run float64 // seconds
-	overtaken int     // times its position got worse
+	wait, run float64
+	overtaken int
 }
 
 type outcome struct {
 	results       []result
 	finished      int
-	work          float64 // seconds of finished work, as an idle Mac would need
-	overRAM, idle float64 // seconds, idle while a command waited
+	work          float64
+	overRAM, idle float64
 }
 
 type world struct {
@@ -182,17 +168,18 @@ type world struct {
 	outcome
 	now     float64
 	person  *rand.Rand
-	apps    float64 // GB in apps that the person opened for a while
+	apps    float64
 	appsEnd float64
 	agents  []*agent
-	tasks   []*task // in order of submission
+	tasks   []*task
+	scratch []Job
 	history map[string]Record
 	turns   Turns
 	pids    int
 	heat    float64
 	hot     bool
 	shortTo float64
-	changed bool // a command arrived or ended since the last decision
+	changed bool
 }
 
 func simulate(sc scenario, a arm, seed uint64) outcome {
@@ -217,7 +204,7 @@ func simulate(sc scenario, a arm, seed uint64) outcome {
 		w.arrivals()
 		w.advance()
 	}
-	for _, t := range w.tasks { // a command that never starts must not look like one that never waits
+	for _, t := range w.tasks {
 		w.report(t, 0)
 	}
 	return w.outcome
@@ -268,7 +255,7 @@ func (w *world) draw(a *agent) *task {
 	if full || !built {
 		t.cost = k.full
 	}
-	if !built { // the first build in a worktree has records of its own
+	if !built {
 		t.command, t.family = "first "+t.command, "first "+t.family
 	}
 	if isNew {
@@ -305,7 +292,6 @@ func (w *world) submit(t *task) {
 	w.changed = true
 }
 
-// advance is one step of the machine, with the policy's decisions at its start.
 func (w *world) advance() {
 	if w.now >= w.appsEnd {
 		w.apps = max(0, 2*w.person.Float64()-1)
@@ -341,7 +327,7 @@ func (w *world) advance() {
 	if w.hot {
 		capacity = hotCores
 	}
-	speed := min(1, capacity/max(1, wanted)) / (1 + 20*max(0, -free)/airRAM) // paging slows everything
+	speed := min(1, capacity/max(1, wanted)) / (1 + 20*max(0, -free)/airRAM)
 
 	waiting, working := false, false
 	w.tasks = slices.DeleteFunc(w.tasks, func(t *task) bool {
@@ -396,7 +382,6 @@ func (w *world) report(t *task, run float64) {
 	w.results = append(w.results, r)
 }
 
-// decide is the daemon: it samples, estimates, and starts what the policy says.
 func (w *world) decide(m Machine, unexplained float64) {
 	sample := math.Mod(w.now, 2) == 0
 	for _, t := range w.tasks {
@@ -412,10 +397,11 @@ func (w *world) decide(m Machine, unexplained float64) {
 	if w.arm.machine != nil {
 		w.arm.machine(&m)
 	}
-	s := Snapshot{Now: at(w.now), Machine: m}
+	s := Snapshot{Now: at(w.now), Machine: m, Jobs: w.scratch[:0]}
 	for _, t := range w.tasks {
 		s.Jobs = append(s.Jobs, t.Job)
 	}
+	w.scratch = s.Jobs
 	expect := Expect
 	if w.expect != nil {
 		expect = w.expect

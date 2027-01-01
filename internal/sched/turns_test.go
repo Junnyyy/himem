@@ -9,18 +9,16 @@ import (
 	"time"
 )
 
-// mac runs jobs under Decide the way the daemon does, with one reading per second.
 type mac struct {
 	Snapshot
 	length map[int]time.Duration
-	order  []int // PIDs as they started
+	order  []int
 }
 
 func newMac(free Bytes) *mac {
 	return &mac{Snapshot: Snapshot{Now: now, Machine: withFree(air, free)}, length: map[int]time.Duration{}}
 }
 
-// submit adds a command that takes length and is expected to take usual, or an unknown time.
 func (m *mac) submit(session string, memory Bytes, usual, length time.Duration) int {
 	pid := len(m.length) + 1
 	m.length[pid] = length
@@ -56,7 +54,6 @@ func (m *mac) run(d time.Duration) {
 	}
 }
 
-// oneBuild is the memory of a build on a Mac that has room for one at a time.
 const oneBuild = 4 * GiB
 
 func (m *mac) burst(session string, n int, usual, length time.Duration) {
@@ -97,8 +94,8 @@ func TestSessionsTakeTurnsByCostNotByCount(t *testing.T) {
 func TestASessionPaysForWhatItUses(t *testing.T) {
 	for _, c := range []struct {
 		name             string
-		expected, length time.Duration // of session "wrong"
-		fewest, most     int           // of its starts in 12 minutes
+		expected, length time.Duration
+		fewest, most     int
 	}{
 		{"longer than expected", 10 * time.Second, 100 * time.Second, 3, 5},
 		{"shorter than expected", 300 * time.Second, 10 * time.Second, 15, 36},
@@ -151,11 +148,9 @@ func TestAnIdleSessionSavesUpNoCredit(t *testing.T) {
 	}
 }
 
-// The trap that PBS documents for fair share with a reservation: small jobs raise the use of
-// their owner, which pushes the owner's own large job back.
 func TestLaterCommandsOfASessionDoNotDelayItsEarlierOnes(t *testing.T) {
 	startsAfter := func(quick int) int {
-		m := newMac(6 * GiB) // room for a build, and for a few quick tests beside it
+		m := newMac(6 * GiB)
 		m.burst("other", 40, 30*time.Second, 30*time.Second)
 		m.submit("mine", oneBuild, 2*time.Minute, 2*time.Minute)
 		large := m.submit("mine", oneBuild, 2*time.Minute, 2*time.Minute)
@@ -182,7 +177,7 @@ func TestLaterCommandsOfASessionDoNotDelayItsEarlierOnes(t *testing.T) {
 
 func TestTheQueueKeepsTheOrderOfASession(t *testing.T) {
 	m := newMac(5 * GiB)
-	m.burst("early", 1, 5*time.Minute, 10*time.Second) // its end gives most of the charge back
+	m.burst("early", 1, 5*time.Minute, 10*time.Second)
 	m.burst("early", 3, 5*time.Second, 5*time.Second)
 	m.burst("other", 40, 10*time.Second, 10*time.Second)
 	for range 600 {
@@ -251,35 +246,35 @@ func TestTurnsResetWhenNothingMoves(t *testing.T) {
 	}
 }
 
-// Four sessions always have two commands waiting. Some fit only on an empty Mac, and none
-// takes the time that is expected of it. The longest wait is about an hour, and it is no longer
-// after 16 hours than after one.
 func TestNoCommandWaitsForEver(t *testing.T) {
 	for seed := range uint64(10) {
-		r := rand.New(rand.NewPCG(seed, 0))
-		m := newMac(5 * GiB)
-		for range 4 * 3600 {
-			for i := range 4 {
-				session := strconv.Itoa(i)
-				waiting := 0
-				for _, j := range m.Jobs {
-					if j.Session == session && j.Waiting() {
-						waiting++
+		t.Run(strconv.FormatUint(seed, 10), func(t *testing.T) {
+			t.Parallel()
+			r := rand.New(rand.NewPCG(seed, 0))
+			m := newMac(5 * GiB)
+			for range 4 * 3600 {
+				for i := range 4 {
+					session := strconv.Itoa(i)
+					waiting := 0
+					for _, j := range m.Jobs {
+						if j.Session == session && j.Waiting() {
+							waiting++
+						}
+					}
+					for range 2 - waiting {
+						length := time.Duration(1+r.IntN(10*(1+20*(i%2)))) * time.Second
+						expected := time.Duration(float64(length) * math.Exp2(4*r.Float64()-2)).Round(time.Second)
+						m.submit(session, Bytes(1+r.IntN(7))*GiB, expected, length)
 					}
 				}
-				for range 2 - waiting {
-					length := time.Duration(1+r.IntN(10*(1+20*(i%2)))) * time.Second
-					expected := time.Duration(float64(length) * math.Exp2(4*r.Float64()-2)).Round(time.Second)
-					m.submit(session, Bytes(1+r.IntN(7))*GiB, expected, length)
+				m.second()
+				for _, j := range m.Jobs {
+					if waited := m.Now.Sub(j.Submitted); j.Waiting() && waited > 90*time.Minute {
+						t.Fatalf("seed %d: session %s has waited %v for %d GiB", seed, j.Session, waited, j.Estimate.Memory/GiB)
+					}
 				}
 			}
-			m.second()
-			for _, j := range m.Jobs {
-				if waited := m.Now.Sub(j.Submitted); j.Waiting() && waited > 90*time.Minute {
-					t.Fatalf("seed %d: session %s has waited %v for %d GiB", seed, j.Session, waited, j.Estimate.Memory/GiB)
-				}
-			}
-		}
+		})
 	}
 }
 
@@ -288,7 +283,7 @@ func TestTheReasonNamesTheOtherSession(t *testing.T) {
 	m.burst("burst", 3, 100*time.Second, 100*time.Second)
 	m.run(time.Second)
 	m.submit("single", oneBuild, 0, time.Minute)
-	m.Machine.Free = oneBuild + GiB/2 // the head does not fit, and the next one would
+	m.Machine.Free = oneBuild + GiB/2
 	m.Jobs[1].Estimate.Memory = GiB
 	m.Jobs[0].Estimate.Memory = 0
 	m.Turns.Observe(m.Snapshot)
@@ -298,8 +293,6 @@ func TestTheReasonNamesTheOtherSession(t *testing.T) {
 	}
 }
 
-// The daemon sees a command 50 ms after its start at the earliest, so many end unseen. Each
-// end comes with the next arrival.
 func TestCommandsThatEndUnseenStillCost(t *testing.T) {
 	const unseen = 40 * time.Millisecond
 	m := newMac(5 * GiB)
@@ -345,7 +338,7 @@ func TestAServerGivesBackWhatItDidNotUse(t *testing.T) {
 	m.submit("server", 3*GiB, 5*time.Minute, time.Hour)
 	m.submit("busy", oneBuild, 5*time.Minute, time.Hour)
 	m.second()
-	for range 20 { // the server is idle
+	for range 20 {
 		m.Jobs[1].ProgressAt = m.Now
 		m.Turns.Observe(m.Snapshot)
 		m.Now = m.Now.Add(time.Second)
@@ -360,9 +353,9 @@ func TestAnEarlyEndDoesNotPayForANewerCommand(t *testing.T) {
 	m.Turns = Turns{Finish: map[string]float64{"b": 10}, Jobs: map[int]Turn{}}
 	m.submit("a", oneBuild, 15*time.Second, 2*time.Second)
 	m.submit("b", oneBuild, time.Minute, time.Minute)
-	m.second() // moves the clock to 10
+	m.second()
 	m.submit("a", oneBuild, 15*time.Second, 15*time.Second)
-	m.run(2 * time.Second) // the first one ends
+	m.run(2 * time.Second)
 	if got, want := m.Turns.Finish["a"], 10+m.Machine.cost(m.Jobs[1].Estimate); got < want {
 		t.Errorf("finish tag %.2f, want at least %.2f", got, want)
 	}
@@ -403,7 +396,6 @@ func TestTurnsForgetSessionsThatLeft(t *testing.T) {
 	}
 }
 
-// Each command comes from a session that himem has never seen, as from a script that starts agents.
 func TestNewSessionsDoNotPassForEver(t *testing.T) {
 	m := newMac(5 * GiB)
 	m.burst("mine", 2, time.Minute, time.Minute)
@@ -418,7 +410,6 @@ func TestNewSessionsDoNotPassForEver(t *testing.T) {
 	t.Error("a command still waits after 4 hours")
 }
 
-// The time counts from its last command, also when that one was stopped while it waited.
 func TestAStoppedCommandDoesNotKeepItsSession(t *testing.T) {
 	watcher := runs(1, time.Hour, demands(0.3))
 	stopped := waits(2, 0)

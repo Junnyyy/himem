@@ -72,7 +72,6 @@ func TestHookSaysNothingWithoutShims(t *testing.T) {
 	env := filepath.Join(dir, "sessionstart-hook-0.sh")
 	m.write(filepath.Join(dir, "other.sh"), "export A=1\n", 0o644)
 
-	// himem was installed after the session began.
 	if got := m.hook("session-start", `{"source":"compact"}`, env); got != "" {
 		t.Errorf("compact spoke: %q", got)
 	}

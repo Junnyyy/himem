@@ -11,10 +11,13 @@ import (
 
 const ProjectMask = 1<<44 - 1
 
-// Resolve Git's worktree pointers here. Only the hash crosses into the
-// daemon, whose filesystem access may be wider than the caller's.
 func project(cwd string) int64 {
 	h := fnv.New64a()
+	h.Write([]byte(projectKey(cwd)))
+	return int64(h.Sum64() & ProjectMask)
+}
+
+func projectKey(cwd string) string {
 	for dir := cwd; ; dir = filepath.Dir(dir) {
 		git := filepath.Join(dir, ".git")
 		if st, err := os.Stat(git); err == nil {
@@ -30,16 +33,14 @@ func project(cwd string) int64 {
 			if real, err := filepath.EvalSymlinks(git); err == nil {
 				git = real
 			}
-			h.Write([]byte(git + "\x00"))
-			cwd, _ = filepath.Rel(dir, cwd)
-			break
+			relative, _ := filepath.Rel(dir, cwd)
+			return git + "\x00" + relative
 		}
 		if dir == filepath.Dir(dir) {
 			break
 		}
 	}
-	h.Write([]byte(cwd))
-	return int64(h.Sum64() & ProjectMask)
+	return cwd
 }
 
 func pointer(path, prefix string) string {

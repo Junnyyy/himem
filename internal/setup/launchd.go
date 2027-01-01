@@ -43,8 +43,6 @@ func (c Config) plist() string {
 `, escape(c.Label), escape(c.at("bin", "himem")))
 }
 
-// plistMark is for a file that is himem's from the first byte to the last. One that differs from
-// the record is not taken apart.
 func (c Config) plistMark() mark {
 	path := c.at("bin", "himem")
 	program := "<string>" + escape(path) + "</string>"
@@ -71,7 +69,6 @@ func (c Config) plistMark() mark {
 	}
 }
 
-// foreign reports whether the job, or the file that would describe it, belongs to someone else.
 func (c Config) foreign(rec *record, loaded bool) (bool, error) {
 	plist, err := read(c.plistPath())
 	known := rec.file(c.plistPath()) != nil
@@ -130,8 +127,6 @@ func (c Config) bootout() error {
 	return nil
 }
 
-// daemonGone waits for the daemon's end. Until then a waiting command listens to it, and after
-// that the command sees the end of the file, fails to start a daemon, and runs.
 func (c Config) daemonGone() error {
 	var err error
 	if eventually(func() bool { var on bool; on, err = locked(c.at("daemon.lock")); return !on }) {

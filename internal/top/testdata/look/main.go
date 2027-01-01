@@ -1,11 +1,3 @@
-// Command look shows what himem prints for an example state, without a daemon.
-//
-//	go run ./internal/top/testdata/look top crowded       the dashboard, q to leave
-//	go run ./internal/top/testdata/look status typical    himem status
-//	go run ./internal/top/testdata/look json typical      himem status --json
-//	go run ./internal/top/testdata/look write DIR typical DIR/state.json, new every 2 s
-//
-// The examples keep their age: "stopped" and "asleep" stay old.
 package main
 
 import (

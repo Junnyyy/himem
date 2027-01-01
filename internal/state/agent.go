@@ -1,7 +1,5 @@
 package state
 
-// Agents are the programs that himem tells apart, each by a variable that it sets for its
-// commands. The first one found counts, because one agent can start another.
 var Agents = []struct{ Variable, Name string }{
 	{"CODEX_THREAD_ID", "Codex"},
 	{"CLAUDECODE", "Claude Code"},

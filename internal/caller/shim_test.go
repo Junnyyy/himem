@@ -29,7 +29,6 @@ func TestSkipEveryAlias(t *testing.T) {
 	if got := realTool(dir+"/himem", "cargo", dir+"/self:"+dir+"/alias:"+dir+"/real"); got != dir+"/real/cargo" {
 		t.Fatal(got)
 	}
-	// Another himem, whose shims hold its whole path.
 	if err := errors.Join(os.Mkdir(dir+"/other", 0700), os.WriteFile(dir+"/other/himem", nil, 0700), os.Symlink(dir+"/other/himem", dir+"/other/cargo")); err != nil {
 		t.Fatal(err)
 	}

@@ -8,9 +8,6 @@ import (
 	"strings"
 )
 
-// The command is the same on every Mac, so settings.json can be shared between them.
-// The last part hides a failure of himem: Claude Code shows the person every hook that fails, and
-// for other events than these two, exit code 2 blocks the agent.
 const (
 	hookCommand = `"$HOME/.himem/bin/himem" hook claude `
 	hookGuard   = ` || exit 0`
@@ -34,8 +31,6 @@ func (e hookEvent) group() hookGroup {
 	return hookGroup{Hooks: []hookEntry{{Type: "command", Command: hookCommand + e.arg + hookGuard, Timeout: 5}}}
 }
 
-// hookLists returns the "hooks" of a settings file: a list of hook groups for each event. It is
-// nil when the file has none, or none that can be read.
 func hookLists(text string) map[string]any {
 	var settings struct {
 		Hooks map[string]any `json:"hooks"`
@@ -46,7 +41,6 @@ func hookLists(text string) map[string]any {
 	return settings.Hooks
 }
 
-// same reports whether two values say the same, whatever their spacing and escapes.
 func same(a any, b string) bool {
 	data, _ := json.Marshal(a)
 	x, y := jsontext.Value(data), jsontext.Value(b)
@@ -63,7 +57,7 @@ func currentHooks(text string) bool {
 }
 
 func hasHooks(text string) bool {
-	if lists := hookLists(text); lists != nil { // the hooks only, without escapes
+	if lists := hookLists(text); lists != nil {
 		data, _ := json.Marshal(lists)
 		text = string(data)
 	} else if jsontext.Value(text).IsValid() {
@@ -93,15 +87,12 @@ func addHooks(text string) (string, error) {
 		} else if text[lists[j].at] != '[' {
 			return "", leave{`its "` + event.name + `" is not a list`, "Correct it"}
 		} else {
-			// Last in the list, so a PATH that another hook sets does not hide the shims.
 			text = insert(text, lists[j].at, "", event.group())
 		}
 	}
 	return text, nil
 }
 
-// cutHooks removes the hook groups that e added, however the file is written now, and the keys
-// that e brought if nothing else is in them.
 func cutHooks(text string, e entry) (string, error) {
 	open, err := object(text)
 	if err != nil {

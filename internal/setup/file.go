@@ -24,15 +24,11 @@ const (
 	removeOK = 1 << 14 // _RMFILE_OK
 )
 
-// content is what a path holds. The zero value is no file.
 type content struct {
 	exists bool
 	text   string
 }
 
-// read returns a person's file. A missing file is not an error, but a link on the way to it that
-// leads nowhere is, and so is a folder of the path that has become something else: the file may
-// come back.
 func read(path string) (content, error) {
 	info, err := os.Stat(path)
 	if errors.Is(err, fs.ErrNotExist) {
@@ -209,7 +205,6 @@ func leadsTo(path, target string) bool {
 	return err == nil && now == target
 }
 
-// holds reports whether path still leads to target, with that content.
 func holds(path, target string, want content) bool {
 	if want.exists && !leadsTo(path, target) {
 		return false
@@ -218,7 +213,6 @@ func holds(path, target string, want content) bool {
 	return err == nil && now == want
 }
 
-// editable returns a leave for a file that himem could not change without harm, or not at all.
 func editable(path string) error {
 	path, err := filepath.EvalSymlinks(path)
 	if err != nil {
@@ -231,7 +225,7 @@ func editable(path string) error {
 	dir := filepath.Dir(path)
 	write, replace, remove := unix.Access(path, unix.W_OK), unix.Access(path, deleteOK), unix.Access(dir, removeOK)
 	switch {
-	case int(st.Uid) != os.Getuid(): // an edit would make it the person's
+	case int(st.Uid) != os.Getuid():
 		return leave{"it belongs to another user", "Put a file of your own in its place"}
 	case st.Nlink > 1:
 		return leave{"it has several hard links, and an edit would part them", "Replace it with a copy or a symbolic link"}
@@ -245,8 +239,7 @@ func editable(path string) error {
 	return obstacle("it", path, replace)
 }
 
-// roomIn returns a leave for a folder in which himem cannot make a file. W_OK would also ask for
-// the right to make folders, which himem does not need.
+// W_OK on a directory also checks permission to create subdirectories.
 func roomIn(dir string) error {
 	if err := unix.Access(dir, addOK); err != nil && isDir(dir) {
 		return obstacle("its folder", dir, err)
@@ -254,7 +247,6 @@ func roomIn(dir string) error {
 	return nil
 }
 
-// obstacle finds out why macOS answered no to a change of what is at path.
 func obstacle(what, path string, no error) error {
 	var st unix.Stat_t
 	if err := unix.Stat(path, &st); err != nil {
@@ -269,7 +261,7 @@ func obstacle(what, path string, no error) error {
 		return leave{what + " is read-only", "Run `chmod u+w " + quote(path) + "`"}
 	case no == unix.EROFS:
 		return leave{what + " is on a volume that takes no changes", "Make that volume writable"}
-	case no == unix.EPERM: // as in the sandbox of an agent
+	case no == unix.EPERM:
 		return leave{what + " is closed to this process", "Run the same command in a terminal of your own"}
 	}
 	return leave{what + " has an access list that forbids the change", "Run `chmod -N " + quote(path) + "`, which removes the list"}

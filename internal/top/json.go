@@ -15,47 +15,44 @@ import (
 	"github.com/Junnyyy/himem/internal/words"
 )
 
-// document is the answer to `himem status --json`. It is a promise to other programs, so it is
-// apart from state.State, which the daemon may change. Fields may be added. A change to what a
-// field means raises Version.
-//
-// Times are RFC 3339 and durations are seconds. A null means that himem does not know.
-// The lists are never null.
+// The himem status --json schema allows new fields. Changing a field's
+// meaning requires a new version. Times use RFC 3339 and durations use
+// seconds. Unknown values are null. Lists are always arrays.
 type document struct {
 	Version   int        `json:"version"`
-	Current   bool       `json:"current"`    // false when the state is over 90 s old; the lists then hold what himem last saw, ended or not
-	UpdatedAt *time.Time `json:"updated_at"` // null when himem has never scheduled a command
-	Machine   *machine   `json:"machine"`    // null unless current
-	Waiting   []waiting  `json:"waiting"`    // in queue order, which can change
-	Running   []running  `json:"running"`    // asked for first, first
+	Current   bool       `json:"current"`    // false after 90 seconds, when the lists may be stale
+	UpdatedAt *time.Time `json:"updated_at"` // null before the first snapshot
+	Machine   *machine   `json:"machine"`    // null for stale snapshots
+	Waiting   []waiting  `json:"waiting"`    // current queue order
+	Running   []running  `json:"running"`    // oldest queue position first, including retries
 	Recent    []recent   `json:"recent"`     // newest first
 }
 
 type machine struct {
 	CPUs        int         `json:"cpus"`
 	Memory      sched.Bytes `json:"memory_bytes"`
-	Free        sched.Bytes `json:"free_bytes"`     // without compressing: free and purgeable pages, and half of the file cache while pressure is normal
-	Expected    sched.Bytes `json:"expected_bytes"` // what running commands have yet to take
-	Room        sched.Bytes `json:"room_bytes"`     // what a new command may take; negative when overcommitted
-	MemoryShort bool        `json:"memory_short"`   // stops new starts, unlike a pressure warning alone
-	Hot         bool        `json:"hot"`            // stops new starts, unlike the thermal level heavy
+	Free        sched.Bytes `json:"free_bytes"`     // free, speculative and purgeable pages, plus half the remaining file cache at normal pressure
+	Expected    sched.Bytes `json:"expected_bytes"` // additional memory running commands may use
+	Room        sched.Bytes `json:"room_bytes"`     // negative when overcommitted
+	MemoryShort bool        `json:"memory_short"`   // critical pressure or a warning with heavy swap activity
+	Hot         bool        `json:"hot"`            // trapping or sleeping
 	Pressure    *string     `json:"pressure"`       // normal, warning, critical
 	Thermal     *string     `json:"thermal"`        // nominal, moderate, heavy, trapping, sleeping
 }
 
 type command struct {
 	PID     int    `json:"pid"`
-	Command string `json:"command"` // the tool and its plain words before the first flag or URL
+	Command string `json:"command"` // leading words up to the first flag or URL
 	Folder  string `json:"folder"`
 	Agent   string `json:"agent"`
 }
 
 type waiting struct {
 	command
-	Session        string       `json:"session"` // equal for commands of one agent and its subagents
+	Session        string       `json:"session"` // shared by an agent and its subagents
 	SubmittedAt    time.Time    `json:"submitted_at"`
-	Starting       bool         `json:"starting"` // told to start, and about to
-	Reason         sched.Reason `json:"reason"`   // memory, apps, size, cores, hot, short, behind, turn; others when starting; expect new ones
+	Starting       bool         `json:"starting"` // the daemon granted a start
+	Reason         sched.Reason `json:"reason"`   // see sched.Reasons, which may grow
 	ExpectedStart  *time.Time   `json:"expected_start_at"`
 	ExpectedMemory sched.Bytes  `json:"expected_memory_bytes"`
 }
@@ -63,10 +60,10 @@ type waiting struct {
 type running struct {
 	command
 	Session        string      `json:"session"`
-	Unscheduled    bool        `json:"unscheduled"` // himem did not admit it, and expects nothing of it
+	Unscheduled    bool        `json:"unscheduled"` // ran without admission
 	SubmittedAt    time.Time   `json:"submitted_at"`
 	StartedAt      time.Time   `json:"started_at"`
-	Progress       pace        `json:"progress"` // working, slow (other work holds the processor), idle, elsewhere (in a process that himem does not see)
+	Progress       pace        `json:"progress"` // working, slow, idle or elsewhere (work outside the observed tree)
 	ProgressAt     time.Time   `json:"progress_at"`
 	Cores          float64     `json:"cores"`
 	Memory         sched.Bytes `json:"memory_bytes"`
@@ -79,12 +76,11 @@ type recent struct {
 	SubmittedAt time.Time   `json:"submitted_at"`
 	StartedAt   *time.Time  `json:"started_at"` // null when it never ran
 	EndedAt     time.Time   `json:"ended_at"`
-	Exit        *int        `json:"exit"` // exit code, or 128 plus the signal; null when it never ran or himem missed it
+	Exit        *int        `json:"exit"` // exit code or 128 plus signal, null if unknown
 	Peak        sched.Bytes `json:"peak_memory_bytes"`
 	Unscheduled bool        `json:"unscheduled"`
 }
 
-// known turns the state's zero values for "unknown" into null.
 func known[T comparable](v T) *T {
 	if v == *new(T) {
 		return nil
@@ -121,16 +117,15 @@ func writeJSON(out io.Writer, s state.State, now time.Time) error {
 	if err != nil {
 		return err
 	}
-	_, err = out.Write(append(harmless(data), '\n'))
+	_, err = out.Write(append(terminalJSON(data), '\n'))
 	return err
 }
 
-// harmless escapes what a terminal or Codex could misread. The values stay the same. It is the
-// second letter of a phrase that is escaped, since the first can belong to an escape already.
-func harmless(data []byte) []byte {
-	data = words.Denial.ReplaceAllFunc(data, func(phrase []byte) []byte {
+func terminalJSON(data []byte) []byte {
+	escapeSecondByte := func(phrase []byte) []byte {
 		return fmt.Appendf(nil, `%c\u%04x%s`, phrase[0], phrase[1], phrase[2:])
-	})
+	}
+	data = words.Denial.ReplaceAllFunc(data, escapeSecondByte)
 	var out []byte
 	for _, r := range string(data) {
 		if r < 0x80 || unicode.IsGraphic(r) {

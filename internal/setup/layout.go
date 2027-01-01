@@ -19,8 +19,6 @@ type own struct {
 	mode fs.FileMode
 }
 
-// What himem has in ~/.himem besides the shims and the replies in run. Install makes the folders
-// and then the files, in this order.
 var (
 	ownFolders = []own{{".", folder}, {"run", folder}, {"bin", folder}}
 	ownFiles   = []own{{"queue", 0o600}, {"daemon.lock", 0o600}, {"bell", pipe}, {"bin/himem", 0o755}, {"path.zsh", 0o600}, {"path", 0o600}}
@@ -28,11 +26,10 @@ var (
 )
 
 var (
-	temporary = regexp.MustCompile(`\.himem-[0-9]{1,10}$`) // a file on its way to its name
+	temporary = regexp.MustCompile(`\.himem-[0-9]{1,10}$`)
 	reply     = regexp.MustCompile(`^run/[0-9]+$`)
 )
 
-// made reports whether himem or its daemon puts an entry with this name and type in ~/.himem.
 func (c Config) made(name string, kind fs.FileMode) bool {
 	if kind == fs.ModeSymlink {
 		dir, tool := filepath.Split(name)
@@ -50,8 +47,6 @@ func isShim(path string) bool {
 	return err == nil && target == "himem"
 }
 
-// managed is every managed tool this Mac has. A shim for a missing tool would make scripts
-// believe the tool is there.
 func (c Config) managed() []string {
 	return slices.DeleteFunc(slices.Clone(c.Tools), func(tool string) bool { _, ok := c.find(tool); return !ok })
 }
@@ -60,8 +55,6 @@ func notOurs(path string) error {
 	return fmt.Errorf("%s is not what himem made. Move it away and run this again", path)
 }
 
-// sweep empties a folder of what himem made, apart from the record, and returns the rest. It
-// goes by name and type, so it never follows a link.
 func (c Config) sweep(dir string) (left []string, err error) {
 	entries, err := os.ReadDir(c.at(dir))
 	if err != nil {

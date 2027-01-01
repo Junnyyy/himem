@@ -26,18 +26,17 @@ var (
 	afternoon = time.Date(2026, 12, 29, 15, 0, 0, 0, paris)
 )
 
-func alone(t *testing.T) {
-	t.Helper()
+func TestMain(m *testing.M) {
 	for _, name := range []string{"GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_PREFIX"} {
-		t.Setenv(name, "")
 		os.Unsetenv(name)
 	}
-	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
-	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
+	os.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
+	os.Setenv("GIT_CONFIG_NOSYSTEM", "1")
 	for _, who := range []string{"AUTHOR", "COMMITTER"} {
-		t.Setenv("GIT_"+who+"_NAME", "Test")
-		t.Setenv("GIT_"+who+"_EMAIL", "test@example.com")
+		os.Setenv("GIT_"+who+"_NAME", "Test")
+		os.Setenv("GIT_"+who+"_EMAIL", "test@example.com")
 	}
+	os.Exit(m.Run())
 }
 
 func git(t *testing.T, repo string, args ...string) string {
@@ -51,7 +50,6 @@ func git(t *testing.T, repo string, args ...string) string {
 
 func clone(t *testing.T) string {
 	t.Helper()
-	alone(t)
 	repo := t.TempDir()
 	git(t, repo, "init", "-q", "-b", "main", "--template=")
 	if err := os.CopyFS(filepath.Join(repo, ".githooks"), os.DirFS("../../.githooks")); err != nil {

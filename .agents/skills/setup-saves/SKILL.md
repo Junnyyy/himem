@@ -60,7 +60,7 @@ All paths below are under `internal/setup`.
 | `claude.go` | `currentHooks`, `addHooks`, `cutHooks` |
 | `install_test.go` | `newMac`, `mac.launchctl`, `mac.age`, `older` |
 
-If a call moves or splits, update the overlay and the control writes to match the code. Compare the operations even if the count holds. One new call can hide one missing call. Update each `minPositions` only after accounting for every changed position. Change the property only if [the promise](../../../docs/design.md#editing-a-persons-files) changes intentionally.
+If a call moves or splits, update the overlay and the control writes to match the code. Compare the operations even if the count holds. One new call can hide one missing call. Update each `minPositions` only after accounting for every changed position. Change the property only if [the promise](../../../docs/design.md#editing-settings) changes intentionally.
 
 To test the check, use a scratch copy. Replace `unix.RENAME_EXCL` with `0` in `swap` and rerun the command. Look for a new loss in `install/initially_absent` just before `unix.RenamexNp`. At the sync commit, this change raised the loss count to 10. Drop the scratch change and confirm the original failures return.
 

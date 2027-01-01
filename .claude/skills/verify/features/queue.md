@@ -1,39 +1,37 @@
 # Queue
 
-A heavy command of an agent starts at once when there is room. Otherwise it waits, says so on stderr, and starts by itself. It then behaves as it would without himem.
+A queued command reports its wait on stderr, starts automatically, and returns the tool's exit status.
 
 ## Sub-features
 
-- `queue-none`: a command that need not wait adds nothing to its output.
-- `queue-wait`: a waiting command says why, when it is expected to start, and that it is safe to stop.
-- `queue-start`: it starts when there is room, says so first, and keeps its own output and exit code.
-- `queue-turns`: a session with one command does not wait behind all commands of a busy session.
-- `queue-stop`: a command that is stopped while it waits never ran, and says so.
-- `queue-pipe`: a command whose stderr goes into a pipe with its stdout stays silent.
-- `queue-crash`: waiting commands survive the death of the daemon.
+- `queue-none` checks output with no wait.
+- `queue-wait` checks the position, reason, expected start, and cancellation advice.
+- `queue-start` checks the start notice, output, and exit status.
+- `queue-turns` checks how sessions share the queue.
+- `queue-stop` checks cancellation before launch.
+- `queue-pipe` checks a merged stdout and stderr pipe.
+- `queue-crash` checks recovery after the daemon exits.
 
 ## How to get to it (user POV)
 
-- An agent runs a heavy command, such as `make`, `cargo test`, or `npm run build`. There is nothing to call first.
+Run a heavy command such as `make`, `cargo test`, or `npm run build` in an agent session.
 
 ## Driving it with the lab
 
-Preconditions: a new lab.
-
-- **No wait.** Run `$LAB run codex 'make quick-free'`. Stdout is `quick-free ran`, there is no stderr, and the exit is 0.
-- **Fill the Mac.** Run `$LAB start codex 'make hold'`. It is `not ended yet`, without a notice.
-- **Wait.** Run `$LAB start codex 'make fail-one & make quick-two & make quick-three & wait'`. Stderr has `NOT STARTED YET` three times, each with a position, a reason, and `Expected start`.
-- **Turns.** Run `$LAB start claude 'make quick-other'`. It says `position 2 of 4`, although it came last.
-- **Silent pipe.** Run `$LAB start codex 'make quick-piped 2>&1 | cat'`. It shows no output. `$LAB run person '~/.himem/bin/himem status'` lists `make quick-piped` under `WAITING`.
-- **Stop.** Run `$LAB run codex 'make quick-stopped & sleep 2; kill $!; wait $!; echo "status $?"'`. Stdout is `status 143`, without `quick-stopped ran`. Stderr says ``stopped while still queued. `make quick-stopped` never started``.
-- **Time limit.** Run `$LAB run codex 'perl -e "alarm 2; exec @ARGV" make quick-limit; echo "status $?"'`. It ends in the same way, with `status 142`.
-- **Crash.** Run `$LAB run person 'job=gui/$(id -u)/dev.himem.lab.NAME; launchctl print $job | grep "pid ="; launchctl kill SIGKILL $job; sleep 3; launchctl print $job | grep "pid ="; ~/.himem/bin/himem status'`. The two process numbers differ, so launchd started a new daemon. All five commands still wait, and `make hold` still runs.
-- **Start.** Run `$LAB run person 'rm holding'`, then `$LAB wait RUN` for each started run. Stderr has a line with `starting` for each command that gave a notice, before its own output. Each `ran` line is there once, and `make fail-one` printed `fail-one went wrong`. The silent pipe holds only `quick-piped ran`. The run with three commands ends with 0, because `wait` hides their exit codes.
-- **Proof.** Run `$LAB run person '~/.himem/bin/himem status'`. `FINISHED` lists each command of this journey once, with the time that it waited. `make fail-one` has `exit 2`, and the two that you stopped have `never ran`. A second `make hold` and `make quick-first` are from `up`.
+1. Run `$LAB run codex 'make quick-free'`. Expect `quick-free ran`, empty stderr, and exit 0.
+2. Run `$LAB start codex 'make hold'`. Expect `not ended yet` without a notice.
+3. Run `$LAB start codex 'make fail-one & make quick-two & make quick-three & wait'`. Expect three `NOT STARTED YET` notices, each with a position, a reason, and `Expected start`.
+4. Run `$LAB start claude 'make quick-other'`. The last arrival should get `position 2 of 4`.
+5. Run `$LAB start codex 'make quick-piped 2>&1 | cat'`. Expect no command output. Run `$LAB run person '~/.himem/bin/himem status'` and find `make quick-piped` under `WAITING`.
+6. Run `$LAB run codex 'make quick-stopped & sleep 2; kill $!; wait $!; echo "status $?"'`. Expect `status 143` and `stopped while still queued`. There should be no `quick-stopped ran` line.
+7. Run `$LAB run codex 'perl -e "alarm 2; exec @ARGV" make quick-limit; echo "status $?"'`. Expect the same cancellation notice and `status 142`.
+8. Substitute your lab name for `NAME` before running `$LAB run person 'job=gui/$(id -u)/dev.himem.lab.NAME; launchctl print $job | grep "pid ="; launchctl kill SIGKILL $job; sleep 3; launchctl print $job | grep "pid ="; ~/.himem/bin/himem status'`. Expect a different daemon PID, five waiting commands, and `make hold` still running.
+9. Run `$LAB run person 'rm holding'`, then `$LAB wait RUN` for each started run. Each command that gave a notice should print `starting` before its own output. Check for one `ran` line per successful target and one `fail-one went wrong`. The pipe should contain only `quick-piped ran`.
+10. Run `$LAB run person '~/.himem/bin/himem status'`. Check each command's row under `FINISHED`. Expect `exit 2` for `make fail-one` and `never ran` for both `make quick-stopped` and `make quick-limit`.
 
 ## Gotchas
 
-- After a crash, each waiting command prints its first notice again.
-- `make` turns the exit code 23 of the recipe into its own 2.
-- The expected start is about 10 minutes away, because `up` taught himem that `make hold` takes that long.
-- If memory is short on the Mac, `make quick-free` prints a line that says so. That is correct, and `queue-none` cannot be shown then.
+- If the Mac is short of memory, the first step can print a warning. Report `queue-none` as unverified in that case.
+- `up` ran `make hold` and `make quick-first` and set the duration estimate for `hold` to ten minutes.
+- After a daemon restart, waiting commands repeat their first notice.
+- The failed recipe exits with 23. `make` returns 2, and the final `wait` in the three-command run returns 0.

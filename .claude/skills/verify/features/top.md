@@ -1,36 +1,35 @@
 # Top
 
-`himem top` shows a person who has the memory, what runs, and what waits, on a live screen.
+Check the live queue, keyboard controls, and terminal state after `himem top` exits.
 
 ## Sub-features
 
-- `top-queue`: it shows running and waiting commands, and when each one starts.
-- `top-live`: the screen follows the queue without a key.
-- `top-help`: `?` and `h` open and close the help, and Escape closes it.
-- `top-small`: a small window leaves things out instead of breaking lines.
-- `top-leave`: `q` and Ctrl-C end it, and the terminal is as it was.
-- `top-no-terminal`: without a terminal it says what to use instead.
+- `top-queue` shows running and waiting commands and expected start times.
+- `top-live` refreshes the screen without a keypress.
+- `top-help` toggles help with `?` and `h`. Escape closes it.
+- `top-small` fits the available rows and columns.
+- `top-leave` restores the terminal on `q` and Ctrl-C.
+- `top-no-terminal` suggests a command that works without a terminal.
 
 ## How to get to it (user POV)
 
-- A person runs `~/.himem/bin/himem top` in a terminal.
+Run `~/.himem/bin/himem top` in a terminal.
 
 ## Driving it with the lab
 
-Preconditions: a new lab.
+1. Run `$LAB top 100x24 'q'`. Expect `Idle` or `The Mac is fine`. The output should end with `The terminal is as it was.` and `himem top ended, exit 0`.
+2. Run `$LAB start codex 'make hold'`, then `$LAB start claude 'make quick-shown'`.
+3. Run `$LAB top 100x24 '??h\x1bq'`. Look for `make hold` under `Running` and `make quick-shown` with `starts in` under `Waiting`. The first `?` opens `What this shows`. The second returns to the queue. Check that `h` opens help and Escape closes it.
+4. Run `$LAB top 100x24 '\x03'`. Expect exit 0 and a restored terminal.
+5. Run `$LAB top 40x12 'q'`. Check that `make hold` still appears and each row fits in 40 columns.
+6. Run `$LAB top 100x24 'xxxxxxxxq' & pid=$!; sleep 2; $LAB run person 'rm holding'; wait "$pid"`. Each `x` captures a screen about 0.7 seconds later without changing the view. Look for `make hold` and `make quick-shown` in the first frames and `Nothing is running or waiting.` in the last one. Run `$LAB wait RUN` for each command to confirm both ran.
+7. Run `$LAB run codex 'himem top'`. Expect `himem status` on stderr and exit 1.
 
-- **Idle.** Run `$LAB top 100x24 'q'`. The first line says `Idle` or `The Mac is fine`. The last lines are `The terminal is as it was.` and `himem top ended, exit 0`.
-- **Queue.** Run `$LAB start codex 'make hold'`, `$LAB start claude 'make quick-shown'`, then `$LAB top 100x24 '??h\x1bq'`. `Running` has `make hold`, and `Waiting` has `make quick-shown` with `starts in`. After the first `?` the screen is titled `What this shows`, and after the second one the queue is back. `h` opens the help again, and Escape closes it.
-- **Ctrl-C.** Run `$LAB top 100x24 '\x03'`. It ends with exit 0, and the terminal is as it was.
-- **Small.** Run `$LAB top 40x12 'q'`. No line is longer than 40 characters, and `make hold` is still there.
-- **Live.** Run `($LAB top 100x24 'xxxxxxxxq' &); sleep 2; $LAB run person 'rm holding'; sleep 7`. The key `x` does nothing, so each one is a look at the screen about 0.7 s later. `make hold` is in the first screens and gone from the last ones. `make quick-shown` leaves `Waiting`, because it ran.
-- **No terminal.** Run `$LAB run codex 'himem top'`. Stderr names `himem status`, and the exit is 1.
-- **Proof.** Quote the screens of **Queue** and **Live** from `screens` in the evidence. After a change of colours, also follow `internal/top/AGENTS.md`, because `screens` leaves the colours out.
+Quote the queue and live updates from `screens`. For colour changes, also follow the [dashboard checks](../../../../internal/top/AGENTS.md).
 
 ## Gotchas
 
-- The first line says `Running commands may need N GB more than is free`, in yellow, while `make hold` runs. The lab causes that, not a fault.
-- The lab draws each character one cell wide. For wide characters, such as Chinese, use a real terminal.
-- `$LAB top` reports a control code that it does not know and exits with 1. If you added one to `internal/top`, teach it to `screen` in `tools/lab/top.go`.
-- An arrow, such as `\x1b[A`, is one key. Escape and then `[` is therefore not possible.
-- If the keys do not end `himem top`, the lab closes it and says so.
+- The lab's high estimate for `make hold` can trigger a yellow memory warning.
+- The lab treats each character as one cell. Check wide characters in a real terminal.
+- The lab treats `\x1b[A` as one arrow key. It closes the dashboard if the keys leave it open.
+- An unknown terminal control code makes `$LAB top` exit 1. If you added a code, update `screen` in [the lab](../../../../tools/lab/top.go).

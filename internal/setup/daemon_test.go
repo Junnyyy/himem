@@ -15,7 +15,7 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// The test binary stands in for the daemon: locks belong to a process, so it must be another one.
+// Testing a process-owned lock requires a second process.
 func TestMain(m *testing.M) {
 	if root := os.Getenv("HIMEM_TEST_DAEMON"); root != "" {
 		fakeDaemon(root, os.Getenv("HIMEM_TEST_LOCK"))
@@ -80,7 +80,6 @@ func TestUninstallFreesAWaitingCommand(t *testing.T) {
 			daemon := startDaemon(t, m, kind)
 			m.onBootout = func() { _ = daemon.Process.Signal(syscall.SIGTERM) }
 
-			// The caller reads until the daemon goes away, then looks at what is left.
 			caller := exec.Command("/bin/sh", "-c", `exec 3< "$1/run/811"; read line <&3; echo "$line"; cat <&3; echo end`, "sh", m.at())
 			out, err := caller.StdoutPipe()
 			if err != nil {
