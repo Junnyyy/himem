@@ -7,7 +7,6 @@ import (
 	"time"
 )
 
-// A job in these tests needs 3 GiB and 2 cores unless an option says otherwise.
 type option func(*Job)
 
 func waits(pid int, waited time.Duration, opts ...option) Job {
@@ -18,7 +17,6 @@ func waits(pid int, waited time.Duration, opts ...option) Job {
 	return j
 }
 
-// runs is a job that is busy now and has grown to the end.
 func runs(pid int, age time.Duration, opts ...option) Job {
 	j := Job{PID: pid, Submitted: now.Add(-age), Started: now.Add(-age), GrewAt: now, ProgressAt: now,
 		Demand: 2, Footprint: GiB, Estimate: Estimate{Memory: 3 * GiB, Cores: 2}}
@@ -38,7 +36,6 @@ func demands(n float64) option         { return func(j *Job) { j.Demand = n } }
 func grew(ago time.Duration) option    { return func(j *Job) { j.GrewAt = now.Add(-ago) } }
 func stopped(ago time.Duration) option { return func(j *Job) { j.ProgressAt = now.Add(-ago) } }
 
-// usually sets the run times on record. The usual one is the middle one.
 func usually(times ...time.Duration) option {
 	return func(j *Job) {
 		j.Estimate.Duration = times[len(times)/2]
@@ -46,10 +43,8 @@ func usually(times ...time.Duration) option {
 	}
 }
 
-// often is a run time that five runs agree on.
 func often(d time.Duration) option { return usually(d, d, d, d, d) }
 
-// small is a job that himem knows to need 100 MiB and one core.
 func small(j *Job) {
 	j.High, j.Footprint = 100*MiB, 0
 	j.Estimate = Estimate{Memory: 110 * MiB, Cores: 1, Duration: 2 * time.Second}
@@ -72,9 +67,8 @@ func TestRules(t *testing.T) {
 		name string
 		m    Machine
 		jobs jobs
-		want []Decision // Start and Reason only
+		want []Decision
 	}{
-		// Rule 1.
 		{"starts while it fits", air, jobs{waits(1, 0), waits(2, 0, needs(GiB))},
 			verdicts(started(Fits), started(Fits))},
 		{"memory that a running job has yet to use is taken", air, jobs{runs(1, 5*time.Second, holds(0)), waits(2, 0)},
@@ -98,7 +92,6 @@ func TestRules(t *testing.T) {
 		{"jobs are the reason when they hold enough", withFree(air, 2*GiB), jobs{runs(1, time.Minute, holds(2*GiB)), waits(2, 0)},
 			verdicts(queued(NeedsMemory))},
 
-		// Rule 2.
 		{"alone starts whatever its size and the pressure", short(withFree(air, 0)), jobs{waits(1, 0, needs(30*GiB)), waits(2, 0, needs(MiB))},
 			verdicts(started(Alone), queued(MemoryShort))},
 		{"a job without progress for 15 s has no claim and blocks nobody", air, jobs{runs(1, time.Minute, holds(0), stopped(15*time.Second)), waits(2, 0, needs(9*GiB))},
@@ -118,7 +111,6 @@ func TestRules(t *testing.T) {
 		{"astra: a light watcher blocks nobody once its claim is gone", short(air), jobs{runs(1, 2*time.Minute, grew(2*time.Minute), demands(0.3)), waits(2, 0)},
 			verdicts(started(Settled))},
 
-		// Rule 3.
 		{"small starts past a blocked head", short(air), jobs{runs(1, time.Minute), waits(2, time.Hour), waits(3, 0, small)},
 			verdicts(queued(MemoryShort), started(Small))},
 		{"the small lane holds RAM/64", short(air), jobs{runs(1, time.Minute), waits(2, 0, small), waits(3, 0, small), waits(4, 0, small)},
@@ -136,7 +128,6 @@ func TestRules(t *testing.T) {
 		{"astra: nor do they block it when memory is short", short(air), jobs{runs(1, time.Second, small), waits(2, 0)},
 			verdicts(started(Settled))},
 
-		// Rule 4. The head needs 4 GiB and waits for job 1, which ends in 2 minutes or is unknown.
 		{"a job that ends before the head can start passes", air, jobs{runs(1, time.Minute, often(3*time.Minute)), waits(2, time.Hour, needs(4*GiB)), waits(3, 0, needs(GiB), usually(time.Second, 96*time.Second))},
 			verdicts(queued(NeedsMemory), started(Early))},
 		{"judged by its longest run with a quarter on top", air, jobs{runs(1, time.Minute, often(3*time.Minute)), waits(2, 0, needs(4*GiB)), waits(3, 0, needs(GiB), usually(97*time.Second, time.Second, time.Second))},
@@ -154,7 +145,6 @@ func TestRules(t *testing.T) {
 		{"a job behind the head that does not fit names its own reason", air, jobs{runs(1, time.Minute, demands(14)), waits(2, 0, needs(4*GiB)), waits(3, 0, needs(GiB))},
 			verdicts(queued(NeedsMemory), queued(NeedsCores))},
 
-		// Claims.
 		{"attack-fable 5: a light unknown command gives its claim back after 2 minutes", air, jobs{runs(1, 2*time.Minute, grew(2*time.Minute), holds(200*MiB), demands(0.5)), waits(2, 0)},
 			verdicts(started(Fits))},
 		{"a busy one keeps it, because a link step may come", air, jobs{runs(1, 5*time.Minute, grew(5*time.Minute), holds(200*MiB)), waits(2, 0)},

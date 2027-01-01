@@ -25,7 +25,6 @@ func TestStatus(t *testing.T) {
 	}
 }
 
-// page checks what must hold for every text that an agent reads.
 func page(t *testing.T, name, text string) {
 	t.Helper()
 	for line := range strings.Lines(text) {
@@ -37,7 +36,6 @@ func page(t *testing.T, name, text string) {
 		t.Errorf("%s holds a control code", name)
 	}
 	// Codex takes a failed command whose output holds one of these for a blocked one.
-	// internal/setup checks its own text for the same list.
 	if phrase := words.Denial.FindString(text); phrase != "" {
 		t.Errorf("%s holds %q", name, phrase)
 	}
@@ -122,7 +120,6 @@ func TestExpectedStart(t *testing.T) {
 	}
 }
 
-// A newer daemon can send a reason that this version does not know. It must not get a cause.
 func TestUnknownReason(t *testing.T) {
 	s := example(t, "typical")
 	s.Jobs = s.Jobs[len(s.Jobs)-1:]
@@ -137,7 +134,6 @@ func TestUnknownReason(t *testing.T) {
 	}
 }
 
-// A folder can have any name. The text must stay harmless, and JSON must keep the name.
 func TestFolderNamesThatMislead(t *testing.T) {
 	s := example(t, "typical")
 	for _, folder := range []string{

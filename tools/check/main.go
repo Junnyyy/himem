@@ -1,5 +1,3 @@
-// Command check runs what a commit of himem has to pass. The ci workflow runs the same.
-// With no arguments it runs both suites and prints details only on failure.
 package main
 
 import (
@@ -28,7 +26,6 @@ var raceSteps = []step{
 }
 
 var fullSteps = []step{
-	// The simulation is slow under the race detector, and has no shared state.
 	{name: "all tests", command: "go test -count=1 ./..."},
 }
 

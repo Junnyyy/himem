@@ -1,6 +1,3 @@
-// Package top shows what himem is doing: as text for agents, as JSON for programs, and as a
-// dashboard for the person. It only reads the files of the daemon, so it works where nothing else
-// is allowed.
 package top
 
 import (
@@ -20,7 +17,6 @@ import (
 	"github.com/Junnyyy/himem/internal/words"
 )
 
-// These two are ordinary answers. Every other error means that there is no answer.
 var (
 	errAbsent = errors.New("himem is not set up for this user: ~/.himem does not exist. Commands start at once, without a queue.")
 	errUnused = errors.New("himem has not scheduled a command yet. It starts by itself with the first heavy command of an agent.")
@@ -43,8 +39,6 @@ func load(dir string) ([]byte, error) {
 	return nil, errUnused
 }
 
-// parse is the boundary: what it returns is safe to draw and to divide by. Only the folders are
-// as the daemon wrote them, because place compares them with real ones.
 func parse(data []byte) (state.State, error) {
 	var s state.State
 	var format struct{ Version int }
@@ -67,14 +61,11 @@ func parse(data []byte) (state.State, error) {
 	return s, nil
 }
 
-// view is the state as a person or an agent should read it.
 type view struct {
 	state.State
-	ended int // jobs that a stale state holds, and whose own process has ended since
+	ended int
 }
 
-// see leaves the jobs of a stale state out when their own process has ended. It counts them,
-// because a job can outlive that process.
 func see(s state.State, now time.Time) view {
 	if !s.Stale(now) {
 		return view{State: s}
@@ -87,7 +78,6 @@ func see(s state.State, now time.Time) view {
 	return view{s, all - len(s.Jobs)}
 }
 
-// observe is one look at state.json.
 func observe(dir string) (state.State, error) {
 	data, err := load(dir)
 	if err != nil {
@@ -96,8 +86,6 @@ func observe(dir string) (state.State, error) {
 	return parse(data)
 }
 
-// split puts the waiting jobs in queue order. The state holds them in order of arrival, but
-// sessions take turns.
 func split(jobs []state.Job) (waiting, running []state.Job) {
 	for _, j := range jobs {
 		if j.Waiting() {
@@ -111,7 +99,7 @@ func split(jobs []state.Job) (waiting, running []state.Job) {
 }
 
 func rank(j state.Job) int {
-	if j.Decision.Position == 0 && !j.Decision.Start { // no decision yet
+	if j.Decision.Position == 0 && !j.Decision.Start {
 		return math.MaxInt
 	}
 	return j.Decision.Position
@@ -121,12 +109,11 @@ type pace string
 
 const (
 	working   pace = "working"
-	slow      pace = "slow" // ready to run, but other work holds the processor
+	slow      pace = "slow"
 	idle      pace = "idle"
-	elsewhere pace = "elsewhere" // a process that himem did not start does the work, such as Docker's
+	elsewhere pace = "elsewhere"
 )
 
-// paceOf uses the daemon's own window of 15 s. since is when an idle job last made progress.
 func paceOf(j state.Job, updated time.Time) (p pace, since time.Time) {
 	since = j.Started
 	if j.ProgressAt.After(since) {
@@ -143,8 +130,6 @@ func paceOf(j state.Job, updated time.Time) (p pace, since time.Time) {
 	return working, since
 }
 
-// expected is memory that running jobs have yet to take. The daemon publishes only the room that
-// is left after it, so this is the difference from the room of a Mac without jobs.
 func expected(s state.State) sched.Bytes {
 	return max(0, sched.Room(sched.Snapshot{Machine: s.Machine})-s.ForAgents)
 }

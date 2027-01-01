@@ -19,7 +19,7 @@ const longestRedraw = 700 * time.Millisecond
 
 var oneKey = regexp.MustCompile(`(?s)\x1b\[[0-?]*[ -/]*[@-~]|\x1bO.|.`)
 
-// top shows himem top on a terminal that script(1) makes, because a command of an agent has none.
+// Agent commands lack a terminal, so script(1) supplies one.
 func (l lab) top(size, keys string) error {
 	var columns, rows int
 	if _, err := fmt.Sscanf(size, "%dx%d", &columns, &rows); err != nil || columns < 1 || rows < 1 {

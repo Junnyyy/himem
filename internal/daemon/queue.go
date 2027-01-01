@@ -65,7 +65,6 @@ func (s *server) finish(j *job, now time.Time) {
 	if now.Equal(j.end) {
 		j.log = j.logAtEnd
 	}
-	// What himem did not watch can raise a record, and must not lower it.
 	unseen := !j.samples.last.IsZero() && now.Sub(j.samples.last) > 2*often
 	j.log.Incomplete = j.samples.missed || unseen
 	run := j.outcome(now, unseen, s.machine.Machine)
@@ -128,7 +127,7 @@ func (s *server) advance(now time.Time, r mac.Reading) error {
 		}
 		return cmp.Compare(a.PID, b.PID)
 	})
-	granted := s.schedule(now, list)
+	pendingGrants := s.schedule(now, list)
 	running := len(s.roots())
 	for _, j := range list {
 		if j.Waiting() {
@@ -140,8 +139,7 @@ func (s *server) advance(now time.Time, r mac.Reading) error {
 		j.logReading(r)
 	}
 	s.publish(now, list)
-	for _, g := range granted {
-		// When the caller cannot take it, it rings again and is told to run.
+	for _, g := range pendingGrants {
 		if !s.send(g.pid, g.text) {
 			s.closeReply(g.pid)
 		}
@@ -180,8 +178,7 @@ func (s *server) sample(now time.Time) error {
 		j.logReading(s.machine.last)
 		tree := trees[j.id()]
 		if j.exited {
-			// A snapshot can straddle reparenting. An admitted child still
-			// belongs to this job even while its parent link is unavailable.
+			// Reparenting can leave a gap in the process tree during a snapshot.
 			for pid, id := range j.children {
 				if slices.ContainsFunc(tree, func(u mac.Usage) bool { return u.ID == id.ID }) {
 					continue
@@ -236,11 +233,9 @@ func (s *server) sample(now time.Time) error {
 	return nil
 }
 
-// leftovers ends a job whose own process has ended. Build tools leave idle helpers behind, which
-// hold nothing back. A build in the background gets the same time as any other job.
 func (s *server) leftovers(j *job, now time.Time) {
 	switch {
-	case j.end.IsZero(): // this interval still holds work of the command itself
+	case j.end.IsZero():
 		j.end, j.logAtEnd = now, j.log
 	case j.samples.busy || j.Delegates:
 		j.end, j.logAtEnd, j.lives = now, j.log, true
@@ -283,7 +278,6 @@ func (s *server) snapshot(now time.Time, list []*job) sched.Snapshot {
 	return snap
 }
 
-// placed is the job as the scheduler sees it, with the place that a retry keeps.
 func (j *job) placed() sched.Job {
 	placed := j.Job.Job
 	placed.Submitted = j.Place
@@ -295,9 +289,7 @@ type grant struct {
 	text string
 }
 
-// schedule decides, and tells the callers that wait. The caller of schedule publishes the state
-// before it sends the grants, so a daemon that dies in between leaves no job that nobody knows.
-func (s *server) schedule(now time.Time, list []*job) (granted []grant) {
+func (s *server) schedule(now time.Time, list []*job) (pendingGrants []grant) {
 	snap := s.snapshot(now, list)
 	s.turns.Observe(snap)
 	snap.Turns = s.turns
@@ -320,7 +312,7 @@ func (s *server) schedule(now time.Time, list []*job) (granted []grant) {
 			if line != "" {
 				reply = "say " + line + "\n" + reply
 			}
-			granted = append(granted, grant{j.PID, reply})
+			pendingGrants = append(pendingGrants, grant{j.PID, reply})
 			s.turns.Start(s.machine.Machine, j.placed(), d)
 			j.Started, j.GrewAt, j.ProgressAt = now, now, now
 			j.samples.freeAtNormal = s.machine.last.FreeAtNormal
@@ -344,7 +336,7 @@ func (s *server) schedule(now time.Time, list []*job) (granted []grant) {
 	if count > 0 && s.next.After(now.Add(often)) {
 		s.next = now.Add(often)
 	}
-	return granted
+	return pendingGrants
 }
 
 func (s *server) publish(now time.Time, list []*job) {
@@ -356,7 +348,7 @@ func (s *server) publish(now time.Time, list []*job) {
 	for _, j := range list {
 		out.Jobs = append(out.Jobs, j.Job)
 	}
-	_ = replace(s.root+"/state.json", out) // a full disk must not keep commands waiting
+	_ = replace(s.root+"/state.json", out)
 }
 
 func (s *server) restore() {
@@ -374,14 +366,13 @@ func (s *server) restore() {
 		if err != nil || u.Start != old.ProcessStart || old.PID <= 1 || mac.Watch(s.kq, old.PID) != nil {
 			continue
 		}
-		// The clock can have gone back since. A time in the future would count as progress.
+		// A clock change can put the last progress timestamp in the future.
 		for _, at := range []*time.Time{&old.Submitted, &old.Place, &old.Started, &old.GrewAt, &old.ProgressAt} {
 			if at.After(now) {
 				*at = now
 			}
 		}
 		j := &job{Job: old, notice: old.Submitted.Add(time.Second)}
-		// Which child it handed work to is not saved, so it counts as delegating until it ends.
 		j.external = old.Delegates || caller.External(strings.Fields(old.Command + " -")[0])
 		j.samples.missed = true
 		j.log.Estimate = j.Estimate

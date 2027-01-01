@@ -39,7 +39,6 @@ func golden(t *testing.T, name, got string) {
 	}
 }
 
-// example passes through the file format, as the real thing does.
 func example(t *testing.T, name string) state.State {
 	t.Helper()
 	data, err := json.Marshal(examples.All(noon)[name])
@@ -53,7 +52,6 @@ func example(t *testing.T, name string) state.State {
 	return s
 }
 
-// himemDir returns a folder like ~/.himem with the given state.json. Nil data means no file.
 func himemDir(t *testing.T, data []byte) string {
 	t.Helper()
 	dir := t.TempDir()

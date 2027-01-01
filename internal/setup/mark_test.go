@@ -48,7 +48,6 @@ var settingsFiles = map[string]string{
 	"hooks at the end": "{\"a\": 1,\n \"hooks\": {\"Stop\": [\n{}]}}",
 }
 
-// added returns text with today's entry and the entry that the record would hold.
 func added(t *testing.T, m mark, text string) (after string, e entry) {
 	t.Helper()
 	after, err := m.add(text)

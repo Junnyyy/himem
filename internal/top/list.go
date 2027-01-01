@@ -18,7 +18,6 @@ type row struct{ time, command, status, memory, agent, folder string }
 
 const phrasesFrom = 56
 
-// columnsOf depends on nothing but w, so no column moves while the numbers change.
 func columnsOf(w int) (c struct{ command, status, memory, agent, folder int }) {
 	c.status = len("working, longer than usual")
 	if w < phrasesFrom {
@@ -48,7 +47,6 @@ func (l list) height() int {
 	return 1 + len(l.rows)
 }
 
-// draw uses at most n lines and says how many rows it had to leave out.
 func (l list) draw(n, w int, k pen) []string {
 	if len(l.rows) == 0 || n < 1 {
 		return nil

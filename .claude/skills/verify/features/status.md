@@ -1,35 +1,31 @@
 # Status
 
-`himem status` tells an agent what runs, what waits and why, and what ended. `himem status --json` tells a program the same.
+Compare `himem status` with `himem status --json` while commands wait, run, and finish.
 
 ## Sub-features
 
-- `status-idle`: it says that nothing waits or runs.
-- `status-queue`: it lists waiting commands in the order of the queue, with reason, position, and expected start.
-- `status-running`: it says whether a running command makes progress, and what it uses.
-- `status-finished`: it lists the exit code, the wait, and the run time of recent commands.
-- `status-json`: the JSON has the same commands in the same order.
+- `status-idle` checks an empty queue.
+- `status-queue` checks positions, reasons, and expected starts.
+- `status-running` checks progress and resource use.
+- `status-finished` checks exit codes, waits, and durations.
+- `status-json` checks the command order and session IDs.
 
 ## How to get to it (user POV)
 
-- An agent runs `himem status`. The notices of a waiting command name it.
-- A person runs `~/.himem/bin/himem status`.
-- A program runs `himem status --json`.
+Agents run `himem status` or `himem status --json`. In your own terminal use `~/.himem/bin/himem status`.
 
 ## Driving it with the lab
 
-Preconditions: a new lab.
-
-- **Idle.** Run `$LAB run codex 'himem status'`. It says `Now: nothing is waiting or running.`
-- **Queue.** Run `$LAB start codex 'make hold'`, `$LAB start claude 'make quick-listed --silent'`, and `$LAB start codex 'make fail-listed'`.
-- **Text.** Run `$LAB run codex 'himem status'`. `WAITING` has `make quick-listed` for Claude Code, without `--silent`, at `position 1 of 2`, and `make fail-listed` for Codex, at `position 2 of 2`. Each has a reason and a line `Expected start`. For the second one that line can say `not known yet`. `RUNNING` has `make hold` for Codex, `Making progress`.
-- **JSON.** Run `$LAB run codex 'himem status --json'`. `current` is `true`. `waiting` has the same two commands in the same order, with the `reason` `memory`. `running` has `make hold` with the `progress` `working`. All three have different values of `session`.
-- **Person.** Run `$LAB run person '~/.himem/bin/himem status'`. It lists the same commands as **Text**.
-- **Release.** Run `$LAB run person 'rm holding'`, then `$LAB wait RUN` for the three runs.
-- **Proof.** Run `$LAB run codex 'himem status; himem status --json'`. The three commands are under `FINISHED` and in `recent`. `make fail-listed` has exit 2, and the others have 0. `waiting` and `running` are `[]`.
+1. Run `$LAB run codex 'himem status'`. Expect `Now: nothing is waiting or running.` After 90 seconds without an update, the message changes to `Now: himem knows of nothing waiting or running.`
+2. Run `$LAB start codex 'make hold'`, then `$LAB start claude 'make quick-listed --silent'`, then `$LAB start codex 'make fail-listed'`.
+3. Run `$LAB run codex 'himem status'`. Under `WAITING`, check for Claude Code's `make quick-listed` at position 1 of 2 and Codex's `make fail-listed` at position 2 of 2. Both need a reason and an `Expected start` line. The second estimate can say `not known yet`. Look for `make hold` and `Making progress` under `RUNNING`. The output must omit `--silent`.
+4. Run `$LAB run codex 'himem status --json'`. Expect `current` to be true, both waiting commands in the same order with reason `memory`, and `make hold` with progress `working`. All three `session` values should differ.
+5. Run `$LAB run person '~/.himem/bin/himem status'`. Check for the same three commands.
+6. Run `$LAB run person 'rm holding'`, then `$LAB wait RUN` for each run.
+7. Run `$LAB run codex 'himem status; himem status --json'`. Compare `FINISHED` with `recent`. Expect exit 2 for `make fail-listed` and 0 for the other two. Both `waiting` and `running` should be empty arrays.
 
 ## Gotchas
 
-- `make hold` says `Making progress` only after its first seconds.
-- `up` ran `make hold` and `make quick-first`, so both are in `FINISHED` from the beginning.
-- `current` becomes `false` when the daemon has had nothing to do for 90 s.
+- `make hold` takes a few seconds to show progress.
+- `up` leaves earlier entries for `make hold` and `make quick-first` in `FINISHED`.
+- If step 1 shows an old snapshot, run `$LAB run codex 'himem status --json'` before step 2. Expect `current` to be false, `machine` to be null, and both job lists to be empty. Starting `make hold` refreshes the snapshot.

@@ -20,7 +20,6 @@ const (
 	helpKeys   = "? back   q quit"
 )
 
-// screen draws exactly h lines of fewer than w columns.
 func screen(s view, fault error, now time.Time, w, h int, helping bool, k pen) []string {
 	w = min(w-2*margin, widest)
 	var body []string
@@ -99,7 +98,6 @@ func verdict(s state.State, k pen) string {
 	case over > 0:
 		return k.caution("▲ Running commands may need " + gb(over) + " GB more than is free")
 	}
-	// Neither of these stops a start. A fanless Mac is hot under any long load.
 	switch hot, tight := s.Thermal == mac.ThermalHeavy, s.Pressure >= mac.PressureWarning; {
 	case hot && tight:
 		return k.caution("●") + k.bold(" The Mac is fine, if hot and tight on memory")

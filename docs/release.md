@@ -1,46 +1,51 @@
 # Release himem
 
-[How a release is made](design.md#how-a-release-is-made) explains why the workflow has these steps.
+Use the [release workflow](https://github.com/Junnyyy/himem/actions/workflows/release.yml) for every release. Never push a tag yourself. Before the first release, [configure the repository](#set-up-the-repository-once).
 
 ## Release a version
 
-1. Open [the release workflow](https://github.com/Junnyyy/himem/actions/workflows/release.yml) and select **Run workflow**.
-2. Keep the branch `main`, enter the next version, such as `v0.2.0`, and start the run.
-3. Wait until the run asks for a review. Its summary shows the commit and the checksums.
-4. Select **Review deployments**, and approve `release`. You cannot take back a published version.
+1. Select **Run workflow** on `main`. To test a workflow change without publishing, select your branch instead.
+2. Enter the next version, such as `v0.2.0`, and start the run.
+3. When the run requests approval, check the commit and checksums in the summary.
+4. Check the version carefully. Once you publish it, you can't reuse it. Select **Review deployments** and approve `release`.
 
-To do the same in a terminal, run `gh workflow run release.yml -R Junnyyy/himem -f version=v0.2.0`.
+To start the same run from a terminal, use `gh workflow run release.yml -R Junnyyy/himem -f version=v0.2.0`. You still need to approve the deployment.
 
-To try a change to the workflow, run it on your branch. That run builds and packages himem, and releases nothing.
+## Recover a failed run
 
-## Repair a run that failed
+| Failure | Action |
+|---|---|
+| No tag yet | Fix the problem on `main`. Start a new run with the same version. |
+| The tag exists but the release doesn't | Select **Re-run failed jobs** on the original run. After [30 days](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/re-run-workflows-and-jobs), release the next version. |
+| `publish` finds an existing draft | Delete that draft, then select **Re-run failed jobs** on the same run. |
+| `publish` finds an existing public release | [Verify the published archive](#verify-the-published-archive). |
+| The published files differ from the approved files | Remove the affected release. Investigate the change and publish the next version. |
+| `publish` reports that the public release is still mutable | Enable immutable releases, then publish the next version. |
 
-- **Before the tag exists.** Correct the fault on `main`, then start a new run with the same version.
-- **After the tag exists.** Select **Re-run failed jobs** in the same run. A new run refuses a version that has a tag. GitHub allows a re-run for 30 days. After that, release the next version.
-- **`publish` says that a release exists already, and it is a draft.** A stopped run left it. Delete the draft, then select **Re-run failed jobs**.
-- **`publish` says that a release exists already, and it is public.** Download its archive and check it as below, with `gh` 2.102.0 or later. If both commands pass, the release is good, and only the last check of the run failed. If one fails, delete the release, find out who made it, and release the next version.
+### Verify the published archive
 
-	```sh
-	gh release download v0.2.0 -R Junnyyy/himem -p '*.tar.gz'
-	gh release verify-asset v0.2.0 himem_v0.2.0_darwin_arm64.tar.gz -R Junnyyy/himem
-	gh attestation verify himem_v0.2.0_darwin_arm64.tar.gz -R Junnyyy/himem --source-ref refs/heads/main \
-		--signer-workflow Junnyyy/himem/.github/workflows/release.yml
-	```
+Use [GitHub CLI 2.102.0](https://github.com/cli/cli/releases/tag/v2.102.0) or later. Replace `v0.2.0` with the published version throughout.
 
-- **`publish` shows a difference in the files.** Somebody changed the release while it was a draft. Delete the release, find out who did it, and release the next version.
-- **`publish` says that the files can still be changed.** The release is public. Turn on immutable releases as below, then release the next version.
+```sh
+gh release download v0.2.0 -R Junnyyy/himem -p '*.tar.gz'
+gh release verify-asset v0.2.0 himem_v0.2.0_darwin_arm64.tar.gz -R Junnyyy/himem
+gh attestation verify himem_v0.2.0_darwin_arm64.tar.gz -R Junnyyy/himem --source-ref refs/heads/main \
+	--signer-workflow Junnyyy/himem/.github/workflows/release.yml
+```
+
+If both checks pass, keep the release. If either check fails, remove the affected release, investigate who published it, and release the next version.
 
 ## Set up the repository once
 
-The owner of the repository runs these commands, in this order. Merge the workflow into `main` first. The GitHub rule for tags names no single key, so do not add another deploy key with write access.
+Merge the workflow into `main` first. As the repository owner, run these steps in order. The [tag rules](design.md#how-a-release-is-made) apply to all deploy keys. Keep only one deploy key with write access.
 
-1. Make every new release immutable:
+1. Enable immutable releases.
 
 	```sh
 	gh api -X PUT repos/Junnyyy/himem/immutable-releases
 	```
 
-2. Let a change reach `main` only through a pull request that passed CI and that another person approved. As an administrator, you can merge a pull request without both:
+2. Require a pull request, passing CI, and one approval for `main`. Administrators can bypass checks and approval on a pull request.
 
 	```sh
 	gh api repos/Junnyyy/himem/rulesets --input - <<'EOF'
@@ -72,7 +77,7 @@ The owner of the repository runs these commands, in this order. Merge the workfl
 	EOF
 	```
 
-3. Let only a deploy key create a tag:
+3. Restrict tag creation to deploy keys.
 
 	```sh
 	gh api repos/Junnyyy/himem/rulesets --input - <<'EOF'
@@ -87,7 +92,7 @@ The owner of the repository runs these commands, in this order. Merge the workfl
 	EOF
 	```
 
-4. Let nobody move or delete a tag:
+4. Block tag updates and deletions, including those by deploy keys.
 
 	```sh
 	gh api repos/Junnyyy/himem/rulesets --input - <<'EOF'
@@ -101,14 +106,14 @@ The owner of the repository runs these commands, in this order. Merge the workfl
 	EOF
 	```
 
-5. Check that you cannot create a tag by hand. This command must fail:
+5. Test the tag rule. This request must fail because the rule blocks tag creation. If it succeeds, stop and fix the rules before continuing.
 
 	```sh
 	gh api repos/Junnyyy/himem/git/refs -f ref=refs/tags/check \
 		-f sha="$(gh api repos/Junnyyy/himem/commits/main --jq .sha)"
 	```
 
-6. Let workflows use only actions of GitHub, each named by a commit:
+6. Allow only GitHub actions pinned to a commit.
 
 	```sh
 	gh api -X PUT repos/Junnyyy/himem/actions/permissions \
@@ -117,7 +122,7 @@ The owner of the repository runs these commands, in this order. Merge the workfl
 		-F github_owned_allowed=true -F verified_allowed=false
 	```
 
-7. Create the `release` environment. It takes only `main`, and you approve each run:
+7. Restrict the `release` environment to `main` and require your approval.
 
 	```sh
 	gh api -X PUT repos/Junnyyy/himem/environments/release --input - <<EOF
@@ -129,7 +134,7 @@ The owner of the repository runs these commands, in this order. Merge the workfl
 	gh api repos/Junnyyy/himem/environments/release/deployment-branch-policies -f name=main -f type=branch
 	```
 
-8. Make the key that pushes tags. Do this last, because no release can start without it. The private half stays only in the environment:
+8. Create the tag key last. Store the private key only in the `release` environment.
 
 	```sh
 	folder=$(mktemp -d)
@@ -139,4 +144,4 @@ The owner of the repository runs these commands, in this order. Merge the workfl
 	rm -r "$folder"
 	```
 
-To replace the key, delete the deploy key `release tags` in the settings of the repository, then repeat step 8.
+To rotate the key, delete `release tags` in repository settings. Repeat step 8.

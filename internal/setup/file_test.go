@@ -11,8 +11,6 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// Each obstacle is lifted by the command that himem prints. Until then install leaves the file
-// alone, and uninstall keeps its record.
 func TestObstacles(t *testing.T) {
 	t.Parallel()
 	const file, folder = ".claude/settings.json", ".claude"
@@ -29,7 +27,7 @@ func TestObstacles(t *testing.T) {
 		path string
 		harm func(path string) error
 		why  string
-		cure string // the start of the command, or nothing if a person has to do it by hand
+		cure string
 	}{
 		"locked file":                  {file, flag(unix.UF_IMMUTABLE), "it is locked", "chflags "},
 		"append-only file":             {file, flag(unix.UF_APPEND), "it is locked", "chflags "},
@@ -91,7 +89,6 @@ func TestObstacles(t *testing.T) {
 	}
 }
 
-// The folder of a link can be on a disk that is away. The entry in it comes back with the disk.
 func TestUninstallWaitsForALinkedFolder(t *testing.T) {
 	t.Parallel()
 	m := newMac(t, map[string]string{"disk/claude/settings.json": "{}"})
@@ -114,7 +111,6 @@ func TestUninstallWaitsForALinkedFolder(t *testing.T) {
 	m.same("uninstall", before)
 }
 
-// An agent runs himem in a sandbox. No change of the file would help there.
 func TestAClosedProcessIsNotTheFilesFault(t *testing.T) {
 	if path := os.Getenv("HIMEM_TEST_CLOSED"); path != "" {
 		fmt.Println(editable(path))
@@ -140,7 +136,7 @@ func TestRightsThatHimemDoesNotNeed(t *testing.T) {
 		if out, err := exec.Command("/bin/chmod", "+a", rule, m.ClaudeDir).CombinedOutput(); err != nil {
 			t.Fatalf("%v %s", err, out)
 		}
-		if strings.Contains(rule, "allow") { // the list gives what the mode does not
+		if strings.Contains(rule, "allow") {
 			_ = os.Chmod(m.ClaudeDir, 0o555)
 			t.Cleanup(func() { _ = os.Chmod(m.ClaudeDir, 0o755) })
 		}
@@ -173,7 +169,6 @@ func TestSwapDoesNotFollowALinkThatMoved(t *testing.T) {
 		if err := errorsOf(os.Symlink("old", link), os.Symlink("new", m.Home+"/link2")); err != nil {
 			t.Fatal(err)
 		}
-		// The text is long, so that the link can move while swap writes it.
 		done := make(chan error, 1)
 		go func() {
 			done <- swap(link, content{true, "{}"}, content{true, strings.Repeat(" ", 32<<20)}, 0o600)
@@ -184,7 +179,7 @@ func TestSwapDoesNotFollowALinkThatMoved(t *testing.T) {
 		if err := os.Rename(m.Home+"/link2", link); err != nil {
 			t.Fatal(err)
 		}
-		late := !staged() // swap had ended, or was past its last look
+		late := !staged()
 		err := <-done
 		if m.read("new") != "{}" {
 			t.Fatal("swap wrote to the file that the link leads to now")

@@ -1,13 +1,18 @@
-# Checking the daemon
+# Test the daemon
 
-- Run the live tests outside the command sandbox. `go test -race -count=1 ./internal/daemon` exercises the event loop in the test process and builds a separate cgo-free executable for the command journeys. Each journey has its own queue, bell, label and tools. To force a queue, seed a large estimate in history instead of allocating memory.
-- Every caller opens the bell for reading. A Darwin FIFO does not reliably give a kqueue event for a new reader. A blocking writer open wakes the loop through EVFILT_USER. The raw daemon lock must outlive the loop, including garbage collection.
-- Turns go by `Place`, not by `Submitted`: a command that rings again keeps the place it had. Decide can return jobs in another order. A decision is final once it is made. `step` publishes jobs and turns in one replacement, then writes `run`, then writes history, so a daemon that dies in between has already recorded the start.
-- A process that dies loses its `fcntl` lock before kqueue reports the exit, and for a moment it can still be read. An open lock is therefore no proof that a command started unscheduled. `scan` gives it one second.
-- Two exits can arrive in one batch and end in any order. Look for a finished job by its pid, never by its position in `Recent`.
-- A short-lived child is gone before the next sample. Its processor time is only in what its parent has collected (`Usage.Children`), and that total also holds children that were counted while they lived.
-- The caller's ancestor can be above a new shell and a new process session. The live shell test uses copies of the Go test binary for agent processes and checks their kernel names. A copied system shell may fail to launch on Apple silicon.
-- Keep calibration separate from decisions. The writer accepts value copies through a bounded channel. It keeps 2,000 rows after compaction, with up to 63 extra between compactions. Run durations and waits are nanoseconds and memory is bytes. Rows with Incomplete set span a missed sample or daemon restart and do not train the model.
-- For the installer to recognise an interrupted replacement, append `.himem-<digits>` to the destination name, including private FIFOs.
-- `TestCommands` stops every program, its daemon included, after five minutes. himem learns from a stopped server only after the server has settled, which takes at least one minute, and learns nothing if a sample came more than 1 s late. A test of a server therefore needs time to try again.
-- macOS can lose a SIGKILL that arrives while a process is in `exec`, and a shim does `exec` twice when its command starts. A test that kills a command at that moment and then waits can hang until Go's 10-minute limit. Start the command with `lab.cmd`, which kills again after a delay.
+Run `go test -race -count=1 ./internal/daemon` outside the command sandbox. It checks the event loop under the race detector and builds a separate executable without cgo for integration tests. Give each test its own queue, bell, label, and tools. To force a wait, seed a large estimate in history.
+
+## Timing and recovery
+
+- Use `Place` for queue order. A retry can have a newer `Submitted` time. Publish jobs and turns together before sending `run` so a restart preserves the reservation.
+- A process loses its lock before kqueue reports its exit. Allow one second for the exit event before treating an unlocked caller as unscheduled. When exits arrive together, find each job by PID in `Recent`.
+- Use `lab.cmd` to stop a command during startup. macOS can lose a `SIGKILL` during `exec`, so the helper retries.
+- `TestCommands` stops processes after five minutes. Allow time to retry a server test. Settling takes at least a minute, and a sample over a second late disqualifies the run.
+
+## Sampling and files
+
+- Darwin doesn't reliably report a new FIFO reader to kqueue. The blocking writer wakes the loop through `EVFILT_USER`. Keep the daemon lock open across garbage collections.
+- Short-lived children can disappear between samples. `Usage.Children` also includes CPU time counted while a child was alive. Subtract that time once.
+- An agent can be above a new shell and process session. Use copies of the Go test binary for agent processes and verify their kernel names. Copied system shells can fail to launch on Apple silicon.
+- Send value copies to the bounded log channel. Compaction keeps 2,000 entries, with up to 63 more between compactions. The scheduler must never wait for disk writes to `runs.jsonl`. Durations use nanoseconds and memory uses bytes. Exclude `Incomplete` rows from calibration.
+- Name temporary replacements `<destination>.himem-<digits>`, including private FIFOs, so uninstall recognizes them.

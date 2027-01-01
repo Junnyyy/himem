@@ -1,6 +1,5 @@
 #!/bin/sh
-# himem guard: `go run ./tools/reports hooks` copies this file to the hooks folder of the clone,
-# and writes over the copy each time.
+# himem guard: `go run ./tools/reports hooks` replaces the installed copy.
 guard_of_branch=$(git rev-parse --show-toplevel)/.githooks/guard
 guard=$(dirname "$0")/guard
 [ ! -x "$guard_of_branch" ] || guard=$guard_of_branch

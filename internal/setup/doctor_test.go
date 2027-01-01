@@ -34,7 +34,6 @@ func TestDoctorIsContentAfterInstall(t *testing.T) {
 	}
 }
 
-// follow does what a failure tells the person to do. What takes judgment is in hand.
 func (m *mac) follow(failure string, hand func(*mac)) {
 	m.t.Helper()
 	if hand != nil {
@@ -57,7 +56,6 @@ func (m *mac) follow(failure string, hand func(*mac)) {
 	}
 }
 
-// shell runs the command that begins like this in what doctor said.
 func (m *mac) shell(command string) {
 	m.t.Helper()
 	_, line, ok := strings.Cut(m.out.String(), "`"+command)
@@ -120,7 +118,7 @@ func TestDoctorNamesTheProblemAndTheCure(t *testing.T) {
 	const early = "path=(/usr/bin $path)\n"
 	for name, test := range map[string]struct {
 		harm func(*mac)
-		want []string // the first failure line, with these parts
+		want []string
 		hand func(*mac)
 	}{
 		"not installed":     {harm: remove("bin/himem"), want: []string{"himem is not installed", "Run `himem install`."}},

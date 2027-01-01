@@ -44,7 +44,6 @@ func columns(r rune) int {
 	return 1
 }
 
-// width is the number of columns that s fills on a terminal. Colour codes fill none.
 func width(s string) int {
 	n, code := 0, false
 	for _, r := range s {
@@ -57,7 +56,6 @@ func width(s string) int {
 	return n
 }
 
-// cut shortens s to at most n columns and marks the cut.
 func cut(s string, n int) string {
 	if width(s) <= n {
 		return s
@@ -98,7 +96,6 @@ func wrap(text string, n int) []string {
 	return append(lines, line)
 }
 
-// cutPath keeps the end of a path, where worktrees and packages differ.
 func cutPath(s string, n int) string {
 	for path := s; ; {
 		if width(s) <= n {
@@ -126,7 +123,6 @@ func cutStart(s string, n int) string {
 func left(s string, n int) string  { return s + strings.Repeat(" ", max(0, n-width(s))) }
 func right(s string, n int) string { return strings.Repeat(" ", max(0, n-width(s))) + s }
 
-// ends puts aside at the right edge if the line has room for it.
 func ends(s, aside string, n int) string {
 	if aside == "" || width(s)+2+width(aside) > n {
 		return s

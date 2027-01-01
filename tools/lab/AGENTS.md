@@ -1,16 +1,20 @@
-# Changing the lab
+# Change the lab
 
-`.claude/skills/verify` tells agents how to use the lab. Change it in the same commit as a command of the lab.
+Update the [verification guide](../../.claude/skills/verify/SKILL.md) in the same commit as a lab command change.
 
-- himem identifies a session by the outermost process that has the name of an agent. Your own agent is above everything that you start. A run therefore waits until launchd is its parent before it starts the shell. Without that wait, some runs belong to your session. Which ones they are changes from time to time, because it is a race.
-- `pretendThatHoldNeedsMoreThanThisMacHas` raises the record of `make hold` and leaves the record of its family alone. himem expects a new target of `make` to need what the family needs.
-- `make hold` has to keep a tenth of a core busy. himem starts the next command after 15 s if nothing that runs makes progress.
-- `script` of macOS makes a terminal without a size, so `top` sets the size with `stty` before it starts himem.
-- A run does not inherit the environment of its caller. The `CLAUDE_CONFIG_DIR`, `CODEX_HOME`, or `ZDOTDIR` of the caller would lead `himem install` to the real files of the person.
-- The daemon keeps its history in memory and overwrites `history.json`. `makeHoldBlockOthers` therefore stops the daemon before it edits the file.
-- The process that acts as an agent stays until everything in its process group has ended. While that process lives, its number and start time prove to `down` that the group belongs to the run.
-- Each lab has its own memory of earlier commands. An early version of the feature map shared one lab, and the second journey then failed, because himem had learned that `make hold` takes 6 s.
-- `up` makes the whole lab in its evidence folder and then moves it into place. You can therefore kill `up` at any moment, and a lab that exists always has the command that removes it.
-- `start` takes a shared lock on the folder of the lab. The process that acts as an agent inherits the lock, and closes it after it has written `process`. `down` takes the same lock exclusively. Before the lab had this lock, a run that began during `down` outlived the lab.
-- Before `down` removes the lab, it unlocks the files in it. It does not follow symbolic links, and it skips every file that has a second hard link. Either one can lead to a real file of the person.
-- `down` looks for escaped processes before it uninstalls himem, so a lab that it refuses to remove still works. `down` then writes the file `leaving`, and no run can begin after that. Without himem, the shell of a run would find the real `make`.
+## Keep runs separate
+
+- Build each run's environment from scratch. Inheriting `CLAUDE_CONFIG_DIR`, `CODEX_HOME`, or `ZDOTDIR` could send the installer to real settings files.
+- Before starting the shell, wait until `launchd` is the parent. Otherwise the daemon can assign the run to the developer's own agent session.
+- Give each feature a fresh lab. Earlier runs change the estimates. Stop the daemon before editing `history.json` because its in-memory copy can overwrite the file.
+- A queued build during `$LAB check` can leave the first snapshot over 90 seconds old. Allow for [either idle message](../../.claude/skills/verify/features/status.md).
+- Match command rows in tests. The status footer repeats `never ran`, and the idle dashboard names the last command to finish.
+- Raise only the estimate for `make hold`. Other targets use the family estimate. Keep `hold` busy on at least a tenth of a core or the next command can start after 15 seconds.
+- Set the terminal size with `stty` before starting `himem top`. On macOS, `script` creates a terminal without a size.
+
+## Make teardown safe
+
+- Assemble the lab in its evidence directory before moving it into place. Even an interrupted `up` must leave a working `down` command if the lab exists.
+- Keep the shared lock until the agent process writes `process`. The exclusive lock in `down` then covers every run. Keep the group leader alive until its group exits so `down` can verify its PID and start time.
+- Check for escaped processes before uninstalling. Once `down` writes `leaving`, reject new runs. Otherwise a shell could find the real `make` after uninstall.
+- When unlocking files for removal, skip symbolic links and files with multiple hard links. Either can lead outside the lab.

@@ -112,8 +112,7 @@ const (
 	hookMode    = 0o755 // git skips a hook that it cannot execute
 )
 
-// hooks puts the guard where git looks for hooks. All worktrees share that folder, so the guard
-// also covers a branch that is older than it.
+// Git shares the hooks directory across worktrees, including older branches.
 func hooks(out io.Writer, repo string) error {
 	git := func(args ...string) string {
 		out, _ := exec.Command("git", append([]string{"-C", repo}, args...)...).Output()

@@ -121,7 +121,6 @@ func firstRuns(key string) string {
 }
 
 func (h history) learn(k keys, run sched.Run, m sched.Machine, now time.Time) {
-	// A failed run counts as the first one here. It can have built everything.
 	h.Seen[k.Folder] = now
 	taught := []string{k.Command}
 	if !run.Served {
@@ -143,14 +142,14 @@ func (h history) learn(k keys, run sched.Run, m sched.Machine, now time.Time) {
 }
 
 const (
-	maxRecords  = 2000 // keeps the daemon under 20 MB, because it writes the file after each run
+	maxRecords  = 2000
 	forgetAfter = 30 * 24 * time.Hour
 )
 
 func (h history) prune(now time.Time) {
 	forget(h.Seen, now, func(at time.Time) time.Time { return at })
 	forget(h.Records, now, func(r sched.Record) (last time.Time) {
-		for _, p := range r.Peaks { // every kept run leaves or renews one
+		for _, p := range r.Peaks {
 			if p.At.After(last) {
 				last = p.At
 			}
@@ -159,7 +158,6 @@ func (h history) prune(now time.Time) {
 	})
 }
 
-// forget drops what is too old, and then the oldest above maxRecords.
 func forget[V any](m map[string]V, now time.Time, used func(V) time.Time) {
 	maps.DeleteFunc(m, func(_ string, v V) bool { return now.Sub(used(v)) > forgetAfter })
 	if len(m) <= maxRecords {

@@ -17,8 +17,6 @@ import (
 
 const pageWidth = 79
 
-// Longer lists end here, so that the answer stays short. Commands of the reader's own folder
-// show anyway.
 const (
 	maxWaiting  = 5
 	maxRunning  = 8
@@ -31,8 +29,6 @@ func more(b *strings.Builder, hidden int) {
 	}
 }
 
-// Status answers `himem status`, or `himem status --json` when asJSON is set. dir is ~/.himem.
-// An error is a complete message, and means that nothing was written to out.
 func Status(out io.Writer, dir string, asJSON bool) error {
 	now := time.Now()
 	s, err := observe(dir)
@@ -207,7 +203,6 @@ func progress(b *strings.Builder, s state.State, running []state.Job, now time.T
 	}
 }
 
-// expects explains why others wait for memory that this job does not use yet.
 func expects(j state.Job) string {
 	if j.Expected() < j.Footprint+sched.GiB/2 {
 		return ""
@@ -255,10 +250,9 @@ func finished(b *strings.Builder, recent []state.Past, now time.Time, at place) 
 
 const neverRan = "never ran"
 
-// outcome leaves the times blank that the state does not hold.
 func outcome(p state.Past) (result, waited, ran string) {
 	result = "unknown"
-	if p.Exit >= 0 { // the daemon could not read the status of the others
+	if p.Exit >= 0 {
 		result = fmt.Sprintf("exit %d", p.Exit)
 	}
 	switch {
@@ -270,7 +264,6 @@ func outcome(p state.Past) (result, waited, ran string) {
 	return neverRan, span(since(p.Ended, p.Submitted)), "-"
 }
 
-// title is a line that lets an agent recognise its own command.
 func title(mark string, j state.Job, at place) string {
 	head := mark + " `" + cut(j.Command, 34) + "` in "
 	tail := fmt.Sprintf(", pid %d", j.PID)
@@ -280,7 +273,6 @@ func title(mark string, j state.Job, at place) string {
 	return head + cutPath(at.name(j.Folder), pageWidth-width(head+tail)) + tail + "\n"
 }
 
-// fold breaks text into lines of at most pageWidth columns, so an 80 column page holds them.
 func fold(indent, text string) string {
 	return indent + strings.Join(wrap(text, pageWidth-width(indent)), "\n"+indent) + "\n"
 }

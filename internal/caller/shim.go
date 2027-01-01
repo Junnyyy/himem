@@ -16,12 +16,10 @@ import (
 	"github.com/Junnyyy/himem/internal/words"
 )
 
-// Notices are the lines the shim may need when the daemon cannot speak for it.
 type Notices struct {
 	Stopped, Unscheduled, Starting, Missing, Failed string
 }
 
-// realTool looks for the tool as a shell would if himem were not there.
 func realTool(exe, name, path string) string {
 	self, err := os.Stat(exe)
 	if err != nil {
@@ -34,7 +32,6 @@ func realTool(exe, name, path string) string {
 			dir = "."
 		}
 		file := dir + "/" + name
-		// Another copy of himem has shims too, and each would exec the other for ever.
 		if link, _ := os.Readlink(file); filepath.Base(link) == "himem" {
 			continue
 		}
@@ -46,9 +43,6 @@ func realTool(exe, name, path string) string {
 	return ""
 }
 
-// installPath is the PATH of `himem install`. A parent can find a shim on its own PATH and start it
-// with another one, or with none. A PATH that has the shims but not the tool is different: there
-// the tool is missing without himem too.
 func installPath(root, path string) string {
 	if slices.Contains(filepath.SplitList(path), root+"/bin") {
 		return ""
@@ -61,11 +55,8 @@ func installPath(root, path string) string {
 	return string(saved) + ":" + system
 }
 
-// Name is the tool that a path to a shim stands for. APFS ignores case, so `Make` starts the shim
-// of make.
 func Name(path string) string { return strings.ToLower(filepath.Base(path)) }
 
-// Shim returns only when it found no tool or exec itself failed.
 func Shim(exe, name, root, label string, notices Notices) int {
 	path := os.Getenv("PATH")
 	tool := cmp.Or(realTool(exe, name, path), realTool(exe, name, installPath(root, path)))
@@ -137,27 +128,28 @@ func wait(root, label string, n Notices) bool {
 	pipe := make(chan os.Signal, 1)
 	signal.Notify(pipe, unix.SIGPIPE)
 	defer signal.Stop(pipe)
-	stop := make(chan os.Signal, 1)
+	interrupts := make(chan os.Signal, 1)
 	// SIGALRM is how `perl -e 'alarm 60; exec @ARGV'` sets a time limit.
 	for _, sig := range []os.Signal{unix.SIGINT, unix.SIGTERM, unix.SIGHUP, unix.SIGQUIT, unix.SIGALRM, unix.SIGUSR1, unix.SIGUSR2} {
 		if !signal.Ignored(sig) { // as under nohup, or for `cmd &` in a script
-			signal.Notify(stop, sig)
+			signal.Notify(interrupts, sig)
 		}
 	}
 	done := make(chan struct{})
 	go func() {
-		if sig, ok := <-stop; ok {
+		if sig, ok := <-interrupts; ok {
 			printLine(n.Stopped, 0)
 			os.Exit(128 + int(sig.(unix.Signal)))
 		}
 		close(done)
 	}()
-	// Drain a signal already accepted for this wait before crossing exec.
-	defer func() {
-		signal.Stop(stop)
-		close(stop)
+	stopAndDrainSignals := func() {
+		signal.Stop(interrupts)
+		close(interrupts)
 		<-done
-	}()
+	}
+	defer stopAndDrainSignals()
+
 	queued, starting := false, false
 	if admit(root, label, func(line string) {
 		queued = true
@@ -168,7 +160,6 @@ func wait(root, label string, n Notices) bool {
 			printLine(line, 0)
 		}
 	}) {
-		// The replacement daemon may have lost the state file, too.
 		if queued && !starting {
 			printLine(n.Starting, patience)
 		}
@@ -187,18 +178,14 @@ func merged(out, err int) bool {
 	return (kind == unix.S_IFIFO || kind == unix.S_IFSOCK) && a.Dev == b.Dev && a.Ino == b.Ino
 }
 
-// patience is how long a command waits for a full stderr before the line that says it starts. An
-// agent has read that without this line the command did nothing.
 const patience = time.Second
 
-// printLine is for a line beside the output of the tool, which it must not mix with.
 func printLine(line string, patience time.Duration) {
 	if !merged(1, 2) {
 		writeLine(2, line, patience)
 	}
 }
 
-// writeLine drops the line if the file has no room for it in time.
 func writeLine(file int, line string, patience time.Duration) {
 	// Changing O_NONBLOCK here would also change the shell's open file.
 	// Bound even a write that races another writer for the last space.

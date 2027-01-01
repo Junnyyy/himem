@@ -11,9 +11,6 @@ import (
 	"github.com/Junnyyy/himem/internal/mac"
 )
 
-// A subagent may start its own shell or process session. Walk past both
-// to the outermost agent. Environment markers alone cannot distinguish
-// the agent from each of its descendants.
 func session(p mac.Process) string {
 	root := outerAgent(p.Parent, 1)
 	if root == 0 {
@@ -25,7 +22,6 @@ func session(p mac.Process) string {
 	if u, err := mac.ReadUsage(root); err == nil {
 		return fmt.Sprintf("%d/%d", root, u.Start)
 	}
-	// A session can outlive its leader.
 	return strconv.Itoa(root)
 }
 
