@@ -30,6 +30,10 @@ func randomSnapshot(r *rand.Rand) Snapshot {
 			j.Estimate.Memory = j.High * Bytes(3+r.IntN(2)) / 4
 			j.Estimate.Most = j.High
 			often(j.Estimate.Duration)(&j)
+			if r.IntN(3) == 0 {
+				knownByFamily(&j)
+				j.Estimate.Times = [keptRuns]time.Duration{}
+			}
 		}
 		if r.IntN(2) == 0 {
 			age := min(now.Sub(j.Submitted), pick(0, 5*time.Second, 15*time.Second, time.Minute, 2*time.Minute, time.Hour))
@@ -84,6 +88,26 @@ func TestPropertiesOfRandomSnapshots(t *testing.T) {
 	}
 }
 
+func outgrew(size Bytes) func(Job) bool {
+	return func(j Job) bool {
+		return !j.Waiting() && !j.Settled(now) && j.Estimate.Most > 0 && j.Estimate.Most <= size && j.Footprint > size
+	}
+}
+
+func laneStopsHead(s Snapshot, verdicts []Decision) bool {
+	const footprint = 40 * MiB
+	laneInUse := slices.ContainsFunc(s.Jobs, func(j Job) bool {
+		return !j.Waiting() && j.Estimate.Most > 0 && max(j.Estimate.Most, j.Footprint) <= s.Machine.RAM/64
+	})
+	if len(verdicts) == 0 || !verdicts[0].Start || verdicts[0].Reason == Small || laneInUse || s.Machine.Free < s.Machine.floor()+footprint {
+		return false
+	}
+	with := s
+	with.Machine.Free -= footprint
+	with.Jobs = append(slices.Clone(s.Jobs), runs(len(s.Jobs)+1, time.Second, small, holds(footprint)))
+	return !Decide(with)[0].Start
+}
+
 func brokenProperty(s Snapshot, verdicts []Decision) string {
 	if again := Decide(s); (again == nil) != (verdicts == nil) || !slices.Equal(again, verdicts) {
 		return "the same snapshot gets the same verdicts"
@@ -98,6 +122,10 @@ func brokenProperty(s Snapshot, verdicts []Decision) string {
 		if !Decide(more)[0].Start {
 			return "more free memory does not stop the head"
 		}
+	}
+
+	if laneStopsHead(s, verdicts) {
+		return "a small job never stops a head that starts without the lane"
 	}
 
 	seen := map[int]bool{}
@@ -147,11 +175,14 @@ func brokenProperty(s Snapshot, verdicts []Decision) string {
 			return "settled means that a job still makes progress"
 		}
 		if d.Reason == Small {
-			lanePeak += j.High
+			lanePeak += j.Estimate.Most
 			laneCores += j.Estimate.Cores
 		}
 		if lanePeak > s.Machine.RAM/64 || laneCores > 2 {
 			return "small jobs stay inside their lane"
+		}
+		if d.Reason == Small && slices.ContainsFunc(s.Jobs, outgrew(s.Machine.RAM/64)) {
+			return "no small job starts while one has outgrown the lane"
 		}
 		progress = true
 		byRule2 = byRule2 || d.Reason == Alone || d.Reason == Settled

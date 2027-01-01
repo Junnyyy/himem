@@ -172,6 +172,7 @@ func (t *task) elsewhereNow() float64 { return t.kind.elsewhere * t.kind.shape(t
 
 type result struct {
 	session   int
+	kind      string
 	wait, run float64
 	overtaken int
 }
@@ -407,7 +408,7 @@ func (w *world) report(t *task, run float64) {
 	if t.server() {
 		return
 	}
-	r := result{session: t.agent.session, wait: w.now - seconds(t.Submitted), run: run, overtaken: t.overtaken}
+	r := result{session: t.agent.session, kind: t.kind.name, wait: w.now - seconds(t.Submitted), run: run, overtaken: t.overtaken}
 	if !t.Waiting() {
 		r.wait = seconds(t.Started) - seconds(t.Submitted)
 	}

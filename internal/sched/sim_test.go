@@ -247,6 +247,53 @@ func TestAStalledJobInvitesNoOthers(t *testing.T) {
 	}
 }
 
+func TestANewCommandOfASmallFamily(t *testing.T) {
+	if testing.Short() {
+		t.Skip("simulates many hours")
+	}
+	waitsForItsOwnRuns := himem.with("own runs only", func(a *arm) {
+		a.adjust = func(s Snapshot, j *Job) {
+			if j.High == 0 {
+				j.Estimate.Most = max(j.Estimate.Most, s.Machine.RAM/64+1)
+			}
+		}
+	})
+	check := kind{
+		name: "check", full: cost{0.1, 0.6}, partial: cost{0.1, 0.5}, fullShare: 0.5,
+		cores: 0.6, shape: ramp(0.3), weight: 4, newArguments: 0.8,
+	}
+	target := kind{
+		name: "make", full: cost{4, 60}, partial: cost{0.1, 2},
+		cores: 0.9, shape: ramp(0.5), weight: 1, newArguments: 1,
+	}
+	checks := append(slices.Clone(mixed), check)
+	workloads := []scenario{
+		{name: "8 GB, new checks", person: 8, servers: idleServers, sessions: lone(8, checks...)},
+		{name: "11 GB, new checks", person: 11, servers: idleServers, sessions: lone(8, checks...)},
+		{name: "8 GB, targets turn large", person: 8, sessions: append(lone(2, mixed...), lone(10, target)...), rebase: true},
+		{name: "11 GB, targets turn large", person: 11, sessions: append(lone(2, mixed...), lone(10, target)...), rebase: true},
+	}
+	all := simulateAll([]arm{waitsForItsOwnRuns, himem}, workloads, manySeeds)
+	for k, sc := range workloads {
+		meanWait := func(runs []outcome) (mean float64) {
+			waits := spreadOf(runs, func(r result) bool { return r.kind == check.name }, waited)
+			for _, w := range waits {
+				mean += w / float64(len(waits))
+			}
+			return mean
+		}
+		before, ours := all[0][k], all[1][k]
+		t.Logf("%-26s %4.0f jobs/h and %4.0f s/h over RAM, a check waits %3.0f s; if only its own runs count %4.0f, %4.0f and %3.0f", sc.name,
+			perHour(ours, jobs), perHour(ours, overRAM), meanWait(ours), perHour(before, jobs), perHour(before, overRAM), meanWait(before))
+		if got, limit := perHour(ours, overRAM), 1.1*perHour(before, overRAM)+5; got > limit {
+			t.Errorf("%s: %.0f s/h over RAM, want at most %.0f", sc.name, got, limit)
+		}
+		if got, limit := meanWait(ours), 0.6*meanWait(before); got > limit {
+			t.Errorf("%s: a check waits %.0f s, want at most %.0f", sc.name, got, limit)
+		}
+	}
+}
+
 func TestARareLargeTestDoesNotHoldBackTheOthers(t *testing.T) {
 	if testing.Short() {
 		t.Skip("simulates many hours")
