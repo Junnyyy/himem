@@ -385,6 +385,8 @@ Install edits files that belong to a person: the settings of Claude Code, `AGENT
 
 These rules cover a person or a tool that changes files between two runs, or saves one during a run. They do not cover an attacker who swaps folders during a run.
 
+There is a gap in the rule about saving during a run. After `holds` checks a file, an editor can save a new copy before `swap` replaces or deletes it. The edit is lost even though setup reports success. To reproduce it, run `go run ./tools/checksaves` on a Mac. It tries one editor save at each file operation it watches on a temporary Claude settings file.
+
 ### The install script
 
 `curl … | bash` runs `install.sh`, which installs himem, updates it, and checks the setup. What it does first depends on the himem that it finds:
@@ -446,6 +448,7 @@ internal/top        dashboard, status, and report, drawn from the files of the d
 tools/reports       takes in the reports of testers. Not part of the himem binary.
 tools/lab           a himem in a home folder of its own, to try a change. Not part of the himem binary.
 tools/check         what a commit has to pass, here and in CI. Not part of the himem binary.
+tools/checksaves    checks for lost saves during install, upgrade and uninstall. Not part of the himem binary.
 ```
 
 himem has one dependency, `golang.org/x/sys`, and builds without cgo.
