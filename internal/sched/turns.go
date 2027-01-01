@@ -141,17 +141,17 @@ func (t *Turns) tag(turn *Turn) {
 }
 
 func (t *Turns) reserve(turn *Turn, cost float64) {
-	below := turn.Arrived - t.Finish[turn.Session]
+	reserveBeforeArrival := turn.Arrived - t.Finish[turn.Session]
 	for _, other := range t.Jobs {
 		if other.Session == turn.Session {
-			below += other.Reserve
+			reserveBeforeArrival += other.Reserve
 		}
 	}
 	for _, pid := range slices.Sorted(maps.Keys(t.Jobs)) {
-		if other := t.Jobs[pid]; other.Session == turn.Session && other.Reserve > 0 && below > 0 {
-			lost := min(below, other.Reserve)
+		if other := t.Jobs[pid]; other.Session == turn.Session && other.Reserve > 0 && reserveBeforeArrival > 0 {
+			lost := min(reserveBeforeArrival, other.Reserve)
 			other.Reserve -= lost
-			below -= lost
+			reserveBeforeArrival -= lost
 			t.Jobs[pid] = other
 		}
 	}

@@ -58,7 +58,7 @@ func (r Record) Add(run Run, m Machine, now time.Time) Record {
 	if len(r.Runs) == 0 && run.Duration < tellingRun {
 		return r
 	}
-	peak := Peak{run.Peak, now}
+	renewedPeak := Peak{run.Peak, now}
 	r.Peaks = slices.DeleteFunc(slices.Clone(r.Peaks), func(p Peak) bool {
 		if p.expired(now) {
 			return true
@@ -66,10 +66,10 @@ func (r Record) Add(run Run, m Machine, now time.Time) Record {
 		if run.Peak < p.Bytes*9/10 {
 			return false
 		}
-		peak.Bytes = max(peak.Bytes, p.Bytes)
+		renewedPeak.Bytes = max(renewedPeak.Bytes, p.Bytes)
 		return true
 	})
-	r.Peaks = append(r.Peaks, peak)
+	r.Peaks = append(r.Peaks, renewedPeak)
 	return r
 }
 

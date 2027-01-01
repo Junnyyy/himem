@@ -127,7 +127,7 @@ func (s *server) advance(now time.Time, r mac.Reading) error {
 		}
 		return cmp.Compare(a.PID, b.PID)
 	})
-	granted := s.schedule(now, list)
+	pendingGrants := s.schedule(now, list)
 	running := len(s.roots())
 	for _, j := range list {
 		if j.Waiting() {
@@ -139,7 +139,7 @@ func (s *server) advance(now time.Time, r mac.Reading) error {
 		j.logReading(r)
 	}
 	s.publish(now, list)
-	for _, g := range granted {
+	for _, g := range pendingGrants {
 		if !s.send(g.pid, g.text) {
 			s.closeReply(g.pid)
 		}
@@ -289,7 +289,7 @@ type grant struct {
 	text string
 }
 
-func (s *server) schedule(now time.Time, list []*job) (granted []grant) {
+func (s *server) schedule(now time.Time, list []*job) (pendingGrants []grant) {
 	snap := s.snapshot(now, list)
 	s.turns.Observe(snap)
 	snap.Turns = s.turns
@@ -312,7 +312,7 @@ func (s *server) schedule(now time.Time, list []*job) (granted []grant) {
 			if line != "" {
 				reply = "say " + line + "\n" + reply
 			}
-			granted = append(granted, grant{j.PID, reply})
+			pendingGrants = append(pendingGrants, grant{j.PID, reply})
 			s.turns.Start(s.machine.Machine, j.placed(), d)
 			j.Started, j.GrewAt, j.ProgressAt = now, now, now
 			j.samples.freeAtNormal = s.machine.last.FreeAtNormal
@@ -336,7 +336,7 @@ func (s *server) schedule(now time.Time, list []*job) (granted []grant) {
 	if count > 0 && s.next.After(now.Add(often)) {
 		s.next = now.Add(often)
 	}
-	return granted
+	return pendingGrants
 }
 
 func (s *server) publish(now time.Time, list []*job) {

@@ -128,26 +128,28 @@ func wait(root, label string, n Notices) bool {
 	pipe := make(chan os.Signal, 1)
 	signal.Notify(pipe, unix.SIGPIPE)
 	defer signal.Stop(pipe)
-	stop := make(chan os.Signal, 1)
+	interrupts := make(chan os.Signal, 1)
 	// SIGALRM is how `perl -e 'alarm 60; exec @ARGV'` sets a time limit.
 	for _, sig := range []os.Signal{unix.SIGINT, unix.SIGTERM, unix.SIGHUP, unix.SIGQUIT, unix.SIGALRM, unix.SIGUSR1, unix.SIGUSR2} {
 		if !signal.Ignored(sig) { // as under nohup, or for `cmd &` in a script
-			signal.Notify(stop, sig)
+			signal.Notify(interrupts, sig)
 		}
 	}
 	done := make(chan struct{})
 	go func() {
-		if sig, ok := <-stop; ok {
+		if sig, ok := <-interrupts; ok {
 			printLine(n.Stopped, 0)
 			os.Exit(128 + int(sig.(unix.Signal)))
 		}
 		close(done)
 	}()
-	defer func() {
-		signal.Stop(stop)
-		close(stop)
+	stopAndDrainSignals := func() {
+		signal.Stop(interrupts)
+		close(interrupts)
 		<-done
-	}()
+	}
+	defer stopAndDrainSignals()
+
 	queued, starting := false, false
 	if admit(root, label, func(line string) {
 		queued = true

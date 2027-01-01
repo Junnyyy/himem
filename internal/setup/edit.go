@@ -57,8 +57,8 @@ func (c Config) everywhere(rec *record) (files []target) {
 }
 
 type edit struct {
-	now, without content
-	entry        entry
+	now, withoutEntry content
+	entry             entry
 }
 
 func (c Config) plan(rec *record, file target) (*edit, error) {
@@ -67,13 +67,13 @@ func (c Config) plan(rec *record, file target) (*edit, error) {
 	if err != nil || mark.current(now.text) {
 		return nil, err
 	}
-	without := now
+	withoutEntry := now
 	if old := rec.file(file.path); old != nil {
-		if without, err = c.takeOut(*old, now); err != nil {
+		if withoutEntry, err = c.takeOut(*old, now); err != nil {
 			return nil, err
 		}
 	}
-	if mark.has(without.text) {
+	if mark.has(withoutEntry.text) {
 		return nil, leave{"it holds a himem entry that is not the one himem wrote", "Delete " + mark.what}
 	}
 	check := func() error { return roomIn(filepath.Dir(file.path)) }
@@ -83,15 +83,15 @@ func (c Config) plan(rec *record, file target) (*edit, error) {
 	if err := check(); err != nil {
 		return nil, err
 	}
-	before := without.text
-	if !without.exists {
+	before := withoutEntry.text
+	if !withoutEntry.exists {
 		before = mark.blank
 	}
 	after, err := mark.add(before)
 	if err != nil {
 		return nil, err
 	}
-	return &edit{now, without, entry{file.path, file.kind, without.exists, []byte(before), []byte(after)}}, nil
+	return &edit{now, withoutEntry, entry{file.path, file.kind, withoutEntry.exists, []byte(before), []byte(after)}}, nil
 }
 
 func (c Config) takeOut(e entry, now content) (content, error) {
@@ -124,16 +124,18 @@ func (c Config) clean(e entry) error {
 		return err
 	}
 	rest, err := c.takeOut(e, now)
-	why := leave{}
-	if errors.As(err, &why) {
-		c.say("Left %s alone: %s.", c.short(e.Path), why)
+	var changedEntry leave
+	if errors.As(err, &changedEntry) {
+		c.say("Left %s alone: %s.", c.short(e.Path), changedEntry)
 		return nil
 	}
-	if err == nil {
-		err = swap(e.Path, now, rest, 0)
+	if err != nil {
+		return err
 	}
-	if errors.As(err, &why) {
-		return fmt.Errorf("%s: %w. %s", c.short(e.Path), why, why.cure)
+	err = swap(e.Path, now, rest, 0)
+	var blockedWrite leave
+	if errors.As(err, &blockedWrite) {
+		return fmt.Errorf("%s: %w. %s", c.short(e.Path), blockedWrite, blockedWrite.cure)
 	}
 	switch {
 	case err != nil || rest == now:

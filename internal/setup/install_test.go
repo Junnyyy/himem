@@ -815,12 +815,12 @@ func TestAStopInsideOneEdit(t *testing.T) {
 					if err != nil || change == nil {
 						t.Fatalf("no upgrade for %s, %v", e.Path, err)
 					}
-					if err := swap(e.Path, change.now, change.without, 0); err != nil {
+					if err := swap(e.Path, change.now, change.withoutEntry, 0); err != nil {
 						t.Fatal(err)
 					}
 					if moment == "the record is new" {
 						rec.set(change.entry, nil)
-						if err := in.save(); err != nil {
+						if err := in.saveRecord(); err != nil {
 							t.Fatal(err)
 						}
 					}

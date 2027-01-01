@@ -135,13 +135,13 @@ func (s *samples) observe(j *state.Job, now time.Time, cpus int, tree []mac.Usag
 	seconds := now.Sub(i.from).Seconds()
 	s.busy = progress(i.demand.Seconds()/seconds, float64(i.input)/seconds)
 	s.recent = append(s.recent, i)
-	cut := now.Add(-window)
-	for len(s.recent) > 0 && !s.recent[0].to.After(cut) {
+	windowStart := now.Add(-window)
+	for len(s.recent) > 0 && !s.recent[0].to.After(windowStart) {
 		s.recent = s.recent[1:]
 	}
 	var cpu, demand, input float64
 	for _, p := range s.recent {
-		fraction := min(1, float64(p.to.Sub(cut))/float64(p.to.Sub(p.from)))
+		fraction := min(1, float64(p.to.Sub(windowStart))/float64(p.to.Sub(p.from)))
 		cpu += float64(p.cpu) * fraction
 		demand += float64(p.demand) * fraction
 		input += float64(p.input) * fraction
@@ -152,8 +152,8 @@ func (s *samples) observe(j *state.Job, now time.Time, cpus int, tree []mac.Usag
 	j.Slowed = j.Demand >= .1 && j.Cores < min(j.Demand, float64(cpus))*.5
 	if progress(j.Demand, input/span.Seconds()) {
 		j.ProgressAt = now
-	} else if span == window && j.ProgressAt.After(cut) {
-		j.ProgressAt = cut
+	} else if span == window && j.ProgressAt.After(windowStart) {
+		j.ProgressAt = windowStart
 	}
 }
 

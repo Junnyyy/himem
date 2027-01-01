@@ -24,15 +24,15 @@ var rules = map[string]rule{
 	"Session": matching(session),
 	"Finish":  matching(session),
 	"Active":  matching(session),
-	"Build":   matching(version),
-	"Himem":   matching(version),
+	"Build":   matching(allowedBuildVersion),
+	"Himem":   matching(allowedBuildVersion),
 	"Mac":     matching(`(Mac|MacBookAir|MacBookPro|Macmini|MacStudio|MacPro|iMac|VirtualMac)\d+,\d+`),
 	"MacOS":   matching(`\d+(\.\d+){0,2}`),
 }
 
 const (
-	session = `\d+(/\d+)?`
-	version = `\(devel\)|unknown|v\d+\.\d+\.\d+(-(alpha|beta|rc)\.\d+)?([-.](0\.)?\d{14}-[0-9a-f]{12})?(\+dirty)?`
+	session             = `\d+(/\d+)?`
+	allowedBuildVersion = `\(devel\)|unknown|v\d+\.\d+\.\d+(-(alpha|beta|rc)\.\d+)?([-.](0\.)?\d{14}-[0-9a-f]{12})?(\+dirty)?`
 )
 
 func agentNames() []string {

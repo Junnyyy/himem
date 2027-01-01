@@ -117,14 +117,15 @@ func writeJSON(out io.Writer, s state.State, now time.Time) error {
 	if err != nil {
 		return err
 	}
-	_, err = out.Write(append(harmless(data), '\n'))
+	_, err = out.Write(append(terminalJSON(data), '\n'))
 	return err
 }
 
-func harmless(data []byte) []byte {
-	data = words.Denial.ReplaceAllFunc(data, func(phrase []byte) []byte {
+func terminalJSON(data []byte) []byte {
+	escapeSecondByte := func(phrase []byte) []byte {
 		return fmt.Appendf(nil, `%c\u%04x%s`, phrase[0], phrase[1], phrase[2:])
-	})
+	}
+	data = words.Denial.ReplaceAllFunc(data, escapeSecondByte)
 	var out []byte
 	for _, r := range string(data) {
 		if r < 0x80 || unicode.IsGraphic(r) {

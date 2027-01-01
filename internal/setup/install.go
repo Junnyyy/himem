@@ -245,7 +245,7 @@ func (in *installer) apply(change *edit) error {
 	if change.entry.Kind == "launchd" {
 		mode = 0o644
 	}
-	if err := swap(path, change.now, change.without, 0); err != nil {
+	if err := swap(path, change.now, change.withoutEntry, 0); err != nil {
 		return err
 	}
 	var folders []string
@@ -253,7 +253,7 @@ func (in *installer) apply(change *edit) error {
 		folders = append([]string{dir}, folders...)
 	}
 	in.rec.set(change.entry, folders)
-	if err := in.save(); err != nil {
+	if err := in.saveRecord(); err != nil {
 		return err
 	}
 	for _, dir := range folders {
@@ -262,7 +262,7 @@ func (in *installer) apply(change *edit) error {
 		}
 		in.did("Created %s", in.short(dir))
 	}
-	if err := swap(path, change.without, content{true, string(change.entry.After)}, mode); err != nil {
+	if err := swap(path, change.withoutEntry, content{true, string(change.entry.After)}, mode); err != nil {
 		return err
 	}
 	switch {
@@ -270,7 +270,7 @@ func (in *installer) apply(change *edit) error {
 		in.did("Started a new %s", in.short(in.at(recordName)))
 	case !change.now.exists:
 		in.did("Created %s", in.short(path))
-	case change.now != change.without:
+	case change.now != change.withoutEntry:
 		in.did("Updated himem in %s", in.short(path))
 	default:
 		in.did("Added himem to %s", in.short(path))
@@ -278,7 +278,7 @@ func (in *installer) apply(change *edit) error {
 	return nil
 }
 
-func (in *installer) save() error {
+func (in *installer) saveRecord() error {
 	path := in.at(recordName)
 	now, err := read(path)
 	if err != nil {

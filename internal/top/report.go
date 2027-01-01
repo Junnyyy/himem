@@ -195,15 +195,17 @@ func summary(b io.Writer, runs []state.Run, build string) {
 	fmt.Fprintln(b, "A command that ran while himem did not answer is not counted anywhere. It said so when it started.")
 }
 
-func measured(r state.Run) bool { return !r.Stopped && !r.Unscheduled && !r.Incomplete && r.Peak > 0 }
+func hasCompletePeak(r state.Run) bool {
+	return !r.Stopped && !r.Unscheduled && !r.Incomplete && r.Peak > 0
+}
 
-func over(r state.Run) bool { return measured(r) && r.Peak > r.Estimate.Memory }
+func over(r state.Run) bool { return hasCompletePeak(r) && r.Peak > r.Estimate.Memory }
 
 func farUnder(estimate, used sched.Bytes) bool {
 	return used < estimate/2 && estimate-used >= sched.GiB
 }
 
-func under(r state.Run) bool { return measured(r) && farUnder(r.Estimate.Memory, r.Peak) }
+func under(r state.Run) bool { return hasCompletePeak(r) && farUnder(r.Estimate.Memory, r.Peak) }
 
 func underElsewhere(r state.Run) bool {
 	return under(r) && !farUnder(r.Estimate.Memory, r.Peak+r.Elsewhere)
@@ -234,7 +236,7 @@ func commands(out io.Writer, runs []state.Run) {
 			if over(r) {
 				mostOver = max(mostOver, r.Peak-r.Estimate.Memory)
 			}
-			if measured(r) {
+			if hasCompletePeak(r) {
 				seen++
 				mostUnder = max(mostUnder, r.Estimate.Memory-min(r.Peak, r.Estimate.Memory))
 			}
