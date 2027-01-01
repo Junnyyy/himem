@@ -214,7 +214,7 @@ func TestHistoryForgets(t *testing.T) {
 		t.Error("kept", len(h.Records), len(h.Seen))
 	}
 	last := h.identify(1, "/new", []string{"pytest", strconv.Itoa(sched.MaxRecords*3/2 - 1)})
-	if e, _ := h.Estimate(last, sched.Machine{RAM: 16 * sched.GiB}, now); e.Memory != sched.GiB || e.Duration == 0 {
+	if e := h.Estimate(last, sched.Machine{RAM: 16 * sched.GiB}, now); e.Memory != sched.GiB || e.Duration == 0 {
 		t.Error("the newest command is gone", e)
 	}
 	if k := h.identify(1, "/old", []string{"make"}); len(h.Records[k.Command].Runs) != 0 || !strings.HasPrefix(k.Command, "first/") {
@@ -263,7 +263,7 @@ func TestAWaitingCommandLearnsFromOneThatEnds(t *testing.T) {
 	running := add(7, k)
 	running.Started, running.Highest, running.samples.last = now.Add(-time.Minute), 7*sched.GiB, now
 	s.finish(running, now)
-	if waiting.Estimate.Memory != 7*sched.GiB || waiting.High != 7*sched.GiB || waiting.log.Estimate != waiting.Estimate {
+	if waiting.Estimate.Memory != 7*sched.GiB || waiting.log.Estimate != waiting.Estimate {
 		t.Error("it keeps the estimate from its arrival", waiting.Estimate)
 	}
 	if restored.Estimate.Memory != 3*sched.GiB {
@@ -280,7 +280,7 @@ func TestARetryRemembersTheFailedFirstRun(t *testing.T) {
 	}
 	large := []string{"pytest", "large"}
 	h.Learn(h.identify(1, "/new", large), sched.Run{Peak: 7 * sched.GiB, Cores: 1, Duration: time.Minute}, m, now)
-	if e, _ := h.Estimate(h.identify(1, "/new", large), m, now); e.Memory != 7*sched.GiB {
+	if e := h.Estimate(h.identify(1, "/new", large), m, now); e.Memory != 7*sched.GiB {
 		t.Errorf("%d MiB", e.Memory/sched.MiB)
 	}
 }

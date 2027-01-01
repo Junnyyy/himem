@@ -196,7 +196,7 @@ func (w *world) following(t task) time.Time {
 }
 
 func (w *world) expect(j *running) {
-	j.Estimate, j.High = w.known.Estimate(j.task.keys, w.machine, w.now)
+	j.Estimate = w.known.Estimate(j.task.keys, w.machine, w.now)
 }
 
 func (w *world) arrive() {

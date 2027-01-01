@@ -29,9 +29,8 @@ func KeysOf(first bool, command, family string) Keys {
 	return Keys{Command: class + command, Family: class + "family/" + family}
 }
 
-func (h History) Estimate(k Keys, m Machine, now time.Time) (Estimate, Bytes) {
-	cmd, family := h.withFirstRuns(k.Command, now), h.withFirstRuns(k.Family, now)
-	return Expect(m, cmd, family, now), cmd.Highest(m, now)
+func (h History) Estimate(k Keys, m Machine, now time.Time) Estimate {
+	return Expect(m, h.withFirstRuns(k.Command, now), h.withFirstRuns(k.Family, now), now)
 }
 
 func (h History) withFirstRuns(key string, now time.Time) Record {

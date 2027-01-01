@@ -108,7 +108,7 @@ func unknownIs(memory Bytes, cores float64) func(Machine, Record, Record, time.T
 }
 
 func halfTheRoom(s Snapshot, j *Job) {
-	if j.High == 0 && !slices.ContainsFunc(s.Jobs, func(k Job) bool { return !k.Waiting() && k.progressing(s.Machine, s.Now) }) {
+	if j.Estimate.runs() == 0 && !slices.ContainsFunc(s.Jobs, func(k Job) bool { return !k.Waiting() && k.progressing(s.Machine, s.Now) }) {
 		j.Estimate.Memory = max(GiB/2, min(j.Estimate.Memory, Room(s)/2))
 	}
 }
@@ -253,7 +253,7 @@ func TestANewCommandOfASmallFamily(t *testing.T) {
 	}
 	waitsForItsOwnRuns := himem.with("own runs only", func(a *arm) {
 		a.adjust = func(s Snapshot, j *Job) {
-			if j.High == 0 {
+			if j.Estimate.runs() == 0 {
 				j.Estimate.Most = max(j.Estimate.Most, s.Machine.RAM/64+1)
 			}
 		}

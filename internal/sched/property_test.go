@@ -24,11 +24,10 @@ func randomSnapshot(r *rand.Rand) Snapshot {
 				Cores:    []float64{0, 0.2, 1, 2, 7.5, 12}[r.IntN(6)],
 				Duration: pick(0, time.Second, 9*time.Second, 10*time.Second, time.Minute, 5*time.Minute),
 			},
-			High: size(0, 45*MiB, 100*MiB, 256*MiB, GiB, 6*GiB, 20*GiB),
 		}
-		if j.High > 0 {
-			j.Estimate.Memory = j.High * Bytes(3+r.IntN(2)) / 4
-			j.Estimate.Most = j.High
+		if high := size(0, 45*MiB, 100*MiB, 256*MiB, GiB, 6*GiB, 20*GiB); high > 0 {
+			j.Estimate.Memory = high * Bytes(3+r.IntN(2)) / 4
+			j.Estimate.Most = high
 			often(j.Estimate.Duration)(&j)
 			if r.IntN(3) == 0 {
 				knownByFamily(&j)

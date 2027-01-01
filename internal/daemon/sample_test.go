@@ -46,11 +46,11 @@ func TestLearning(t *testing.T) {
 		t.Fatal("saved secret")
 	}
 	h = loadHistory(path)
-	if _, high := h.Estimate(again, m, now); high != 700*sched.MiB {
-		t.Fatal(high)
+	if most := h.Estimate(again, m, now).Most; most != 700*sched.MiB {
+		t.Fatal(most)
 	}
-	if _, high := h.Estimate(first, m, now); high != m.RAM/64 {
-		t.Fatal(high)
+	if most := h.Estimate(first, m, now).Most; most != m.RAM/64 {
+		t.Fatal(most)
 	}
 	s.outside(100*sched.MiB, 100*sched.MiB)
 	s.outside(900*sched.MiB, 100*sched.MiB)
@@ -144,7 +144,7 @@ func TestARepeatRunStartsFromWhatTheFirstOneShowed(t *testing.T) {
 	argv := []string{"cargo", "test"}
 	h.Learn(h.identify(1, "a", argv), sched.Run{Peak: 300 * sched.MiB, Cores: 1, Duration: time.Minute, Clean: true}, m, now)
 	again := h.identify(1, "a", argv)
-	if e, _ := h.Estimate(again, m, now); e.Memory != 300*sched.MiB || e.Cores != 1 {
+	if e := h.Estimate(again, m, now); e.Memory != 300*sched.MiB || e.Cores != 1 {
 		t.Errorf("second run in the same folder: %+v", e)
 	}
 }
@@ -157,14 +157,14 @@ func TestARepeatWithNothingToDoDoesNotHideTheFirstBuild(t *testing.T) {
 	for range 5 {
 		h.Learn(again, sched.Run{Peak: 200 * sched.MiB, Cores: 1, Duration: 4 * time.Second, Clean: true}, m, now)
 	}
-	e, high := h.Estimate(again, m, now)
-	if e.Memory != 3*sched.GiB || e.Most != 4*sched.GiB || high != 4*sched.GiB {
-		t.Errorf("expected memory %d, most %d, high %d", e.Memory, e.Most, high)
+	e := h.Estimate(again, m, now)
+	if e.Memory != 3*sched.GiB || e.Most != 4*sched.GiB {
+		t.Errorf("expected memory %d, most %d", e.Memory, e.Most)
 	}
 	if e.Cores != 1 || e.Duration != 4*time.Second {
 		t.Errorf("the repeats say how long it runs: %+v", e)
 	}
-	if e, _ := h.Estimate(again, m, now.Add(31*24*time.Hour)); e.Memory != 200*sched.MiB {
+	if e := h.Estimate(again, m, now.Add(31*24*time.Hour)); e.Memory != 200*sched.MiB {
 		t.Errorf("a month later: %+v", e)
 	}
 }
@@ -222,8 +222,8 @@ func TestAFailedRepeatRaisesWhatTheFirstRunShowed(t *testing.T) {
 	h.Learn(h.identify(1, "a", argv), sched.Run{Peak: 64 * sched.MiB, Duration: time.Second, Clean: true}, m, now)
 	again := h.identify(1, "a", argv)
 	h.Learn(again, sched.Run{Peak: 8 * sched.GiB, Duration: 5 * time.Minute}, m, now)
-	if e, high := h.Estimate(again, m, now); e.Memory != 6*sched.GiB || high != 8*sched.GiB {
-		t.Errorf("after a failed run with 8 GiB: %+v and %d", e, high)
+	if e := h.Estimate(again, m, now); e.Memory != 6*sched.GiB || e.Most != 8*sched.GiB {
+		t.Errorf("after a failed run with 8 GiB: %+v", e)
 	}
 }
 
@@ -259,7 +259,7 @@ func TestAFailedFirstRunIsTheFirstOne(t *testing.T) {
 	argv := []string{"cargo", "test"}
 	h.Learn(h.identify(1, "a", argv), sched.Run{Peak: 800 * sched.MiB, Duration: 3 * time.Second}, m, now)
 	h.Learn(h.identify(1, "a", argv), sched.Run{Peak: 2 * sched.MiB, Duration: time.Second, Clean: true}, m, now)
-	if e, _ := h.Estimate(h.identify(1, "b", argv), m, now); e.Memory < 3*sched.GiB {
+	if e := h.Estimate(h.identify(1, "b", argv), m, now); e.Memory < 3*sched.GiB {
 		t.Error("a fresh folder expects only", e.Memory)
 	}
 }
@@ -289,14 +289,14 @@ func TestAStoppedServerShowsWhatItNeeds(t *testing.T) {
 	} {
 		h, m := loadHistory(""), sched.Machine{CPUs: 10, RAM: 16 * sched.GiB}
 		argv := strings.Fields(c.argv)
-		unknown, _ := h.Estimate(h.identify(1, "a", argv), m, now)
+		unknown := h.Estimate(h.identify(1, "a", argv), m, now)
 		j := &job{keys: h.identify(1, "a", argv), exit: c.exit}
 		j.Started, j.GrewAt, j.ProgressAt = now.Add(-2*time.Minute), now.Add(-c.sinceGrowth), now
 		j.Estimate, j.Highest, j.Demand = unknown, 130*sched.MiB, c.demand
 		j.samples.elsewhere = 2 * sched.GiB
 		h.Learn(j.keys, j.outcome(now, c.unseen, m), m, now)
 
-		next, _ := h.Estimate(h.identify(1, "a", argv), m, now)
+		next := h.Estimate(h.identify(1, "a", argv), m, now)
 		if learned := next.Memory == 130*sched.MiB; learned != c.learned || !learned && next.Memory != unknown.Memory {
 			t.Errorf("%s: the next one is expected to need %d MiB", c.name, next.Memory/sched.MiB)
 		}
@@ -314,15 +314,15 @@ func TestWhatAStoppedServerDoesNotShow(t *testing.T) {
 	h := loadHistory("")
 	h.Learn(h.identify(1, "a", argv), served, m, now)
 	h.Learn(h.identify(1, "a", argv), sched.Run{Peak: 2 * sched.GiB, Duration: 25 * time.Second}, m, now)
-	if e, high := h.Estimate(h.identify(1, "a", argv), m, now); e.Memory < 3*sched.GiB/2 || high < 2*sched.GiB {
-		t.Error("a failed repeat needed 2 GiB, and the next one is expected to need", e.Memory/sched.MiB, high/sched.MiB)
+	if e := h.Estimate(h.identify(1, "a", argv), m, now); e.Memory < 3*sched.GiB/2 || e.Most < 2*sched.GiB {
+		t.Error("a failed repeat needed 2 GiB, and the next one is expected to need", e.Memory/sched.MiB, e.Most/sched.MiB)
 	}
 
 	h = loadHistory("")
 	for _, port := range []string{"3001", "3002", "3003"} {
 		h.Learn(h.identify(1, port, append(argv, "-p", port)), served, m, now)
 	}
-	if e, _ := h.Estimate(h.identify(1, "b", append(argv, "-p", "3004")), m, now); e.Memory != 3*sched.GiB {
+	if e := h.Estimate(h.identify(1, "b", append(argv, "-p", "3004")), m, now); e.Memory != 3*sched.GiB {
 		t.Error("three servers speak for a fourth", e.Memory/sched.MiB)
 	}
 }

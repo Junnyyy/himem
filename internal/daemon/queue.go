@@ -87,7 +87,7 @@ func (s *server) finish(j *job, now time.Time) {
 }
 
 func (s *server) expect(j *job, now time.Time) {
-	j.Estimate, j.High = s.history.Estimate(j.keys, s.machine.Machine, now)
+	j.Estimate = s.history.Estimate(j.keys, s.machine.Machine, now)
 	j.log.Estimate = j.Estimate
 }
 

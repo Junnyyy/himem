@@ -515,7 +515,6 @@ func (w *world) decide(m Machine, unexplained float64) {
 		if t.Waiting() {
 			command, family := w.history.withFirstRuns(t.keys.Command, s.Now), w.history.withFirstRuns(t.keys.Family, s.Now)
 			t.Estimate = expect(m, command, family, s.Now)
-			t.High = command.Highest(m, s.Now)
 			if w.adjust != nil {
 				w.adjust(s, &t.Job)
 			}

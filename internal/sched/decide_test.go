@@ -46,16 +46,16 @@ func usually(times ...time.Duration) option {
 func often(d time.Duration) option { return usually(d, d, d, d, d) }
 
 func small(j *Job) {
-	j.High, j.Footprint = 100*MiB, 0
+	j.Footprint = 0
 	j.Estimate = Estimate{Memory: 110 * MiB, Most: 110 * MiB, Cores: 1, Duration: 2 * time.Second}
 	if !j.Waiting() {
 		j.Footprint, j.Demand = 100*MiB, 1
 	}
 }
 
-func tiny(j *Job) { j.High, j.Estimate.Memory, j.Estimate.Most = MiB, MiB, MiB }
+func tiny(j *Job) { j.Estimate.Memory, j.Estimate.Most = MiB, MiB }
 
-func knownByFamily(j *Job) { j.High, j.Estimate.Duration = 0, 0 }
+func knownByFamily(j *Job) { j.Estimate.Duration = 0 }
 
 func hot(m Machine) Machine                  { m.Hot = true; return m }
 func short(m Machine) Machine                { m.MemoryShort = true; return m }
@@ -328,7 +328,7 @@ func TestANewCommandOfASmallFamilyIsSmallUntilOneRunIsLarge(t *testing.T) {
 	}
 	reason := func() Reason {
 		j := waits(2, 0)
-		j.Estimate, j.High = h.Estimate(KeysOf(false, "lint new", "lint"), air, now)
+		j.Estimate = h.Estimate(KeysOf(false, "lint new", "lint"), air, now)
 		return Decide(Snapshot{Now: now, Machine: short(air), Jobs: []Job{runs(1, time.Minute), j}})[0].Reason
 	}
 	for i, want := range []Reason{MemoryShort, MemoryShort, MemoryShort, Small} {

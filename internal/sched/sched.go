@@ -56,7 +56,6 @@ type Job struct {
 	Submitted  time.Time
 	Started    time.Time
 	Estimate   Estimate
-	High       Bytes
 	Footprint  Bytes
 	Highest    Bytes
 	Delegates  bool
