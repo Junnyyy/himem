@@ -25,6 +25,11 @@ var machHostSelf, hostProcessorInfo, notifyRegisterCheck, notifyGetState uintptr
 
 var procPIDRusage, procPIDInfo, machTimebaseInfo uintptr
 
+//go:cgo_import_dynamic libc_proc_pidpath proc_pidpath "/usr/lib/libSystem.B.dylib"
+//go:cgo_import_dynamic libc_dlsym dlsym "/usr/lib/libSystem.B.dylib"
+
+var procPIDPath, dlsym uintptr
+
 //go:cgo_import_dynamic libc_mach_absolute_time mach_absolute_time "/usr/lib/libSystem.B.dylib"
 
 var machAbsoluteTime uintptr

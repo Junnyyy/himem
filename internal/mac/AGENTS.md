@@ -15,4 +15,7 @@ CGO_ENABLED=0 go test -count=1 ./internal/mac
 - `vm.compressor.swapper.swapins_total` includes reads that reclaim swap files. Decompressions include normal use of idle apps. Neither count shows thrashing by itself.
 - On Apple silicon, `kern.procargs2` pads the executable path and terminator to a multiple of eight bytes. Skipping every NUL can expose an environment variable as an argument when the first argument is empty.
 
+- `responsibility_get_pid_responsible_for_pid` is private, so `apps.go` looks it up with `dlsym`. Don't add a `cgo_import_dynamic` line for a private symbol: if macOS drops it, the binary no longer starts. Check after a macOS release that `TestResponsibleProcessIsFound` passes.
+- To time one reading of the apps, run `CGO_ENABLED=0 go test -run '^$' -bench BenchmarkReadApps ./internal/mac`.
+
 To time a process tree snapshot, run `CGO_ENABLED=0 go test -run '^$' -bench BenchmarkSnapshot ./internal/mac`. The benchmark includes the same user's process table and each member's usage.

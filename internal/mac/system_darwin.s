@@ -49,3 +49,13 @@ TEXT release<>(SB),NOSPLIT,$0-0
 	JMP libc_mach_vm_deallocate(SB)
 GLOBL ·machVMDeallocate(SB), RODATA, $8
 DATA ·machVMDeallocate(SB)/8, $release<>(SB)
+
+TEXT executable<>(SB),NOSPLIT,$0-0
+	JMP libc_proc_pidpath(SB)
+GLOBL ·procPIDPath(SB), RODATA, $8
+DATA ·procPIDPath(SB)/8, $executable<>(SB)
+
+TEXT symbol<>(SB),NOSPLIT,$0-0
+	JMP libc_dlsym(SB)
+GLOBL ·dlsym(SB), RODATA, $8
+DATA ·dlsym(SB)/8, $symbol<>(SB)
