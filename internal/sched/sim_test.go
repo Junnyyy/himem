@@ -2,6 +2,7 @@ package sched
 
 import (
 	"fmt"
+	"maps"
 	"math"
 	"math/rand/v2"
 	"runtime"
@@ -119,6 +120,19 @@ var orders = []arm{
 	himem.with("turns", func(a *arm) {}),
 	himem.with("turns, 2x off", func(a *arm) { a.adjust = runTimesOff(2) }),
 	himem.with("turns, 4x off", func(a *arm) { a.adjust = runTimesOff(4) }),
+	himem.with("knows run times", func(a *arm) { a.decide = shortestFirst }),
+}
+
+func shortestFirst(w *world, s Snapshot) []Decision {
+	s.Turns.Jobs = maps.Clone(s.Turns.Jobs)
+	for _, t := range w.tasks {
+		if t.Waiting() {
+			turn := s.Turns.of(t.Job)
+			turn.Tagged, turn.Tag = true, t.length*(t.cost.work+t.tests.work)
+			s.Turns.Jobs[t.PID] = turn
+		}
+	}
+	return Decide(s)
 }
 
 func runTimesOff(factor float64) func(Snapshot, *Job) {
