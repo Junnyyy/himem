@@ -3,7 +3,6 @@ package sched
 import (
 	"maps"
 	"math/rand/v2"
-	"reflect"
 	"slices"
 	"testing"
 	"time"
@@ -63,9 +62,10 @@ func TestPropertiesOfRandomSnapshots(t *testing.T) {
 	}
 	for range snapshots {
 		s := randomSnapshot(r)
-		before := s
-		before.Jobs = slices.Clone(s.Jobs)
-		before.Turns.Finish, before.Turns.Jobs = maps.Clone(s.Turns.Finish), maps.Clone(s.Turns.Jobs)
+		jobs := slices.Clone(s.Jobs)
+		finish := maps.Clone(s.Turns.Finish)
+		active := maps.Clone(s.Turns.Active)
+		turns := maps.Clone(s.Turns.Jobs)
 		verdicts := Decide(s)
 		for _, d := range verdicts {
 			seen[d.Reason]++
@@ -73,7 +73,8 @@ func TestPropertiesOfRandomSnapshots(t *testing.T) {
 		if broken := brokenProperty(s, verdicts); broken != "" {
 			t.Fatalf("%s\nmachine %+v\njobs %+v\nverdicts %+v", broken, s.Machine, s.Jobs, verdicts)
 		}
-		if !reflect.DeepEqual(before, s) {
+		if !slices.Equal(jobs, s.Jobs) || !maps.Equal(finish, s.Turns.Finish) ||
+			!maps.Equal(active, s.Turns.Active) || !maps.Equal(turns, s.Turns.Jobs) {
 			t.Fatal("Decide changed its input")
 		}
 	}
@@ -86,7 +87,7 @@ func TestPropertiesOfRandomSnapshots(t *testing.T) {
 
 // brokenProperty names the first property that the verdicts break.
 func brokenProperty(s Snapshot, verdicts []Decision) string {
-	if !reflect.DeepEqual(verdicts, Decide(s)) {
+	if again := Decide(s); (again == nil) != (verdicts == nil) || !slices.Equal(again, verdicts) {
 		return "the same snapshot gets the same verdicts"
 	}
 	progress := slices.ContainsFunc(s.Jobs, func(j Job) bool { return !j.Waiting() && j.progressing(s.Now) })
