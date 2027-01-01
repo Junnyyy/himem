@@ -92,25 +92,32 @@ func TestObstacles(t *testing.T) {
 }
 
 func TestUninstallWaitsForALinkedFolder(t *testing.T) {
-	t.Parallel()
-	m := newMac(t, map[string]string{"disk/claude/settings.json": "{}"})
-	if err := os.Symlink("disk/claude", m.ClaudeDir); err != nil {
-		t.Fatal(err)
+	for _, folder := range []string{".claude", "sandbox"} {
+		t.Run(folder, func(t *testing.T) {
+			t.Parallel()
+			m := newMac(t, map[string]string{"disk/claude/settings.json": "{}"})
+			m.ClaudeDir = m.Home + "/" + folder
+			if err := os.Symlink("disk/claude", m.ClaudeDir); err != nil {
+				t.Fatal(err)
+			}
+			before := m.tree()
+			m.install()
+			move := func(from, to string) {
+				if err := os.Rename(m.Home+"/"+from, m.Home+"/"+to); err != nil {
+					t.Fatal(err)
+				}
+			}
+			move("disk", "away")
+			want := shownPath(m.ClaudeDir) + " is a link to something that is missing"
+			err := m.Uninstall()
+			if err == nil || !strings.Contains(err.Error(), want) || words.Denial.MatchString(err.Error()) || !exists(m.at(recordName)) {
+				t.Errorf("record there %t, uninstall gave %v", exists(m.at(recordName)), err)
+			}
+			move("away", "disk")
+			m.uninstall()
+			m.same("uninstall", before)
+		})
 	}
-	before := m.tree()
-	m.install()
-	move := func(from, to string) {
-		if err := os.Rename(m.Home+"/"+from, m.Home+"/"+to); err != nil {
-			t.Fatal(err)
-		}
-	}
-	move("disk", "away")
-	if err := m.Uninstall(); err == nil || !strings.Contains(err.Error(), "/.claude is a link to something that is missing") || !exists(m.at(recordName)) {
-		t.Errorf("record there %t, uninstall gave %v", exists(m.at(recordName)), err)
-	}
-	move("away", "disk")
-	m.uninstall()
-	m.same("uninstall", before)
 }
 
 func TestAClosedProcessIsNotTheFilesFault(t *testing.T) {

@@ -40,7 +40,7 @@ Quote the removal check from step 9 and the diff from step 11.
 
 Run `go run ./tools/checksaves` at the repository root. The [setup-saves skill](../../../../.agents/skills/setup-saves/SKILL.md) places an editor save at each watched file operation in a temporary home. A pass needs all six cases, zero lost saves, and exit 0. Step 11 checks a change between runs.
 
-For `install-paths`, run `go test -count=1 -run 'TestInstallNamesCompletedStepsWithoutADenial|TestSwapNamesTheFileItCouldNotRemove' ./internal/setup`. Check that the install summary names the files and that zsh reads the recovery path with `RC_QUOTES` both on and off.
+For `install-paths`, run `go test -count=1 -run 'TestInstallNamesCompletedStepsWithoutADenial|TestSwapNamesTheFileItCouldNotRemove|TestUninstallWaitsForALinkedFolder' ./internal/setup`. Check that install names the files, uninstall names a broken link and keeps the record for a retry, and zsh reads the recovery path with `RC_QUOTES` both on and off.
 
 ### Test the install script
 
