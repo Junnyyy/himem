@@ -1,6 +1,7 @@
 package sched
 
 import (
+	"hash/fnv"
 	"math"
 	"math/rand/v2"
 	"slices"
@@ -14,6 +15,9 @@ const (
 	airRAM   = 16.0
 	airCores = 10.0
 	hotCores = 8.1
+
+	stalledShare = 0.02 // of a job's cores, uncalibrated
+	sizeSpread   = 0.5  // standard deviation of the log of a peak from project to project, uncalibrated
 )
 
 type shape func(done float64) float64
@@ -55,16 +59,29 @@ var (
 	docker     = kind{"docker build", cost{0.05, 60}, cost{0.05, 20}, 0.5, 0.2, ramp(0.3), 0.5, 0, 1.5}
 	bundle     = kind{"next build", cost{3.0, 70}, cost{0.3, 6}, 0.3, 2, ramp(0.5), 1, 0, 0}
 	large      = kind{"large", cost{5.5, 90}, cost{5.5, 90}, 0.5, 6, ramp(0.5), 1, 0, 0}
+	halfCached = kind{"cargo test", cost{2.5, 40}, cost{0.1, 2}, 0.3, 6, lateLink, 1, 0.6, 0}
 	little     = kind{"little", cost{1.2, 15}, cost{1.2, 15}, 0.5, 1, ramp(0.5), 1, 0, 0}
+	longBuild  = kind{"long build", cost{4, 600}, cost{1, 250}, 0.4, 4, lateLink, 1, 0, 0}
+	oneCore    = kind{"bundle on one core", cost{3.5, 240}, cost{0.8, 120}, 0.4, 0.9, lateLink, 1, 0, 0}
+	cargoTest  = kind{"cargo test", cost{4, 60}, cost{0.4, 4}, 0.25, 6, lateLink, 1, 0, 0}
 
 	mixed = []kind{xcodebuild, cargoBuild, vitest, pytest, tsc, playwright, lint, format, docker}
 )
 
 type session struct {
-	kinds     []kind
-	heavy     float64
-	subagents [2]int
-	each      int
+	kinds            []kind
+	heavy            float64
+	subagents        [2]int
+	each             int
+	tests            testsAfterBuild
+	smallUntilRebase bool
+}
+
+type testsAfterBuild struct {
+	cost
+	cores          float64
+	slowBuildShare float64
+	latePeakShare  float64
 }
 
 const burstPause = 400.0
@@ -88,12 +105,29 @@ const (
 )
 
 type scenario struct {
-	name     string
-	person   float64
-	servers  servers
-	sessions []session
-	shape    shape
-	rebase   bool
+	name            string
+	person          float64
+	servers         servers
+	sessions        []session
+	shape           shape
+	rebase          bool
+	newProjectEvery float64
+}
+
+var longRuns = []scenario{
+	{name: "long builds, 8 GB", person: 8, sessions: besideThree(4, session{kinds: []kind{longBuild}})},
+	{name: "long builds, 11 GB", person: 11, sessions: besideThree(4, session{kinds: []kind{longBuild}})},
+	{name: "one core, 11 GB", person: 11, sessions: besideThree(5, session{kinds: []kind{oneCore}})},
+	{name: "long tests, 8 GB", person: 8, sessions: besideThree(5, runsTests(0, 0))},
+	{name: "odd tests, 11 GB", person: 11, sessions: besideThree(5, runsTests(0.3, 0.1))},
+}
+
+func besideThree(n int, s session) []session {
+	return append(lone(3, mixed...), slices.Repeat([]session{s}, n)...)
+}
+
+func runsTests(slowBuildShare, latePeakShare float64) session {
+	return session{kinds: []kind{cargoTest}, tests: testsAfterBuild{cost{1, 200}, 1.5, slowBuildShare, latePeakShare}}
 }
 
 var scenarios = []scenario{
@@ -111,6 +145,20 @@ var scenarios = []scenario{
 	{name: "all ramps link late", person: 8, servers: idleServers, sessions: lone(8, mixed...), shape: lateLink},
 }
 
+var newProjects = []scenario{
+	{name: "8 GB, builds", person: 8, servers: idleServers, sessions: lone(8, mixed...), newProjectEvery: 1200},
+	{name: "11 GB, builds", person: 11, servers: idleServers, sessions: lone(8, mixed...), newProjectEvery: 1200},
+	{name: "6 GB, a rare large test", person: 6, sessions: append(lone(4, testsWithLarge(0.1)), lone(3, mixed...)...), newProjectEvery: 1200},
+	{name: "10 GB, half-cached tests", person: 10, sessions: append(lone(5, halfCached), lone(3, mixed...)...), newProjectEvery: 1200},
+}
+
+func testsWithLarge(share float64) kind {
+	return kind{
+		name: "go test", full: cost{7, 60}, partial: cost{0.1, 6}, fullShare: share,
+		cores: 4, shape: ramp(0.5), weight: 1, newArguments: 0.7,
+	}
+}
+
 type arm struct {
 	name    string
 	decide  func(w *world, s Snapshot) []Decision
@@ -118,6 +166,8 @@ type arm struct {
 	expect  func(m Machine, command, family Record, now time.Time) Estimate
 	adjust  func(s Snapshot, waiting *Job)
 	machine func(*Machine)
+	oracle  bool
+	peaks   bool
 }
 
 type agent struct {
@@ -131,26 +181,58 @@ type agent struct {
 
 type task struct {
 	Job
-	command, family string
-	kind            kind
-	agent           *agent
-	cost            cost
-	length          float64
-	done            float64
-	grownTo         Bytes
-	before          float64
-	elsewhere       float64
-	position        int
-	overtaken       int
+	keys      Keys
+	kind      kind
+	agent     *agent
+	cost      cost
+	length    float64
+	done      float64
+	grownTo   Bytes
+	before    float64
+	elsewhere float64
+	position  int
+	overtaken int
+	tests     testsAfterBuild
+	latePeak  bool
 }
 
 func (t *task) server() bool          { return t.agent == nil }
-func (t *task) progress() float64     { return t.done / t.cost.work }
-func (t *task) memory() float64       { return t.cost.peak * t.kind.shape(t.progress()) }
+func (t *task) progress() float64     { return t.done / (t.cost.work + t.tests.work) }
+func (t *task) testing() bool         { return t.done >= t.cost.work && t.tests.work > 0 }
 func (t *task) elsewhereNow() float64 { return t.kind.elsewhere * t.kind.shape(t.progress()) }
+
+func (t *task) memory() float64 {
+	if !t.testing() {
+		return t.cost.peak * t.kind.shape(t.done/t.cost.work)
+	}
+	if t.latePeak && t.progress() > 0.9 {
+		return t.kind.full.peak
+	}
+	return t.tests.peak
+}
+
+func (t *task) highest() float64 {
+	if t.latePeak {
+		return t.kind.full.peak
+	}
+	return max(t.cost.peak, t.tests.peak)
+}
+
+func (t *task) cores() float64 {
+	if t.testing() {
+		return t.tests.cores
+	}
+	return t.kind.cores
+}
+
+func (t *task) usualCores() float64 {
+	building := t.cost.work / (t.cost.work + t.tests.work)
+	return building*t.kind.cores + (1-building)*t.tests.cores
+}
 
 type result struct {
 	session   int
+	kind      string
 	wait, run float64
 	overtaken int
 }
@@ -166,6 +248,7 @@ type world struct {
 	scenario
 	arm
 	outcome
+	seed    uint64
 	now     float64
 	person  *rand.Rand
 	apps    float64
@@ -173,18 +256,19 @@ type world struct {
 	agents  []*agent
 	tasks   []*task
 	scratch []Job
-	history map[string]Record
+	history History
 	turns   Turns
 	pids    int
 	heat    float64
 	hot     bool
 	shortTo float64
 	changed bool
+	swapped bool
 }
 
 func simulate(sc scenario, a arm, seed uint64) outcome {
 	random := func(stream int) *rand.Rand { return rand.New(rand.NewPCG(seed, uint64(stream))) }
-	w := &world{scenario: sc, arm: a, person: random(0), history: map[string]Record{}}
+	w := &world{scenario: sc, arm: a, seed: seed, person: random(0), history: NewHistory()}
 	for i, s := range sc.sessions {
 		for n := range max(1, s.subagents[1]) {
 			a := &agent{Rand: random(1 + 100*i + n), session: i, project: strconv.Itoa((i + n) % 3), built: map[string]float64{}}
@@ -197,7 +281,7 @@ func simulate(sc scenario, a arm, seed uint64) outcome {
 	if sc.servers != noServers {
 		server := kind{name: "server", shape: ramp(5e-6), cores: map[servers]float64{busyServers: 0.3}[sc.servers]}
 		for range 2 {
-			w.submit(&task{command: "server", family: "server", kind: server, cost: cost{0.9, 1e6}, length: 1})
+			w.submit(&task{kind: server, cost: cost{0.9, 1e6}, length: 1})
 		}
 	}
 	for ; w.now < simTime; w.now += step {
@@ -240,36 +324,52 @@ func (w *world) draw(a *agent) *task {
 	}
 	full, failure, isNew, noise := a.Float64() < k.fullShare, a.Float64(), a.Float64() < k.newArguments, math.Exp(0.12*a.NormFloat64())
 
-	family := k.name + " " + a.project
+	family, size := k.name+" "+a.project, 1.0
+	if w.newProjectEvery > 0 {
+		family += " " + strconv.Itoa(int(w.now/w.newProjectEvery))
+		size = w.sizeOf(family)
+	}
 	last, built := a.built[family]
 	if w.rebase {
 		full = math.Floor(last/1800) != math.Floor(w.now/1800)
 	}
 	a.built[family] = w.now
 
-	t := &task{command: family, family: family, kind: k, agent: a, cost: k.partial, length: 1}
+	t := &task{kind: k, agent: a, cost: k.partial, length: 1}
 	t.Delegates = k.elsewhere > 0
 	if !w.arrival {
 		t.Session = strconv.Itoa(a.session)
 	}
-	if full || !built {
+	if full || !built && !s.smallUntilRebase {
 		t.cost = k.full
 	}
-	if !built {
-		t.command, t.family = "first "+t.command, "first "+t.family
-	}
+	command := family
 	if isNew {
-		t.command += " " + strconv.Itoa(w.pids)
+		command += " " + strconv.Itoa(w.pids)
 	}
+	t.keys = KeysOf(!built || isNew, command, family)
 	if failure < 0.2 {
 		t.length = 0.1 + 4*failure
 	}
 	if w.shape != nil {
 		t.kind.shape = w.shape
 	}
-	t.cost.peak *= noise
+	t.cost.peak *= noise * size
 	t.cost.work *= noise
+	if s.tests.work > 0 {
+		t.tests, t.latePeak = s.tests, a.Float64() < s.tests.latePeakShare
+		t.tests.work *= noise
+		if slow := a.Float64() < s.tests.slowBuildShare; slow && (full || !built) {
+			t.cost.work *= 3
+		}
+	}
 	return t
+}
+
+func (w *world) sizeOf(family string) float64 {
+	h := fnv.New64a()
+	h.Write([]byte(family))
+	return math.Exp(sizeSpread * rand.New(rand.NewPCG(w.seed, h.Sum64())).NormFloat64())
 }
 
 func byWeight(kinds []kind, x float64) kind {
@@ -306,7 +406,8 @@ func (w *world) advance() {
 		}
 	}
 	free := airRAM - unexplained - explained
-	if free < 0 {
+	w.swapped = free < 0
+	if w.swapped {
 		w.shortTo = w.now + 20
 		w.overRAM += step
 	}
@@ -318,7 +419,7 @@ func (w *world) advance() {
 	wanted := 0.0
 	for _, t := range w.tasks {
 		if !t.Waiting() {
-			wanted += t.kind.cores
+			wanted += t.cores()
 		}
 	}
 	w.heat += (min(1, wanted/airCores) - w.heat) * step / 240
@@ -355,10 +456,9 @@ func (w *world) advance() {
 func (w *world) finish(t *task) {
 	w.changed = true
 	end := at(w.now + step)
-	run := Run{Peak: t.Highest, Elsewhere: gb(t.elsewhere), Cores: t.kind.cores, Duration: end.Sub(t.Started), Clean: t.length == 1}
+	run := Run{Peak: t.Highest, Elsewhere: gb(t.elsewhere), Cores: t.usualCores(), Duration: end.Sub(t.Started), Clean: t.length == 1}
 	m := Machine{RAM: gb(airRAM), CPUs: airCores}
-	w.history[t.command] = w.history[t.command].Add(run, m, end)
-	w.history["family "+t.family] = w.history["family "+t.family].Add(run, m, end)
+	w.history.Learn(t.keys, run, m, end)
 	w.finished++
 	w.work += t.done
 	w.report(t, w.now+step-seconds(t.Started))
@@ -375,7 +475,7 @@ func (w *world) report(t *task, run float64) {
 	if t.server() {
 		return
 	}
-	r := result{session: t.agent.session, wait: w.now - seconds(t.Submitted), run: run, overtaken: t.overtaken}
+	r := result{session: t.agent.session, kind: t.kind.name, wait: w.now - seconds(t.Submitted), run: run, overtaken: t.overtaken}
 	if !t.Waiting() {
 		r.wait = seconds(t.Started) - seconds(t.Submitted)
 	}
@@ -386,7 +486,10 @@ func (w *world) decide(m Machine, unexplained float64) {
 	sample := math.Mod(w.now, 2) == 0
 	for _, t := range w.tasks {
 		if !t.Waiting() && (sample || w.now-seconds(t.Started) <= 1) {
-			t.measure(w.now)
+			t.measure(w.now, w.swapped && !w.oracle)
+			if w.peaks {
+				t.GrewAt = at(w.now)
+			}
 		}
 	}
 	if !sample && !w.changed {
@@ -409,14 +512,8 @@ func (w *world) decide(m Machine, unexplained float64) {
 	tasks := map[int]*task{}
 	for i, t := range w.tasks {
 		if t.Waiting() {
-			r, first := w.history[t.command], w.history["first "+t.command]
-			if len(r.Runs) > 0 {
-				r = r.Raised(first, s.Now)
-			} else if len(first.Runs) > 0 {
-				r = first
-			}
-			t.Estimate = expect(m, r, w.history["family "+t.family], s.Now)
-			t.High = r.Highest(m, s.Now)
+			command, family := w.history.record(t.keys.Command, s.Now), w.history.record(t.keys.Family, s.Now)
+			t.Estimate = expect(m, command, family, s.Now)
 			if w.adjust != nil {
 				w.adjust(s, &t.Job)
 			}
@@ -438,17 +535,24 @@ func (w *world) decide(m Machine, unexplained float64) {
 		if d.Start {
 			w.turns.Start(m, t.Job, d)
 			t.Started, t.before = s.Now, unexplained
+			if w.peaks {
+				t.Estimate.Memory = gb(t.highest())
+				t.Estimate.Most = t.Estimate.Memory
+			}
 		}
 	}
 }
 
-func (t *task) measure(now float64) {
+func (t *task) measure(now float64, stalled bool) {
 	t.Footprint = gb(t.memory())
 	t.Highest = max(t.Highest, t.Footprint)
 	if t.Highest > t.grownTo*105/100 {
 		t.grownTo, t.GrewAt = t.Highest, at(now)
 	}
-	t.Demand = t.kind.cores
+	t.Demand = t.cores()
+	if stalled {
+		t.Demand *= stalledShare
+	}
 	if t.Demand >= 0.1 {
 		t.ProgressAt = at(now)
 	}

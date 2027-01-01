@@ -22,7 +22,7 @@ func TestScreens(t *testing.T) {
 		sizes   []size
 	}{
 		{"typical", false, []size{{20, 5}, {40, 12}, {60, 20}, {80, 24}, {120, 40}}},
-		{"crowded", false, []size{{80, 24}, {120, 50}}},
+		{"crowded", false, []size{{40, 12}, {80, 24}, {120, 50}}},
 		{"first-run", false, []size{{80, 24}}},
 		{"turns", false, []size{{100, 24}}},
 		{"names", false, []size{{110, 24}}},
@@ -35,7 +35,7 @@ func TestScreens(t *testing.T) {
 		s := example(t, c.name)
 		for _, at := range c.sizes {
 			draw := func(colour bool) string {
-				return strings.Join(screen(view{State: s}, nil, noon, at.w, at.h, c.helping, pen{colour: colour, home: sam.home}), "\n") + "\n"
+				return strings.Join(screen(view{State: s, apps: someApps}, nil, noon, at.w, at.h, c.helping, pen{colour: colour, home: sam.home}), "\n") + "\n"
 			}
 			name := fmt.Sprintf("top-%s-%dx%d", c.name, at.w, at.h)
 			if c.helping {
@@ -56,7 +56,7 @@ var code = regexp.MustCompile("\x1b\\[[0-9;]*m")
 func uncoded(s string) string { return code.ReplaceAllString(s, "") }
 
 func shown(s state.State, w, h int) string {
-	return uncoded(strings.Join(screen(view{State: s}, nil, noon, w, h, false, pen{}), "\n"))
+	return uncoded(strings.Join(screen(view{State: s, apps: someApps}, nil, noon, w, h, false, pen{}), "\n"))
 }
 
 func widthStep() int {
@@ -81,8 +81,8 @@ func TestEveryWindowSize(t *testing.T) {
 			t.Parallel()
 			for w := 0; w < 130; w += widthStep() {
 				for h := range 40 {
-					colour := screen(view{State: s}, nil, noon, w, h, helping, pen{colour: true})
-					bare := screen(view{State: s}, nil, noon, w, h, helping, pen{})
+					colour := screen(view{State: s, apps: someApps}, nil, noon, w, h, helping, pen{colour: true})
+					bare := screen(view{State: s, apps: someApps}, nil, noon, w, h, helping, pen{})
 					if len(bare) != h || len(colour) != h {
 						t.Fatalf("%s at %dx%d has %d lines without colour and %d with it", name, w, h, len(bare), len(colour))
 					}

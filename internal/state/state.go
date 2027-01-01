@@ -53,13 +53,15 @@ func ToldToEnd(exit int) bool {
 type Run struct {
 	Build           string
 	Submitted       time.Time
-	Agent           string
+	Agent, Session  string
 	Command, Family string
 	First           bool
 	Estimate        sched.Estimate
 	sched.Run
 	Wait                    time.Duration
 	Reason                  sched.Reason
+	StartReason             sched.Reason
+	StartRoom               sched.Bytes
 	Stopped                 bool
 	Copy                    bool
 	Exit                    int
@@ -68,8 +70,16 @@ type Run struct {
 	Thermal                 uint64
 	Free, LowestFree        sched.Bytes
 	SwapOut                 sched.Bytes
+	CompressorShare         int
+	HighestCompressorShare  int
 	Slowed                  bool
 	Incomplete, Unscheduled bool
+	Growth                  []Growth
+}
+
+type Growth struct {
+	After, CPU time.Duration
+	Highest    sched.Bytes
 }
 
 type Job struct {

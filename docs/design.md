@@ -40,9 +40,11 @@ room  = free memory - floor - sum of outstanding claims
 
 The [free memory estimate](../internal/mac/machine.go) includes free, speculative, and purgeable pages. At normal pressure it also includes half the remaining file cache. The floor leaves room for macOS. A *claim* covers memory a running job expects to use beyond its current footprint.
 
+The cache share stands in for memory that macOS can recover without swapping. macOS [tries to keep a minimum file cache](https://github.com/apple-oss-distributions/xnu/blob/xnu-12377.121.6/osfmk/vm/vm_pageout.c#L2695) and prefers to compress inactive memory when the cache is smaller. Once free pages run out, the estimate therefore falls by less than a job allocates. In one trial on a 48 GB Mac, a program took 3.5 GiB while the estimate fell by 0.6 GiB, without swapping. The estimate can't show how close macOS is to a warning. When a warning begins, half of the minimum cache is about 9% of the memory that isn't wired. The floor offsets most of it.
+
 1. **Fits.** Start the first job if its estimate fits in the available memory and CPU capacity, unless the Mac is hot or short of memory.
-2. **Alone or settled.** If no active job [justifies a wait](#what-a-running-job-holds), start the first job regardless of size or pressure. A single build can exceed available RAM.
-3. **Small.** A known job that needs at most one core can skip the queue if its full peak fits in the small-job allowance. The allowance totals `RAM / 64` and two cores. Idle jobs count because they can wake together. The first job can use that capacity too, so small jobs can't keep it waiting.
+2. **Alone or settled.** If no job [justifies a wait](#what-a-running-job-holds), start the first job regardless of size or pressure. A single build can exceed available RAM. This includes the case where apps use the memory and none of himem's jobs run.
+3. **Small.** A job that needs at most one core can skip the queue if its full peak fits in the small-job allowance. Clean runs of its own or of [its family](#a-new-command-of-a-small-family) show that peak. The allowance totals `RAM / 64` and two cores. Idle jobs count because they can wake together. The first job can use that capacity too, so small jobs can't keep it waiting. While a job that outgrew the allowance may still grow, no other job can skip the queue this way.
 4. **Early.** A job farther back can pass a blocked job if it fits at its full 30-day peak and meets a [time limit](#passing-the-head).
 
 ### Which session goes next?
@@ -81,11 +83,19 @@ The daemon measures progress over 15 seconds. It counts a job as active if it us
 
 For the first 15 seconds, himem uses estimated CPU demand. After that it uses observed demand. Tools such as Docker hand work to processes outside the job's tree. While they run, himem keeps the estimate and counts the job as active.
 
+A busy Mac can keep the daemon from sampling, and a new daemon has no samples. Neither shows that a job is idle. CPU time that a job used during the gap shows that it was busy. CPU time that it didn't use shows nothing, because the whole Mac may have been stuck. So himem measures demand over the last 15 seconds and again over the last 15 seconds that it watched, and uses the higher figure.
+
+After a restart or a sample at least five seconds late, himem also counts each running job as active for 15 seconds. During that time demand can rise but doesn't fall below its last measurement. If another sample is that late and the job has made no progress since, himem counts the second gap as time it watched. Otherwise, a Mac that keeps sampling late would never find out that a job is idle. The cost is that a busy build can look idle when the whole Mac is stuck twice in a row. Time that himem didn't watch, such as a Mac's sleep, doesn't count toward a flat peak either.
+
 Jobs within the small-job allowance can't block the head. Neither can a settled job with no claim and less than one core of demand. After ten minutes of waiting, the head also stops waiting for other settled jobs. A busy job whose peak is still growing can block it longer.
+
+Low CPU use proves little when memory is tight. A job that waits for macOS to read its pages back from swap can use as little CPU as an idle one. Its peak stays flat too, because a job that waits can't grow. If himem started another command beside it, that command would take more memory and could slow both. So while memory is short or less than the floor is free, a job can't settle in its first five minutes. The job keeps its claim and blocks the head, even if it looks idle or light. This applies only to a job that has held more than `RAM / 64`. Waiting for a smaller job would free too little.
+
+After those five minutes, an idle server or a pipeline that waits for the queued command stops blocking the head. In the [simulation](#what-the-simulation-says), ten minutes cut time over RAM by another 15% across 25 workloads, almost all of it in five of them. But some agents stop any command after ten minutes, so a pipeline that waits for its own queued command would never finish. The limit is *uncalibrated*.
 
 ### What a command is expected to need
 
-[History](../internal/daemon/history.go) groups commands by project, tool, and arguments. Git worktrees share two records for a command, one for first runs in a folder and one for repeats. Even a failed first build may have compiled the whole project. Repeats still count its peak, so one incremental build can't hide the cost of rebuilding after a rebase.
+[History](../internal/sched/history.go) groups commands by project, tool, and arguments. Git worktrees share two records for a command, one for first runs in a folder and one for repeats. Even a failed first build may have compiled the whole project. Each record also counts the other's peak. One incremental build then can't hide the cost of rebuilding after a rebase, and a large rebuild counts for new commands too.
 
 The [estimates](../internal/sched/estimate.go) below are *uncalibrated*. They come from simulations and haven't been tested on a 16 GB MacBook Air. A 16 GB Mac with ten cores gives an unknown command an estimate of 3 GiB and 7.5 cores.
 
@@ -93,28 +103,41 @@ The [estimates](../internal/sched/estimate.go) below are *uncalibrated*. They co
 |---|---|
 | No usable history | The smaller of 4 GiB and three sixteenths of RAM. CPU demand starts at three quarters of the cores. |
 | Earlier runs of this command | Use the higher of two values. Compare the highest peak in the last five clean runs with 75% of the 30-day peak. |
-| New arguments, at least three clean runs in the same family | Use the family's 30-day peak if it fits the unknown estimate. Otherwise use the highest recent peak if it exceeds that estimate. If only older runs were large, use the unknown estimate for both memory and CPU. |
+| New arguments, a clean run in the same family | Use the family's 30-day peak if it fits the unknown estimate. Otherwise use the highest recent peak if it exceeds that estimate. If only older runs were large, use the unknown estimate for both memory and CPU. |
 
-In the rebuild simulation, lowering the share of the 30-day peak from 75% to 50% increased time over RAM from 3 to 35 seconds per hour. Using the full peak cut throughput by 5.9% across workloads. A job can pass the head only if its full peak fits.
+In the rebuild simulation, lowering the share of the 30-day peak from 75% to 50% increased time over RAM from 4 to 52 seconds per hour. Using the full peak cut throughput by 5.8% across workloads. A job can pass the head only if its full peak fits.
 
-himem adds no margin to the initial peak estimate. In the simulation, multiplying it by `1 + 1/(2n)` after `n` recorded runs cut throughput by 8.0% on average without reducing time over RAM.
+himem adds no margin to the initial peak estimate. In the simulation, multiplying it by `1 + 1/(2n)` after `n` recorded runs cut throughput by 8.5% on average without reducing time over RAM.
 
 A family groups a tool and its subcommand or script within a project. For `go run`, the program matters too. A rare large test would otherwise make every new test in the family wait for its peak. When a run ends, himem updates estimates for waiting commands.
+
+One clean run of two seconds or more is enough for a family's estimate. A shorter one, such as `make clean` or a build with nothing to do, says little about the next command. Trusting it could start six heavy builds together. After a shorter run, himem waits for the family's third clean run. In the simulation, ignoring every family until its third clean run cut throughput by 1.1% across 16 workloads. It didn't measurably reduce time over RAM in any of them over 384 seeds. Until the third run, a job that outgrows its estimate claims at least as much as an unknown command.
+
+himem doesn't guess from other projects. With 8 GB of apps and [a new project every 20 minutes](#what-the-simulation-says), limiting an unknown command to the 30-day peak of its tool finished 5% more commands but raised time over RAM by 14% over 192 seeds. Lowering the unknown estimate from 3 to 1.5 GiB more than doubled it.
 
 A clean run normally exits with status zero. The following cases need different treatment.
 
 - **Failed builds.** A failure can raise an estimate but can't lower it. With no clean history, a failure must last at least 30 seconds to count. A short failure may have done no work.
-- **Missing samples.** A daemon restart or missed sampling interval prevents learning. If only the final sample is too old, the peak can still raise the estimate. A clean run too short to sample counts as `RAM / 64`.
+- **Missing samples.** After a daemon restart, a missed sample or a final sample that is too old, a run counts like a failed one. macOS keeps each process's highest footprint, so the run can still raise an estimate. A clean run too short to sample counts as `RAM / 64`.
 - **Servers.** A settled `next start` that ends on `SIGHUP`, `SIGINT`, or `SIGTERM` teaches himem its memory use. Its stop time tells us nothing about how long another server will run. himem learns no duration, family cost, or external memory use from it. A development server can compile much later, and an npm script can run anything, so a stopped run of either counts as a failure.
 - **Work in another process.** A drop in free memory beyond the growth of tracked processes can reflect work in Docker. himem uses the smallest unexplained drop in the last three runs so that opening an app once has little effect. The extra allowance can't raise the estimate above the unknown command's memory allowance. Each comparison uses the same file cache calculation even when pressure changes.
 
 The daemon prunes old records after 30 days and keeps about 2,000. Every update rewrites `history.json`, so a longer history costs memory as well as disk space.
 
+#### A new command of a small family
+
+himem learns a linter's memory use from its family. After three clean small runs of the family, a run on a new file can use the small-job allowance too. In the [simulation](#what-the-simulation-says), this cut the average wait of such commands from 47 to 18 seconds with 8 GB of apps and from 88 to 31 seconds with 11 GB. Time over RAM barely changed, from 442 to 450 seconds per hour with 11 GB.
+
+A family can be wrong. In a project where `make lint` and `make format` are small, the first `make build` looks small too. Other new targets are then likely to be wrong in the same way, so himem closes the allowance when one job outgrows it. If the job has no runs of its own, himem closes the allowance early, as soon as 120% of the job's peak exceeds it. In the test below, waiting for the peak itself added 52 seconds per hour over RAM with 8 GB of apps and 100 with 11 GB. If the job has runs of its own, only its real peak counts. A server always closes the allowance early, because himem doesn't learn its run time. The allowance opens again when that job ends or [settles](#what-a-running-job-holds). The large run then keeps the family out of the allowance for 30 days.
+
+The simulation tests this with ten agents whose targets stay small until a rebase, then need 4 GB each. With 8 GB of apps, time over RAM was 306 seconds per hour when only a command's own runs counted and 336 with the family. Leaving the allowance open gave 1,330. With 11 GB the figures were 368, 460 and 1,904. Trusting the family has a cost here. Over 384 seeds it added 64 seconds per hour with 8 GB and 75 with 11 GB, with standard errors of 21 and 34. To repeat the comparison, run `go test -count=1 -v -run 'TestANewCommandOfASmallFamily$' ./internal/sched`.
+
 ### Pressure, heat, and priority
 
 The core limit of 1.5 times the number of cores and the swap thresholds are *uncalibrated*.
 
-- Critical pressure means memory is short. A warning counts only after macOS writes at least 256 MiB to swap in 20 seconds. The threshold drops to 128 MiB until swapping subsides. Normal pressure resets the count, since macOS can swap in the background.
+- The pressure level follows the compressor's share of memory that isn't wired. In the [macOS 26 kernel source](https://github.com/apple-oss-distributions/xnu/blob/xnu-12377.121.6/osfmk/vm/vm_pageout.c#L10747), a warning begins at 50% and clears below 40%. macOS starts swapping for space at 60%, and critical pressure begins at 66%. At a warning, macOS meets new demand by compressing more, so himem stops counting the file cache as free.
+- Critical pressure means memory is short. A warning counts only after macOS writes at least 256 MiB to swap in 20 seconds. The threshold drops to 128 MiB until swapping subsides. After a longer gap between samples, himem uses the average rate since the last one. Normal pressure resets the count, since macOS can swap in the background.
 - Thermal levels `trapping` and `sleeping` count as hot. Neither occurred in the original measurements. A fanless Mac can sustain `heavy` under [load](https://github.com/uliano/maccorespeed) at a lower clock speed. Stopping new work at that level could leave short commands waiting indefinitely.
 
 Scheduled commands run at utility priority through `taskpolicy -c utility`. macOS can give foreground apps CPU time first, but priority can't prevent memory pressure. Existing build services and Docker's virtual machine keep their own priority. Pausing a command wouldn't release its memory and could cause tests to time out. himem leaves build flags such as `-j` alone.
@@ -137,9 +160,26 @@ If the last update is over 90 seconds old, `current` is false and `machine` is n
 
 The [dashboard](../assets/top.svg) shows which commands are making progress, why others are waiting, and what could free enough memory for them to start. The bar separates what agents use now from what they may still need. **Reserved** includes the floor for macOS. **Free** is the room left for new commands. Labels and patterns carry the same information with `NO_COLOR` set.
 
+"Quit an app" is no help without a name. While a command waits for apps to free memory, or because macOS reports that memory is short, `status` and the dashboard name the three apps of this user that hold the most. No other wait shows them. The `status` or `top` process takes the reading when a person or an agent asks, and the dashboard repeats it every five seconds. The daemon does no extra work.
+
+- A process counts under the app of its [responsible process](../internal/mac/apps.go), as macOS attributes it. This includes helpers and the services that launchd starts for an app, such as web page processes, which the path of the executable alone would miss. It also includes what was started from the app, so a terminal's figure includes the agents in it. The function is private to macOS. Without it, each process counts under its own path.
+- A figure is the sum of physical footprints, which Activity Monitor shows per process. It can exceed the app's share of the memory in use, because a footprint counts compressed memory at full size. A virtual machine counts under the app responsible for it.
+- The commands that himem runs and their children are left out, because they are listed already. So are programs outside an app bundle, such as a server started from a shell, and the parts of macOS under `/System/Library`. The list is therefore not all the memory that agents can't use.
+- himem reads only this user's processes. If some can't be read, the text says that others may hold more. If most processes can't be read, as in a sandbox, there is no list and no error.
+- `status` is also what agents read, so it says that only the person at the Mac should quit an app.
+- App names are private. They aren't in `state.json`, the logs, `himem report`, or `status --json`. That document is the daemon's state for scripts, which tend to store it, and no script needs the names to follow the queue.
+
 ## What happens to a report
 
 `himem report` writes diagnostics to stdout even if installation checks fail. The daemon records about 2,000 recent commands in `runs.jsonl`, independently of the history used for scheduling. A busy disk can cost a log entry without delaying a start. A command that never reached the daemon leaves no entry.
+
+Each entry keeps the last reason for a wait, the reason for the start, and the room himem saw when it decided. Comparing that room with the estimate separates a command that fit from one that started because waiting would not have helped. Entries from older versions lack the last two, so the summary counts their start reasons as unknown.
+
+An entry names the session by the number and start time of its process. Without it, nobody can tell whether a command waited behind its own session or another one.
+
+An entry also keeps the [compressor's share](#pressure-heat-and-priority) of memory that isn't wired, at the start and at its highest. Free memory can't show how close macOS is to a warning, and the pressure level shows only that the warning came. himem [computes the share](../internal/mac/machine.go) from the counts that `vm_stat` prints. It doesn't affect scheduling, so `himem status --json` leaves it out.
+
+An entry also lists the elapsed time and the CPU time at which the command's memory had grown by half again, and at its last growth of 5%. himem merges smaller steps, so the entry of a long run stays small. These steps show whether a command peaks at the same point in each run, and whether its memory climbs or jumps. himem doesn't use them to schedule.
 
 The summary separates cancellations, duplicate submissions, and signals that commonly stop servers from failures. A command counts as far below estimate if it used less than half its estimate and at least 1 GiB less. The report flags cases where other processes could explain the difference. An incomplete observation can't establish that a job used less than expected.
 
@@ -147,9 +187,22 @@ The [beta guide](../BETA.md#send-feedback) lists what testers share. A plain com
 
 - The [filter](../tools/reports/scrub.go) keeps numbers and known words. It replaces other words with consistent labels such as `word3`. The filter splits command words only at spaces and colons. It treats a hyphenated password as one word even if part of it is a tool name.
 - Text fields without a rule stay empty. All timestamps use one fixed offset before the tool removes the time zone. Durations stay correct across daylight saving changes.
-- `go run ./tools/reports show NAME` lists failed checks and the five longest waits alongside concurrent work. Add a time such as `"29 Dec 15:00"` to see commands within 15 minutes of it. A dash means the version that logged the run didn't record that value.
+- `go run ./tools/reports show NAME` lists failed checks and the five longest waits alongside concurrent work. Add a time such as `"29 Dec 15:00"` to see commands within 15 minutes of it. `ELSEWHERE` is the largest fall in free memory that the growth of himem's own commands can't explain. A dash means unknown, usually because the version that logged the run didn't record that value.
+- `go run ./tools/reports show NAME replay` prints [totals of a replay](#replaying-a-report).
 
 Even the filtered copy describes a tester's day. The [Git guard](../.githooks/guard) checks the proposed tree before a commit and the history before a push. CI checks pushed history again. The guard can miss fragments, UTF-16 text, commit messages, and pull request descriptions. Use [only totals](../AGENTS.md#tester-reports) in commit messages and pull requests.
+
+### Replaying a report
+
+A [replay](../tools/reports/replay.go) starts a report's commands again in simulated time with the real `Decide`, `Expect`, and session turns. It puts the logged waits beside those of the current code, no limit, and one command at a time. To judge a change, compare the output before and after it.
+
+- **Arrivals.** An agent submits a command after an earlier one ends. Each command follows the one of its session that had ended last. Logs of older versions have no session, so there each kind of agent counts as one. Replaying at the logged times instead would let waiting commands pile up that the agent would never have submitted together.
+- **Estimates.** The filter leaves only the first words of a command, but each logged estimate repeats the exact run times of the command's last runs. Those times tell apart commands that share their first words. The history starts empty and learns as commands end. All projects share one history for each family, so a replay can know more about a command in a new project than himem did. It can't test a guess from other projects.
+- **Memory of apps.** At each logged start, free memory plus what running commands held gives the memory that commands could use. The lowest free memory of each run corrects this between starts. Under a warning, free memory leaves out the file cache and stops falling, so such a reading can only lower the result.
+- **Memory of a command.** If the log says [when memory grew](#what-happens-to-a-report), the replay holds each step until the next one. That can be a third too low just before a step. Older versions logged only the peak. For those runs, one table assumes even growth over half of the run and the other a late jump, as in a link step. A change should win in both.
+- **Memory held back in vain.** One row adds up the part of each claim that the command never used while another one waited. It measures what a better estimate or an earlier release could free. Memory used in Docker counts as unused. Dropping every claim would bring it to zero, so read it beside the overlap rows.
+
+The replay can compare the waits of two policies. It can't show that a change is safe. A log says little about apps between starts, a command that starts into swap would run longer than it does here, and demand counts as over RAM only after macOS would already warn. A thinner margin therefore looks free. Use the overlap rows to reject a policy that runs too much at once, and the [simulation](#what-the-simulation-says) for time over RAM.
 
 ## Getting into the path
 
@@ -209,18 +262,27 @@ These checks happen after publication. A draft can still change, and a release c
 
 The [model](../internal/sched/model_test.go) simulates a 16 GB Mac with ten cores. It assumes costs for builds, swapping, and heat. Each of 12 workloads runs for two simulated hours with 48 seeds. The table shows hourly averages for three workloads. The two-command limit excludes development servers.
 
+While the simulated Mac is over RAM, a job shows 2% of its CPU demand. It waits for pages that macOS wrote to disk, and himem can't tell that wait from idleness. The 2% is *uncalibrated*. A process blocked on page faults from a file measured 0.10 to 0.13 cores for its one thread, and a fault can take longer on a Mac that is swapping. Without the [five-minute rule](#what-a-running-job-holds), the stalls raise himem's time over RAM in the second workload from 431 to 747 seconds per hour and cut its commands from 155 to 147.
+
 | Workload | Per hour | No limit | Two at a time | himem |
 |---|---|---:|---:|---:|
-| Apps use 8 GB, idle servers | Commands finished | 56 | 275 | 214 |
-| | Seconds over RAM | 3,345 | 75 | 1 |
-| Apps use 11 GB, idle servers | Commands finished | 23 | 189 | 153 |
-| | Seconds over RAM | 3,583 | 1,820 | 439 |
-| Burst of subagents, half heavy | Commands finished | 31 | 165 | 175 |
-| | Seconds over RAM | 3,194 | 3 | 2 |
+| Apps use 8 GB, idle servers | Commands finished | 56 | 275 | 221 |
+| | Seconds over RAM | 3,345 | 75 | 0 |
+| Apps use 11 GB, idle servers | Commands finished | 23 | 189 | 155 |
+| | Seconds over RAM | 3,583 | 1,820 | 431 |
+| Burst of subagents, half heavy | Commands finished | 31 | 165 | 176 |
+| | Seconds over RAM | 3,194 | 3 | 1 |
 
 The fixed limit finishes more commands in eight of the twelve workloads. Reserving for a peak can leave memory unused and lengthen waits. But with 11 GB already in use and idle servers, two commands at a time exceed RAM for half the hour. Even one build can exceed the remaining memory.
 
-[Run the simulations](../internal/sched/AGENTS.md) to compare scheduling policies. The test of session order uses eight seeds. For ten simultaneous builds, taking turns cuts the other sessions' 95th percentile wait from 326 to 126 seconds. The session that submitted the builds waits longer, from 526 to 747 seconds at the same percentile.
+Projects stay the same in these workloads, so himem soon knows them. Four more workloads send every agent to a new project each 20 minutes. Peaks differ between projects by a factor with a log-normal spread of 0.5, which is *uncalibrated*. If the same script needed the same memory in every project, any guess from another project would look right.
+
+A second set of workloads has longer runs and tests how long a [claim](#what-a-running-job-holds) should last.
+
+- **Peaks near the end.** Some builds need most of their memory after eight minutes. With 11 GB of apps, letting a busy job settle after three minutes without growth instead of five raises time over RAM from 325 to 455 seconds per hour. A bundler on one core shows why a job must also outlast twice its usual duration. Without that condition, time over RAM rises from 46 to 132 seconds.
+- **Peaks near the start.** A test command sometimes builds for a minute before it runs tests for three. A run with little to build keeps the claim for a build that never comes, because it ends before twice its usual duration. himem finishes 69 commands per hour. It would finish 88 if it knew each run's peak.
+
+[Run the simulations](../internal/sched/AGENTS.md) to compare scheduling policies. The test of session order uses eight seeds. For ten simultaneous builds, taking turns cuts the other sessions' 95th percentile wait from 310 to 122 seconds. The session that submitted the builds waits longer, from 552 to 742 seconds at the same percentile.
 
 ## Targets
 
@@ -239,6 +301,6 @@ To repeat the first three checks on a quiet Mac, run `HIMEM_TARGETS=1 go test -c
 The simulation has two separate targets.
 
 - **Memory.** Stay within RAM at least 99% of the time for commands with history. Counting first runs too, himem missed the target in both workloads with 11 GB of apps. It stayed within RAM about 88% of the time in each.
-- **Waits.** During a burst, keep other sessions' 95th percentile wait at or below 60% of their wait in arrival order. The simulations gave 29% to 42%. The original target used the median, which was zero under both policies. The percentile target came after that first simulation.
+- **Waits.** During a burst, keep other sessions' 95th percentile wait at or below 60% of their wait in arrival order. The simulations gave 29% to 54%. The original target used the median, which was zero under both policies. The percentile target came after that first simulation.
 
 The measurements don't cover a fanless Mac, a 16 GB Mac, real memory exhaustion, or sustained heat. Tests use stand-ins for Docker, Bazel, Gradle, and Maven builds.

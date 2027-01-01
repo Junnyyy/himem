@@ -10,6 +10,7 @@ const (
 	quiet     = time.Minute
 	quietBusy = 5 * time.Minute
 	fade      = time.Minute
+	unproven  = 5 * time.Minute
 	laneCores = 2
 )
 
@@ -25,9 +26,10 @@ type load struct {
 }
 
 type lane struct {
-	peak  Bytes
-	held  Bytes
-	cores float64
+	peak     Bytes
+	held     Bytes
+	cores    float64
+	outgrown int
 }
 
 type standing int
@@ -72,17 +74,21 @@ func (l *load) start(j Job) {
 }
 
 func (l *load) add(j Job) {
-	claim, cores := j.claim(l.now), j.demand(l.now)
+	claim, cores := j.claim(l.machine, l.now), j.demand(l.now)
 	s := share{held: j.Footprint + claim, cores: cores}
-	if l.laneTakes(j) {
+	small := l.laneTakes(j)
+	switch {
+	case small:
 		s.lane = lane{peak: j.peak(), held: s.held, cores: cores}
+	case j.outgrew(l.machine) && j.settledFor(l.machine, l.now) < 0:
+		s.lane.outgrown = 1
 	}
 	switch {
-	case !j.progressing(l.now):
+	case !j.progressing(l.machine, l.now):
 		s.standing = idle
-	case s.lane.peak > 0:
+	case small:
 		s.standing = light
-	case j.settledFor(l.now) < 0:
+	case j.settledFor(l.machine, l.now) < 0:
 		s.standing = busy
 	case claim == 0 && cores < 1:
 		s.standing = light
@@ -96,6 +102,7 @@ func (l *load) add(j Job) {
 	l.lane.peak += s.lane.peak
 	l.lane.held += s.lane.held
 	l.lane.cores += s.lane.cores
+	l.lane.outgrown += s.lane.outgrown
 	l.running[s.standing]++
 
 	if left := j.Estimate.timeLeft(l.now.Sub(j.Started)); s.standing != idle && left > 0 {
@@ -116,6 +123,7 @@ func (l *load) finishNext() {
 	l.lane.peak -= s.lane.peak
 	l.lane.held -= s.lane.held
 	l.lane.cores -= s.lane.cores
+	l.lane.outgrown -= s.lane.outgrown
 	l.running[s.standing]--
 }
 
@@ -139,9 +147,23 @@ func (l *load) lack(j Job, spare lane) Reason {
 }
 
 func (l *load) laneTakes(j Job) bool {
-	size, cores := l.machine.RAM/64, j.demand(l.now)
-	return j.High > 0 && cores <= 1 &&
-		l.lane.peak+j.peak() <= size && l.lane.cores+cores <= laneCores
+	cores := j.demand(l.now)
+	closed := j.Waiting() && l.lane.outgrown > 0
+	return !closed && j.expectedSmall(l.machine) && cores <= 1 &&
+		l.lane.peak+j.peak() <= l.machine.laneSize() && l.lane.cores+cores <= laneCores
+}
+
+func (m Machine) laneSize() Bytes { return m.RAM / 64 }
+
+func (j Job) expectedSmall(m Machine) bool {
+	return j.Estimate.Most > 0 && j.Estimate.Most <= m.laneSize()
+}
+
+func (j Job) outgrew(m Machine) bool {
+	if guessed := j.Estimate.runs() == 0; guessed {
+		return j.expectedSmall(m) && j.peak() > m.laneSize()
+	}
+	return j.expectedSmall(m) && max(j.Highest, j.Footprint) > m.laneSize()
 }
 
 func (l *load) worthWaiting(waited time.Duration) bool {
@@ -152,7 +174,7 @@ func (l *load) progressing() int {
 	return l.running[light] + l.running[settled] + l.running[busy]
 }
 
-func (j Job) peak() Bytes { return max(j.High, j.Footprint, j.Expected()) }
+func (j Job) peak() Bytes { return max(j.Estimate.Most, j.Footprint, j.Expected()) }
 
 func (j Job) demand(now time.Time) float64 {
 	if j.Waiting() || j.Estimate.Cores > 0 && (j.Delegates || now.Sub(j.Started) < recently) {
@@ -161,11 +183,22 @@ func (j Job) demand(now time.Time) float64 {
 	return j.Demand
 }
 
-func (j Job) progressing(now time.Time) bool {
-	return j.Delegates || now.Sub(later(j.Started, j.ProgressAt)) < recently
+func (j Job) progressing(m Machine, now time.Time) bool {
+	return j.Delegates || now.Sub(later(j.Started, j.ProgressAt)) < recently || j.MayWaitForSwap(m, now)
 }
 
-func (j Job) settledFor(now time.Time) time.Duration {
+func (j Job) MayWaitForSwap(m Machine, now time.Time) bool {
+	return m.tight() && now.Sub(j.Started) < unproven && max(j.Highest, j.Footprint) > m.laneSize()
+}
+
+func (j Job) settledFor(m Machine, now time.Time) time.Duration {
+	if j.MayWaitForSwap(m, now) {
+		return -1
+	}
+	return j.flatFor(now)
+}
+
+func (j Job) flatFor(now time.Time) time.Duration {
 	flat := quiet
 	if j.demand(now) >= 1 {
 		flat = quietBusy
@@ -173,7 +206,7 @@ func (j Job) settledFor(now time.Time) time.Duration {
 	return min(now.Sub(j.Started)-2*j.Estimate.Duration, now.Sub(later(j.Started, j.GrewAt))-flat)
 }
 
-func (j Job) Settled(now time.Time) bool { return j.settledFor(now) >= 0 }
+func (j Job) Settled(now time.Time) bool { return j.flatFor(now) >= 0 }
 
 func (j Job) Expected() Bytes {
 	if highest := max(j.Highest, j.Footprint); j.Estimate.Memory > 0 && highest > j.Estimate.Memory {
@@ -182,11 +215,11 @@ func (j Job) Expected() Bytes {
 	return j.Estimate.Memory
 }
 
-func (j Job) claim(now time.Time) Bytes {
+func (j Job) claim(m Machine, now time.Time) Bytes {
 	rest := max(0, j.Expected()-j.Footprint)
-	since := j.settledFor(now)
+	since := j.settledFor(m, now)
 	switch {
-	case !j.progressing(now) || since >= fade:
+	case !j.progressing(m, now) || since >= fade:
 		return 0
 	case since > 0:
 		return rest - Bytes(float64(rest)*since.Seconds()/fade.Seconds())

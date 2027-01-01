@@ -101,23 +101,54 @@ func TestShowSaysWhatAnOlderHimemDidNotLog(t *testing.T) {
 	blank := at(time.Second, "go vet", 0, time.Minute)
 	full := at(2*time.Second, "go build", 0, time.Minute)
 	full.Pressure, full.Free, full.LowestFree = 1, 3*sched.GiB, 2*sched.GiB
-	_, _, store, name := added(t, reportText(t, made, nil, "", old, blank, full))
+	traced := full
+	traced.Submitted = full.Submitted.Add(time.Second)
+	traced.Elsewhere, traced.CompressorShare, traced.HighestCompressorShare = 3*sched.GiB/2, 31, 58
+	missed := full
+	missed.Submitted, missed.Incomplete = traced.Submitted.Add(time.Second), true
+	_, _, store, name := added(t, reportText(t, made, nil, "", old, blank, full, traced, missed))
 
 	var got []string
 	for _, line := range strings.Split(strings.TrimSpace(shown(t, store, name, "29 Dec 15:00")), "\n")[1:] {
-		got = append(got, strings.Join(strings.Fields(line)[7:13], " "))
+		got = append(got, strings.Join(strings.Fields(line)[7:17], " "))
 	}
-	want := []string{"- - - normal nominal -", "6.0 - - - - -", "6.0 2.0 0.0 normal nominal no"}
+	want := []string{
+		"- - - - - - - normal nominal -",
+		"6.0 - - - - - - - - -",
+		"6.0 0.0 3.0 2.0 - - 0.0 normal nominal no",
+		"6.0 1.5 3.0 2.0 31 58 0.0 normal nominal no",
+		"6.0 - 3.0 2.0 - - 0.0 normal nominal no",
+	}
 	if !slices.Equal(got, want) {
 		t.Errorf("got %q, want %q", got, want)
 	}
-	if got := shown(t, store, name, ""); !strings.Contains(got, "2 of the 3 commands that ran have no record of free memory, swap, or slowdown") {
+	if got := shown(t, store, name, ""); !strings.Contains(got, "2 of the 5 commands that ran have no record of free memory, swap, or slowdown") {
 		t.Error(got)
 	}
 
 	_, _, store, name = added(t, "himem report, "+"29 December 2026, 15:00\nRUNS, x\n")
 	if got := shown(t, store, name, ""); !strings.HasPrefix(got, "himem unknown on unknown, cores unknown, memory unknown, macOS unknown.") {
 		t.Error(got)
+	}
+}
+
+func TestShowSaysWhyACommandStarted(t *testing.T) {
+	alone := at(0, "make", time.Minute, time.Minute)
+	alone.Reason, alone.StartReason, alone.StartRoom = sched.NeedsApps, sched.Alone, -sched.GiB
+	now := &state.State{
+		Version: state.Version, Updated: afternoon.Add(2 * time.Minute), Machine: sched.Machine{CPUs: 8, RAM: 16 * sched.GiB},
+		Jobs: []state.Job{{Command: "go build", Decision: sched.Decision{Start: true, Reason: sched.Fits, Room: 5 * sched.GiB}, Job: sched.Job{
+			Submitted: afternoon.Add(time.Minute), Started: afternoon.Add(time.Minute), Estimate: sched.Estimate{Memory: sched.GiB},
+		}}},
+	}
+	_, _, store, name := added(t, reportText(t, made, now, "", alone, at(time.Second, "go vet", 0, time.Minute)))
+	var got []string
+	for _, line := range strings.Split(strings.TrimSpace(shown(t, store, name, "29 Dec 15:00")), "\n")[1:] {
+		fields := strings.Fields(line)
+		got = append(got, strings.Join(fields[len(fields)-5:], " "))
+	}
+	if want := []string{"- apps alone -1.0 make", "- - - go vet", "- fits 5.0 go build"}; !slices.Equal(got, want) {
+		t.Errorf("got %q, want %q", got, want)
 	}
 }
 

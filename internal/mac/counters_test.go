@@ -7,6 +7,23 @@ import (
 	"github.com/Junnyyy/himem/internal/sched"
 )
 
+func TestCompressorShare(t *testing.T) {
+	for _, c := range []struct {
+		name  string
+		pages vmStatistics
+		want  int
+	}{
+		{"half of what isn't wired", vmStatistics{free: 100, active: 200, inactive: 100, compressor: 400}, 50},
+		{"almost nothing compressed", vmStatistics{free: 1000, compressor: 1}, 1},
+		{"nothing compressed", vmStatistics{free: 1000}, 1},
+		{"no counts", vmStatistics{}, 0},
+	} {
+		if got := c.pages.compressorShare(); got != c.want {
+			t.Errorf("%s: %d%%, want %d%%", c.name, got, c.want)
+		}
+	}
+}
+
 func TestCounterArithmetic(t *testing.T) {
 	for _, c := range []struct {
 		pressure uint32

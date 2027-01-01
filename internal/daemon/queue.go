@@ -65,12 +65,11 @@ func (s *server) finish(j *job, now time.Time) {
 	if now.Equal(j.end) {
 		j.log = j.logAtEnd
 	}
-	unseen := !j.samples.last.IsZero() && now.Sub(j.samples.last) > 2*often
-	j.log.Incomplete = j.samples.missed || unseen
-	run := j.outcome(now, unseen, s.machine.Machine)
+	j.log.Incomplete = j.samples.missed || !j.samples.last.IsZero() && now.Sub(j.samples.last) > 2*often
+	run := j.outcome(now, s.machine.Machine)
 	s.record(j, now, run)
-	if !j.Waiting() && !j.unscheduled && !j.samples.missed && j.keys.Command != "" {
-		s.history.learn(j.keys, run, s.machine.Machine, now)
+	if !j.Waiting() && !j.unscheduled && j.keys.Command != "" {
+		s.history.Learn(j.keys, run, s.machine.Machine, now)
 		s.saveHistory = true
 		for _, other := range s.jobs {
 			if other.Waiting() && other.keys.Command != "" {
@@ -87,13 +86,13 @@ func (s *server) finish(j *job, now time.Time) {
 }
 
 func (s *server) expect(j *job, now time.Time) {
-	j.Estimate, j.High = s.history.estimate(j.keys, s.machine.Machine, now)
+	j.Estimate = s.history.Estimate(j.keys, s.machine.Machine, now)
 	j.log.Estimate = j.Estimate
 }
 
-func (j *job) outcome(now time.Time, unseen bool, m sched.Machine) sched.Run {
-	run := j.samples.result(j.Job, now, j.exit == 0 && !unseen, m)
-	stoppedAtPeak := !unseen && state.ToldToEnd(j.exit) && j.Settled(now)
+func (j *job) outcome(now time.Time, m sched.Machine) sched.Run {
+	run := j.samples.result(j.Job, now, j.exit == 0 && !j.log.Incomplete, m)
+	stoppedAtPeak := !j.log.Incomplete && state.ToldToEnd(j.exit) && j.Settled(now)
 	run.Served = j.keys.Server && (run.Clean || stoppedAtPeak)
 	return run
 }
@@ -189,11 +188,7 @@ func (s *server) sample(now time.Time) error {
 			}
 		}
 		if gap {
-			j.samples.missed = true
-			j.samples.recent = nil
-			j.samples.previous, j.samples.owed = nil, nil
-			j.samples.last = now
-			j.Demand, j.Cores = 0, 0
+			j.samples.late(&j.Job, now, s.next)
 		}
 		if j.exited && (len(tree) == 0 || len(tree) == 1 && tree[0].ID == j.id()) {
 			end := now
@@ -244,7 +239,7 @@ func (s *server) leftovers(j *job, now time.Time) {
 	if j.lives {
 		grace = window
 	}
-	if now.Sub(j.end) >= grace {
+	if min(now.Sub(j.end), now.Sub(j.samples.restarted)) >= grace {
 		s.finish(j, j.end)
 	}
 }
@@ -266,7 +261,7 @@ func (s *server) snapshot(now time.Time, list []*job) sched.Snapshot {
 				continue
 			}
 		}
-		if j.unscheduled && j.Demand < .1 {
+		if j.unscheduled && j.Demand < .1 && !j.MayWaitForSwap(s.machine.Machine, now) {
 			continue
 		}
 		item := j.placed()
@@ -374,7 +369,8 @@ func (s *server) restore() {
 		}
 		j := &job{Job: old, notice: old.Submitted.Add(time.Second)}
 		j.external = old.Delegates || caller.External(strings.Fields(old.Command + " -")[0])
-		j.samples.missed = true
+		j.samples.late(&j.Job, now, saved.Updated)
+		j.samples.restart(&j.Job, now)
 		j.log.Estimate = j.Estimate
 		j.log.Family, _, _ = strings.Cut(j.Command, " ")
 		j.samples.growthBase = old.Highest

@@ -31,6 +31,9 @@ func show(out io.Writer, store, name, when string) error {
 	if err != nil {
 		return err
 	}
+	if when == "replay" {
+		return replay(out, r)
+	}
 	if when != "" {
 		return timeline(out, entries(r), r.Made, when)
 	}
@@ -75,12 +78,12 @@ func entries(r Report) []entry {
 
 func unfinishedAtReport(s state.State) (jobs []entry) {
 	for _, j := range s.Jobs {
-		run := state.Run{Command: j.Command, Submitted: j.Submitted, Reason: j.Decision.Reason, Estimate: j.Estimate, Slowed: j.Slowed}
+		run := state.Run{Command: j.Command, Submitted: j.Submitted, Estimate: j.Estimate, Slowed: j.Slowed}
 		if j.Waiting() {
-			run.Wait, run.Stopped = s.Updated.Sub(j.Submitted), true
+			run.Wait, run.Reason, run.Stopped = s.Updated.Sub(j.Submitted), j.Decision.Reason, true
 		} else {
 			run.Wait, run.Duration, run.Peak = j.Started.Sub(j.Submitted), s.Updated.Sub(j.Started), j.Highest
-			run.Unscheduled = j.Unscheduled()
+			run.StartReason, run.StartRoom, run.Unscheduled = j.Decision.Reason, j.Decision.Room, j.Unscheduled()
 		}
 		jobs = append(jobs, entry{run, true})
 	}
@@ -223,11 +226,18 @@ func timeline(out io.Writer, runs []entry, made time.Time, when string) error {
 		return nil
 	}
 	w := tabwriter.NewWriter(out, 0, 0, 2, ' ', 0)
-	fmt.Fprintln(w, "SUBMITTED\tWAITED\tRAN\tEXIT\tEXPECTED GB\tHIGHEST GB\tLOWEST FREE GB\tSWAP GB\tPRESSURE\tTHERMAL\tSLOWED\tREASON\tCOMMAND")
+	fmt.Fprintln(w, "SUBMITTED\tWAITED\tRAN\tEXIT\tEXPECTED GB\tHIGHEST GB\tELSEWHERE GB\tFREE AT START GB\tLOWEST FREE GB\tCOMPRESSOR AT START %\tHIGHEST COMPRESSOR %\tSWAP GB\tPRESSURE\tTHERMAL\tSLOWED\tWAITED FOR\tSTARTED\tROOM GB\tCOMMAND")
 	for _, e := range near {
 		fmt.Fprintln(w, strings.Join(e.row(), "\t"))
 	}
 	return w.Flush()
+}
+
+func percent(share int) string {
+	if unknown := share == 0; unknown {
+		return "-"
+	}
+	return fmt.Sprint(share)
 }
 
 func exitCode(exit int) string {
@@ -238,7 +248,8 @@ func exitCode(exit int) string {
 }
 
 func (e entry) row() []string {
-	expected, ran, exit, peak, free, swap := gb(e.Estimate.Memory), length(e.Duration), exitCode(e.Exit), gb(e.Peak), gb(e.LowestFree), gb(e.SwapOut)
+	expected, ran, exit, peak := gb(e.Estimate.Memory), length(e.Duration), exitCode(e.Exit), gb(e.Peak)
+	elsewhere, free, lowest, swap := gb(e.Elsewhere), gb(e.Free), gb(e.LowestFree), gb(e.SwapOut)
 	pressure, thermal, slowed, reason := mac.PressureNames[e.Pressure], mac.ThermalNames[e.Thermal], "no", string(e.Reason)
 	if e.Unscheduled {
 		expected = "unscheduled"
@@ -247,13 +258,16 @@ func (e entry) row() []string {
 		peak = "-"
 	}
 	if !readMemory(e.Run) {
-		free, swap, slowed = "-", "-", "-"
+		elsewhere, free, lowest, swap, slowed = "-", "-", "-", "-", "-"
+	}
+	if e.Incomplete && e.Elsewhere == 0 {
+		elsewhere = "-"
 	}
 	if e.Pressure == 0 {
 		thermal = ""
 	}
 	if e.Stopped {
-		ran, exit, peak, free, swap = "never", "-", "-", "-", "-"
+		ran, exit, peak, elsewhere, free, lowest, swap = "never", "-", "-", "-", "-", "-", "-"
 	}
 	if e.unfinished {
 		exit, slowed = "-", "no"
@@ -267,8 +281,13 @@ func (e entry) row() []string {
 	if words.Why(e.Reason) == "" {
 		reason = "-"
 	}
-	return []string{e.Submitted.Format(stamp), length(e.Wait), ran, exit, expected, peak, free, swap,
-		cmp.Or(pressure, "-"), cmp.Or(thermal, "-"), slowed, reason, e.Command}
+	started, room := cmp.Or(string(e.StartReason), "-"), gb(e.StartRoom)
+	if e.StartRoom == 0 {
+		room = "-"
+	}
+	return []string{e.Submitted.Format(stamp), length(e.Wait), ran, exit, expected, peak, elsewhere, free, lowest,
+		percent(e.CompressorShare), percent(e.HighestCompressorShare), swap,
+		cmp.Or(pressure, "-"), cmp.Or(thermal, "-"), slowed, reason, started, room, e.Command}
 }
 
 func moment(when string, made time.Time) (time.Time, error) {

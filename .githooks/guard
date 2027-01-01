@@ -9,7 +9,10 @@ shown="$shown|^[0-9]+ [A-Z][a-z]+ [0-9]{2}:[0-9]{2}:[0-9]{2}  |^  meanwhile: |^(
 shown="$shown|within 15 minutes of [0-9]|Report made [0-9]"
 golden_report_blob_ids='0609e0933e62617265166471b0f2a865bdab6497 14d6101e49e07d158f959c05c924c57676953188
 ac45784acbec1ea852b51e28f4fb84b97ed7233e
-3037a83e20bd11bcee00851f0193690e0fae19bc'
+3037a83e20bd11bcee00851f0193690e0fae19bc
+108cd0757bc99a03dca2e20d0eb2fe9ce8721ae5
+c078454608c7591f6d45c2c7b0e67766ccd3a5b2
+5331bc25b0813c7a967c2dd3eb7a1b3dc4aa952a'
 
 die() {
 	echo "himem guard: $*, so nothing was checked" >&2

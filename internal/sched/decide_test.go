@@ -46,12 +46,16 @@ func usually(times ...time.Duration) option {
 func often(d time.Duration) option { return usually(d, d, d, d, d) }
 
 func small(j *Job) {
-	j.High, j.Footprint = 100*MiB, 0
-	j.Estimate = Estimate{Memory: 110 * MiB, Cores: 1, Duration: 2 * time.Second}
+	j.Footprint = 0
+	j.Estimate = Estimate{Memory: 110 * MiB, Most: 110 * MiB, Cores: 1, Duration: 2 * time.Second}
 	if !j.Waiting() {
 		j.Footprint, j.Demand = 100*MiB, 1
 	}
 }
+
+func tiny(j *Job) { j.Estimate.Memory, j.Estimate.Most = MiB, MiB }
+
+func knownByFamily(j *Job) { j.Estimate.Duration = 0 }
 
 func hot(m Machine) Machine                  { m.Hot = true; return m }
 func short(m Machine) Machine                { m.MemoryShort = true; return m }
@@ -108,8 +112,25 @@ func TestRules(t *testing.T) {
 			verdicts(queued(MemoryShort))},
 		{"docker blocks although its own processes do nothing", short(air), jobs{runs(1, time.Hour, stopped(time.Hour), delegates), waits(2, 0)},
 			verdicts(queued(MemoryShort))},
-		{"astra: a light watcher blocks nobody once its claim is gone", short(air), jobs{runs(1, 2*time.Minute, grew(2*time.Minute), demands(0.3)), waits(2, 0)},
+		{"astra: a light watcher blocks nobody once its claim is gone", short(air), jobs{runs(1, 5*time.Minute, grew(2*time.Minute), demands(0.3)), waits(2, 0)},
 			verdicts(started(Settled))},
+
+		{"a job that stops early on a Mac short of memory may be waiting for its pages", short(withFree(air, 0)), jobs{runs(1, 50*time.Second, stopped(40*time.Second)), waits(2, 25*time.Second)},
+			verdicts(queued(MemoryShort))},
+		{"also while macOS reports no shortage but less than the floor is free", withFree(air, GiB-1), jobs{runs(1, 50*time.Second, stopped(40*time.Second)), waits(2, 25*time.Second)},
+			verdicts(queued(NeedsApps))},
+		{"so may one that looks like a light watcher", short(air), jobs{runs(1, 4*time.Minute, grew(3*time.Minute), demands(0.3)), waits(2, 0)},
+			verdicts(queued(MemoryShort))},
+		{"its flat peak proves nothing then, even to a head that has waited long", short(air), jobs{runs(1, 2*time.Minute, grew(70*time.Second), stopped(70*time.Second)), waits(2, 11*time.Minute)},
+			verdicts(queued(MemoryShort))},
+		{"and it keeps the small lane closed if it outgrew that", short(air), jobs{runs(1, 2*time.Minute, small, knownByFamily, holds(3*GiB), grew(70*time.Second), stopped(70*time.Second)), waits(2, 0), waits(3, 0, small, knownByFamily)},
+			verdicts(queued(MemoryShort), queued(MemoryShort))},
+		{"but not after 5 minutes", short(air), jobs{runs(1, 5*time.Minute, stopped(4*time.Minute)), waits(2, 0)},
+			verdicts(started(Alone))},
+		{"nor when it holds too little to matter", short(air), jobs{runs(1, 50*time.Second, holds(256*MiB), stopped(40*time.Second)), waits(2, 0)},
+			verdicts(started(Alone))},
+		{"nor with memory to spare", withFree(air, GiB), jobs{runs(1, 50*time.Second, stopped(40*time.Second)), waits(2, 0)},
+			verdicts(started(Alone))},
 
 		{"small starts past a blocked head", short(air), jobs{runs(1, time.Minute), waits(2, time.Hour), waits(3, 0, small)},
 			verdicts(queued(MemoryShort), started(Small))},
@@ -117,12 +138,18 @@ func TestRules(t *testing.T) {
 			verdicts(started(Small), started(Small), queued(MemoryShort))},
 		{"an idle server keeps its place in it", withFree(air, 3*GiB), jobs{runs(1, time.Minute), runs(2, time.Hour, small, stopped(time.Minute)), runs(3, time.Hour, small, stopped(time.Minute)), waits(4, 0), waits(5, 0, small)},
 			verdicts(queued(NeedsMemory), queued(NeedsMemory))},
-		{"astra: and two cores, also when hot", short(hot(air)), jobs{runs(1, time.Minute, demands(9)), runs(2, time.Second, small), runs(3, time.Second, small, func(j *Job) { j.High = MiB }), waits(4, 0, small, func(j *Job) { j.High = MiB })},
+		{"astra: and two cores, also when hot", short(hot(air)), jobs{runs(1, time.Minute, demands(9)), runs(2, time.Second, small), runs(3, time.Second, small, tiny, holds(MiB)), waits(4, 0, small, tiny)},
 			verdicts(queued(MemoryShort))},
 		{"astra: a small job that needs many cores is not small", short(air), jobs{runs(1, time.Minute), waits(2, 0, small, cores(5))},
 			verdicts(queued(MemoryShort))},
-		{"without a clean run nothing is known to be small", short(air), jobs{runs(1, time.Minute), waits(2, 0, small, func(j *Job) { j.High = 0 })},
+		{"clean runs of its family show that a new command is small", short(air), jobs{runs(1, time.Minute), waits(2, 0, small, knownByFamily)},
+			verdicts(started(Small))},
+		{"without them nothing is known to be small", short(air), jobs{runs(1, time.Minute), waits(2, 0, small, knownByFamily, needs(3*GiB), most(3*GiB))},
 			verdicts(queued(MemoryShort))},
+		{"a small job that outgrew the lane closes it", short(air), jobs{runs(1, time.Minute), runs(2, time.Minute, small, holds(GiB)), waits(3, 0, small)},
+			verdicts(queued(MemoryShort))},
+		{"until it settles", short(air), jobs{runs(1, time.Minute), runs(2, time.Hour, small, holds(GiB), grew(5*time.Minute)), waits(3, 0, small)},
+			verdicts(started(Small))},
 		{"astra: small jobs do not take the head's memory", withFree(air, 4*GiB-200*MiB), jobs{runs(1, time.Minute, needs(0)), runs(2, time.Second, small), runs(3, time.Second, small), waits(4, 0)},
 			verdicts(started(Fits))},
 		{"astra: nor do they block it when memory is short", short(air), jobs{runs(1, time.Second, small), waits(2, 0)},
@@ -295,6 +322,42 @@ func TestAJobThatOutgrewTheSmallLaneLeavesIt(t *testing.T) {
 	s := Snapshot{Now: now, Machine: withFree(air, 7*GiB), Jobs: []Job{spike, runs(2, time.Minute, needs(GiB)), waits(3, 0, needs(4*GiB))}}
 	if d := Decide(s)[0]; d.Start {
 		t.Errorf("4 GiB start as %q in the room that another job reserves", d.Reason)
+	}
+}
+
+func TestANewCommandOfASmallFamilyIsSmallUntilOneRunIsLarge(t *testing.T) {
+	for name, largeIsFirst := range map[string]bool{"first run": true, "repeat after a rebase": false} {
+		h := NewHistory()
+		learn := func(first bool, command string, peak Bytes) {
+			h.Learn(KeysOf(first, command, "lint"), Run{Peak: peak, Cores: 0.5, Duration: time.Second, Clean: true}, air, now)
+		}
+		reason := func(first bool) Reason {
+			j := waits(2, 0)
+			j.Estimate = h.Estimate(KeysOf(first, "lint new", "lint"), air, now)
+			return Decide(Snapshot{Now: now, Machine: short(air), Jobs: []Job{runs(1, time.Minute), j}})[0].Reason
+		}
+		for i, want := range []Reason{MemoryShort, MemoryShort, MemoryShort, Small} {
+			if got := reason(true); got != want {
+				t.Errorf("%s: after %d small runs of the family: %q, want %q", name, i, got, want)
+			}
+			learn(true, "lint "+strconv.Itoa(i), 80*MiB)
+		}
+		learn(largeIsFirst, "lint 0", 2*GiB)
+		for _, first := range []bool{true, false} {
+			if got := reason(first); got != MemoryShort {
+				t.Errorf("%s: after a large run of the family: %q, want %q", name, got, MemoryShort)
+			}
+		}
+	}
+}
+
+func TestASmallJobClosesTheLaneOnlyWhenItOutgrowsIt(t *testing.T) {
+	for held, want := range map[Bytes]Reason{217 * MiB: Small, 256 * MiB: Small, 257 * MiB: NeedsMemory} {
+		linter := runs(1, 30*time.Second, holds(held), highest(held), demands(0.9), often(40*time.Second), needs(215*MiB), most(215*MiB))
+		s := Snapshot{Now: now, Machine: withFree(air, 2*GiB), Jobs: []Job{linter, runs(2, time.Minute, holds(2*GiB)), waits(3, time.Minute), waits(4, 0, small, tiny)}}
+		if got := Decide(s)[1].Reason; got != want {
+			t.Errorf("beside a linter that holds %d MiB: %q, want %q", held/MiB, got, want)
+		}
 	}
 }
 

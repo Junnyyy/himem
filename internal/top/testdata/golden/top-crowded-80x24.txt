@@ -2,6 +2,7 @@
 
   Memory  ▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓██████████████████████████████▒▒▒▒▒▒▒▒▒
           ▓ apps  7.0   █ agents  7.0   ▒ reserved  2.0   · free  0.0 GB
+          largest apps  Browser 8.6 GB · Design Studio 3.3 GB · Chat 1.3 GB
 
  Running                                                      uses  
    7m03s  swift test           slowed by other work         0.4 GB  t3-617a81c0
@@ -20,5 +21,4 @@
    2m52s  go test              in line                      1.8 GB  service-04
    2m45s  go test              in line                      1.8 GB  service-05
    2m38s  go test              in line                      1.8 GB  service-06
-   2m31s  go test              in line                      1.8 GB  service-07
- and 16 more
+ and 17 more

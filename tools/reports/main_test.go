@@ -213,6 +213,7 @@ func TestNoPrivateWordGetsOut(t *testing.T) {
 	for what, out := range map[string]string{
 		"the saved file": saved, "add": said,
 		"show": shown(t, store, name, ""), "show with a time": shown(t, store, name, "29 Dec 15:00"),
+		"show with replay": shown(t, store, name, "replay"),
 	} {
 		if i := strings.Index(out, "zq"); i >= 0 {
 			t.Errorf("%s holds a private word: %q", what, out[max(0, i-60):min(len(out), i+30)])
@@ -259,8 +260,11 @@ func TestErrorsDoNotNameTheFile(t *testing.T) {
 func TestNumbersSurvive(t *testing.T) {
 	run := state.Run{
 		Build: "v0.1.0-beta.1", Command: "cargo test", Submitted: afternoon, Wait: 90 * time.Second, Reason: sched.NeedsMemory,
+		StartReason: sched.Alone, StartRoom: -sched.GiB,
 		Estimate: sched.Estimate{Memory: 2 * sched.GiB}, Run: sched.Run{Peak: 5 * sched.GiB, Duration: time.Minute},
 		Exit: 137, LowestFree: sched.GiB, SwapOut: 3 * sched.MiB, Pressure: 2, Thermal: 1, Slowed: true,
+		CompressorShare: 44, HighestCompressorShare: 61, Session: "4711/1798761600123456",
+		Growth: []state.Growth{{After: 50 * time.Second, CPU: 2 * time.Minute, Highest: 5 * sched.GiB}},
 	}
 	saved, _, _, _ := added(t, reportText(t, made, nil, "", run))
 	var got Report
@@ -269,7 +273,7 @@ func TestNumbersSurvive(t *testing.T) {
 	}
 	want := run
 	want.Submitted = time.Date(2026, 12, 29, 15, 0, 0, 0, time.UTC)
-	if !slices.Equal(got.Runs, []state.Run{want}) || !got.Made.Equal(made) {
+	if !reflect.DeepEqual(got.Runs, []state.Run{want}) || !got.Made.Equal(made) {
 		t.Errorf("got %+v, made %v", got.Runs, got.Made)
 	}
 	if got := (top.Mac{Model: got.Mac, System: got.MacOS, CPUs: got.Cores, RAM: sched.Bytes(got.GB) * sched.GiB}); got != testerMac {

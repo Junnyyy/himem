@@ -2,6 +2,7 @@ package sched
 
 import (
 	"fmt"
+	"maps"
 	"math"
 	"math/rand/v2"
 	"runtime"
@@ -89,7 +90,7 @@ func marginOf(margin func(runs Bytes) float64) func(Machine, Record, Record, tim
 		if n == 0 {
 			n = Bytes(len(family.Runs))
 		}
-		if len(command.Runs) > 0 || n >= familyRuns {
+		if n > 0 {
 			e.Memory, e.Most = Bytes(float64(e.Memory)*margin(n)), Bytes(float64(e.Most)*margin(n))
 		}
 		return e
@@ -99,7 +100,7 @@ func marginOf(margin func(runs Bytes) float64) func(Machine, Record, Record, tim
 func unknownIs(memory Bytes, cores float64) func(Machine, Record, Record, time.Time) Estimate {
 	return func(m Machine, command, family Record, now time.Time) Estimate {
 		e := Expect(m, command, family, now)
-		if len(command.Runs) == 0 && len(family.Runs) < familyRuns {
+		if len(command.Runs) == 0 && len(family.Runs) == 0 {
 			e.Memory, e.Cores = max(memory, command.high(now)), cores
 			e.Most = e.Memory
 		}
@@ -108,7 +109,7 @@ func unknownIs(memory Bytes, cores float64) func(Machine, Record, Record, time.T
 }
 
 func halfTheRoom(s Snapshot, j *Job) {
-	if j.High == 0 && !slices.ContainsFunc(s.Jobs, func(k Job) bool { return !k.Waiting() && k.progressing(s.Now) }) {
+	if j.Estimate.runs() == 0 && !slices.ContainsFunc(s.Jobs, func(k Job) bool { return !k.Waiting() && k.progressing(s.Machine, s.Now) }) {
 		j.Estimate.Memory = max(GiB/2, min(j.Estimate.Memory, Room(s)/2))
 	}
 }
@@ -119,6 +120,19 @@ var orders = []arm{
 	himem.with("turns", func(a *arm) {}),
 	himem.with("turns, 2x off", func(a *arm) { a.adjust = runTimesOff(2) }),
 	himem.with("turns, 4x off", func(a *arm) { a.adjust = runTimesOff(4) }),
+	himem.with("knows run times", func(a *arm) { a.decide = shortestFirst }),
+}
+
+func shortestFirst(w *world, s Snapshot) []Decision {
+	s.Turns.Jobs = maps.Clone(s.Turns.Jobs)
+	for _, t := range w.tasks {
+		if t.Waiting() {
+			turn := s.Turns.of(t.Job)
+			turn.Tagged, turn.Tag = true, t.length*(t.cost.work+t.tests.work)
+			s.Turns.Jobs[t.PID] = turn
+		}
+	}
+	return Decide(s)
 }
 
 func runTimesOff(factor float64) func(Snapshot, *Job) {
@@ -231,6 +245,110 @@ func TestSimulation(t *testing.T) {
 	t.Log("waits in s; over RAM and idle while a command waits in s per hour\n" + b.String())
 }
 
+func TestAStalledJobInvitesNoOthers(t *testing.T) {
+	if testing.Short() {
+		t.Skip("simulates many hours")
+	}
+	tellsStallsApart := himem.with("oracle", func(a *arm) { a.oracle = true })
+	full := slices.DeleteFunc(slices.Clone(scenarios), func(sc scenario) bool { return sc.person < 11 })
+	all := simulateAll([]arm{tellsStallsApart, himem}, full, manySeeds)
+	for k, sc := range full {
+		best, ours := perHour(all[0][k], overRAM), perHour(all[1][k], overRAM)
+		t.Logf("%s: %.0f s/h over RAM, and %.0f if himem could tell a stalled job from an idle one", sc.name, ours, best)
+		if ours > 1.1*best {
+			t.Errorf("%s: %.0f s/h over RAM, want at most %.0f", sc.name, ours, 1.1*best)
+		}
+	}
+}
+
+func TestANewCommandOfASmallFamily(t *testing.T) {
+	if testing.Short() {
+		t.Skip("simulates many hours")
+	}
+	waitsForItsOwnRuns := himem.with("own runs only", func(a *arm) {
+		a.adjust = func(s Snapshot, j *Job) {
+			if j.Estimate.runs() == 0 {
+				j.Estimate.Most = max(j.Estimate.Most, s.Machine.RAM/64+1)
+			}
+		}
+	})
+	staysOpen := himem.with("stays open", func(a *arm) {
+		a.decide = func(_ *world, s Snapshot) []Decision {
+			for i, j := range s.Jobs {
+				if !j.Waiting() && j.peak() > s.Machine.laneSize() {
+					s.Jobs[i].Estimate.Most = 0
+				}
+			}
+			return Decide(s)
+		}
+	})
+	check := kind{
+		name: "check", full: cost{0.1, 0.6}, partial: cost{0.1, 0.5}, fullShare: 0.5,
+		cores: 0.6, shape: ramp(0.3), weight: 4, newArguments: 0.8,
+	}
+	target := kind{
+		name: "make", full: cost{4, 60}, partial: cost{0.1, 2},
+		cores: 0.9, shape: ramp(0.5), weight: 1, newArguments: 1,
+	}
+	checks := append(slices.Clone(mixed), check)
+	targets := slices.Repeat([]session{{kinds: []kind{target}, smallUntilRebase: true}}, 10)
+	workloads := []scenario{
+		{name: "8 GB, new checks", person: 8, servers: idleServers, sessions: lone(8, checks...)},
+		{name: "11 GB, new checks", person: 11, servers: idleServers, sessions: lone(8, checks...)},
+		{name: "8 GB, targets turn large", person: 8, sessions: append(lone(2, mixed...), targets...), rebase: true},
+		{name: "11 GB, targets turn large", person: 11, sessions: append(lone(2, mixed...), targets...), rebase: true},
+	}
+	all := simulateAll([]arm{waitsForItsOwnRuns, himem, staysOpen}, workloads, manySeeds)
+	for k, sc := range workloads {
+		meanWait := func(runs []outcome) (mean float64) {
+			waits := spreadOf(runs, func(r result) bool { return r.kind == check.name }, waited)
+			for _, w := range waits {
+				mean += w / float64(len(waits))
+			}
+			return mean
+		}
+		before, ours, open := all[0][k], all[1][k], all[2][k]
+		t.Logf("%-26s %4.0f jobs/h and %4.0f s/h over RAM, a check waits %3.0f s; if only its own runs count %4.0f, %4.0f and %3.0f; if the allowance stays open %4.0f and %4.0f", sc.name,
+			perHour(ours, jobs), perHour(ours, overRAM), meanWait(ours), perHour(before, jobs), perHour(before, overRAM), meanWait(before), perHour(open, jobs), perHour(open, overRAM))
+		margin := 1.1
+		if sc.rebase {
+			margin = 1.5
+		}
+		limit := margin*perHour(before, overRAM) + 5
+		if got := perHour(ours, overRAM); got > limit {
+			t.Errorf("%s: %.0f s/h over RAM, want at most %.0f", sc.name, got, limit)
+		}
+		if got := perHour(open, overRAM); sc.rebase && got < 2*limit {
+			t.Errorf("%s: %.0f s/h over RAM with an allowance that stays open, so this workload no longer shows why it closes", sc.name, got)
+		}
+		if got, limit := meanWait(ours), 0.6*meanWait(before); got > limit {
+			t.Errorf("%s: a check waits %.0f s, want at most %.0f", sc.name, got, limit)
+		}
+	}
+}
+
+func TestALongRunKeepsItsClaimUntilALatePeak(t *testing.T) {
+	if testing.Short() {
+		t.Skip("simulates many hours")
+	}
+	knowsPeaks := himem.with("knows peaks", func(a *arm) { a.peaks = true })
+	arms := []arm{twoAtOnce, knowsPeaks, himem}
+	all := simulateAll(arms, longRuns, manySeeds)
+	shareOfTwoAtOnce := map[string]float64{"long builds, 11 GB": 1, "one core, 11 GB": 0.25}
+	for k, sc := range longRuns {
+		for i, a := range arms {
+			runs := all[i][k]
+			t.Logf("%-18s %-13s %4.0f jobs/h, 95th percentile wait %4.0f s, %4.0f s/h over RAM", sc.name, a.name,
+				perHour(runs, jobs), spreadOf(runs, everyone, waited).at(0.95), perHour(runs, overRAM))
+		}
+		if share, limited := shareOfTwoAtOnce[sc.name]; limited {
+			if got, limit := perHour(all[2][k], overRAM), share*perHour(all[0][k], overRAM); got > limit {
+				t.Errorf("%s: %.0f s/h over RAM, want at most %.0f", sc.name, got, limit)
+			}
+		}
+	}
+}
+
 func TestARareLargeTestDoesNotHoldBackTheOthers(t *testing.T) {
 	if testing.Short() {
 		t.Skip("simulates many hours")
@@ -246,11 +364,7 @@ func TestARareLargeTestDoesNotHoldBackTheOthers(t *testing.T) {
 	})
 	var mixes []scenario
 	for _, share := range []float64{0.02, 0.1} {
-		tests := kind{
-			name: "go test", full: cost{7, 60}, partial: cost{0.1, 6}, fullShare: share,
-			cores: 4, shape: ramp(0.5), weight: 1, newArguments: 0.7,
-		}
-		mixes = append(mixes, scenario{name: fmt.Sprintf("%.0f %% large", 100*share), person: 6, sessions: append(lone(4, tests), lone(3, mixed...)...)})
+		mixes = append(mixes, scenario{name: fmt.Sprintf("%.0f %% large", 100*share), person: 6, sessions: append(lone(4, testsWithLarge(share)), lone(3, mixed...)...)})
 	}
 	arms := []arm{twoAtOnce, fullPeak, himem}
 	all := simulateAll(arms, mixes, manySeeds)
@@ -266,6 +380,44 @@ func TestARareLargeTestDoesNotHoldBackTheOthers(t *testing.T) {
 		if got, limit := perHour(all[2][k], overRAM), 2*perHour(all[1][k], overRAM); got > limit {
 			t.Errorf("%s: %.0f s/h over RAM, want at most %.0f", mix.name, got, limit)
 		}
+	}
+}
+
+func familyAfter(runs int) func(Machine, Record, Record, time.Time) Estimate {
+	return func(m Machine, command, family Record, now time.Time) Estimate {
+		if len(family.Runs) < runs {
+			family = Record{}
+		}
+		return Expect(m, command, family, now)
+	}
+}
+
+func TestOneRunOfAFamilyIsEnough(t *testing.T) {
+	if testing.Short() {
+		t.Skip("simulates many hours")
+	}
+	arms := []arm{
+		himem.with("five runs", func(a *arm) { a.expect = familyAfter(5) }),
+		himem.with("three runs", func(a *arm) { a.expect = familyAfter(3) }),
+		himem,
+	}
+	worlds := append(slices.Clone(scenarios), newProjects...)
+	all := simulateAll(arms, worlds, manySeeds)
+	totals := make([]struct{ jobs, overRAM float64 }, len(arms))
+	for k, sc := range worlds {
+		for i, a := range arms {
+			runs := all[i][k]
+			totals[i].jobs += perHour(runs, jobs)
+			totals[i].overRAM += perHour(runs, overRAM)
+			t.Logf("%-26s %-10s %4.0f jobs/h, 95th percentile wait %4.0f s, %5.0f s/h over RAM", sc.name, a.name,
+				perHour(runs, jobs), spreadOf(runs, everyone, waited).at(0.95), perHour(runs, overRAM))
+		}
+	}
+	for i, a := range arms {
+		t.Logf("%-26s %-10s %4.0f jobs/h, %33.0f s/h over RAM", "all", a.name, totals[i].jobs, totals[i].overRAM)
+	}
+	if three, one := totals[1], totals[2]; one.jobs < three.jobs || one.overRAM > three.overRAM {
+		t.Errorf("one run: %.0f jobs/h and %.0f s/h over RAM, three runs: %.0f and %.0f", one.jobs, one.overRAM, three.jobs, three.overRAM)
 	}
 }
 

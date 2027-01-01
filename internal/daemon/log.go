@@ -18,9 +18,11 @@ func (j *job) logReading(r mac.Reading) {
 	if j.firstReading == nil {
 		j.firstReading = &r
 		c.Free, c.LowestFree = r.Free, r.Free
+		c.CompressorShare = r.CompressorShare
 	}
 	c.LowestFree = min(c.LowestFree, r.Free)
 	c.SwapOut = r.SwapOut - j.firstReading.SwapOut
+	c.HighestCompressorShare = max(c.HighestCompressorShare, r.CompressorShare)
 	c.Pressure = max(c.Pressure, r.Pressure)
 	c.Thermal = max(c.Thermal, r.Thermal)
 }
@@ -28,7 +30,7 @@ func (j *job) logReading(r mac.Reading) {
 func (s *server) record(j *job, now time.Time, run sched.Run) {
 	row := j.log
 	row.Build = state.Build()
-	row.Submitted, row.Agent, row.Command = j.Submitted, j.Agent, j.Command
+	row.Submitted, row.Agent, row.Session, row.Command = j.Submitted, j.Agent, j.Session, j.Command
 	row.Exit = j.exit
 	row.Unscheduled = j.unscheduled
 	if row.Stopped = j.Waiting(); row.Stopped {
@@ -36,7 +38,10 @@ func (s *server) record(j *job, now time.Time, run sched.Run) {
 		row.Pressure, row.Thermal = s.machine.last.Pressure, s.machine.last.Thermal
 	} else {
 		row.Wait = j.Started.Sub(j.Submitted)
-		row.Run = run
+		if j.Decision.Start {
+			row.StartReason, row.StartRoom = j.Decision.Reason, j.Decision.Room
+		}
+		row.Run, row.Growth = run, j.samples.growth
 	}
 	select {
 	case s.log <- row:

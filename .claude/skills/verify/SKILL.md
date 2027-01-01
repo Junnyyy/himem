@@ -36,7 +36,7 @@ The lab provides three Makefile targets.
 - `make quick-ANY` prints `quick-ANY ran`.
 - `make fail-ANY` writes to stderr and exits through `make` with status 2.
 
-To form a queue, start `make hold`, then start a target with a new name. A target that himem has learned is small can skip the wait. The first `hold` can keep other jobs waiting for several minutes. Later runs can release the queue sooner.
+To form a queue, start `make hold`, then start a target with a new name. A target that himem has learned is small can skip the wait. So can a new target in a folder where at least three targets ran and all were small. `~/project` isn't such a folder, because `hold` counts as large there. The first `hold` can keep other jobs waiting for several minutes. Later runs can release the queue sooner.
 
 ## Check the evidence
 

@@ -75,17 +75,40 @@ func TestIdleLockSurvivesGC(t *testing.T) {
 	}
 }
 
-func TestMissedSample(t *testing.T) {
-	now := time.Now()
-	j := &job{keys: keys{Command: "test"}, exited: true}
-	j.PID = 999999
-	j.Started = now.Add(-time.Hour)
-	s := server{jobs: map[int]*job{j.PID: j}, next: now.Add(-time.Minute), history: loadHistory("")}
-	if err := s.sample(now); err != nil {
-		t.Fatal(err)
+func TestARunWithMissedSamplesCanOnlyRaiseAnEstimate(t *testing.T) {
+	now, mac := time.Now(), sched.Machine{CPUs: 10, RAM: 16 * sched.GiB, Free: 8 * sched.GiB}
+	known := sched.Run{Peak: sched.GiB, Cores: 1, Duration: time.Minute, Clean: true}
+	for highest, want := range map[sched.Bytes]sched.Bytes{100 * sched.MiB: sched.GiB, 3 * sched.GiB: 3 * sched.GiB} {
+		keys := sched.KeysOf(true, "make build", "make")
+		j := &job{keys: keys, exited: true}
+		j.PID, j.Started, j.Highest = 999999, now.Add(-time.Hour), highest
+		s := server{jobs: map[int]*job{j.PID: j}, next: now.Add(-time.Minute), history: loadHistory("")}
+		s.machine.Machine = mac
+		s.history.Learn(keys, known, mac, now.Add(-2*time.Hour))
+		must(t, s.sample(now))
+		if len(s.jobs) != 0 {
+			t.Fatal("still running")
+		}
+		if e := s.history.Estimate(keys, mac, now); e.Most != want || e.Duration != known.Duration {
+			t.Errorf("after a run that reached %d MiB: at most %d MiB for %v, want %d MiB for %v", highest/sched.MiB, e.Most/sched.MiB, e.Duration, want/sched.MiB, known.Duration)
+		}
 	}
-	if !j.samples.missed || len(s.history.Records) != 0 {
-		t.Fatal("missed interval trained the model")
+}
+
+func TestAnUnscheduledJobCanStallToo(t *testing.T) {
+	now := time.Now()
+	for age, want := range map[time.Duration]bool{time.Minute: false, 6 * time.Minute: true} {
+		stalled, next := &job{}, &job{}
+		stalled.PID = 41
+		stalled.bypass(now.Add(-age))
+		stalled.Highest, stalled.Footprint, stalled.Demand = 4*sched.GiB, 4*sched.GiB, .05
+		stalled.ProgressAt, stalled.GrewAt = now.Add(-20*time.Second), now.Add(-20*time.Second)
+		next.PID, next.Submitted, next.Place, next.Estimate = 42, now, now, sched.Estimate{Memory: 3 * sched.GiB, Cores: 2}
+		s := &server{jobs: map[int]*job{41: stalled, 42: next}, replies: map[int]int{42: -1}}
+		s.machine.Machine = sched.Machine{CPUs: 10, RAM: 16 * sched.GiB, MemoryShort: true}
+		if d := sched.Decide(s.snapshot(now, []*job{stalled, next}))[0]; d.Start != want {
+			t.Errorf("beside an unscheduled job that stalled %v after its start: %+v", age, d)
+		}
 	}
 }
 
@@ -170,7 +193,7 @@ func TestDamagedHistory(t *testing.T) {
 	if h := loadHistory(path); h.Records == nil || h.Seen == nil {
 		t.Fatal("invalid fallback")
 	}
-	must(t, replace(path, history{Version: 7, Records: map[string]sched.Record{"new": {}}, Seen: map[string]time.Time{}}))
+	must(t, replace(path, history{Version: 7, History: sched.History{Records: map[string]sched.Record{"new": {}}, Seen: map[string]time.Time{}}}))
 	if h := loadHistory(path); len(h.Records) > 0 {
 		t.Fatal("read newer history")
 	}
@@ -200,28 +223,28 @@ func TestANewBellDoesNotKeepTheDaemonUp(t *testing.T) {
 func TestHistoryForgets(t *testing.T) {
 	now, run := time.Now(), sched.Run{Peak: sched.GiB, Duration: time.Minute, Clean: true}
 	h := loadHistory("")
-	h.learn(h.identify(1, "/old", []string{"make"}), run, sched.Machine{}, now.Add(-forgetAfter-time.Hour))
-	for i := range maxRecords * 3 / 2 {
-		h.learn(h.identify(1, "/new", []string{"pytest", strconv.Itoa(i)}), run, sched.Machine{}, now.Add(time.Duration(i-maxRecords*2)*time.Second))
+	h.Learn(h.identify(1, "/old", []string{"make"}), run, sched.Machine{}, now.Add(-sched.ForgetAfter-time.Hour))
+	for i := range sched.MaxRecords * 3 / 2 {
+		h.Learn(h.identify(1, "/new", []string{"pytest", strconv.Itoa(i)}), run, sched.Machine{}, now.Add(time.Duration(i-sched.MaxRecords*2)*time.Second))
 	}
-	if n := max(len(h.Records), len(h.Seen)); n > maxRecords*5/4 {
+	if n := max(len(h.Records), len(h.Seen)); n > sched.MaxRecords*5/4 {
 		t.Error("a busy daemon keeps", n)
 	}
 	path := t.TempDir() + "/history.json"
 	must(t, replace(path, h))
 	h = loadHistory(path)
-	if len(h.Records) != maxRecords || len(h.Seen) != maxRecords {
+	if len(h.Records) != sched.MaxRecords || len(h.Seen) != sched.MaxRecords {
 		t.Error("kept", len(h.Records), len(h.Seen))
 	}
-	last := h.identify(1, "/new", []string{"pytest", strconv.Itoa(maxRecords*3/2 - 1)})
-	if e, _ := h.estimate(last, sched.Machine{RAM: 16 * sched.GiB}, now); e.Memory != sched.GiB || e.Duration == 0 {
+	last := h.identify(1, "/new", []string{"pytest", strconv.Itoa(sched.MaxRecords*3/2 - 1)})
+	if e := h.Estimate(last, sched.Machine{RAM: 16 * sched.GiB}, now); e.Memory != sched.GiB || e.Duration == 0 {
 		t.Error("the newest command is gone", e)
 	}
 	if k := h.identify(1, "/old", []string{"make"}); len(h.Records[k.Command].Runs) != 0 || !strings.HasPrefix(k.Command, "first/") {
 		t.Error("a command from last month is still here")
 	}
 	h = loadHistory("")
-	h.learn(h.identify(1, "/new", []string{"make"}), sched.Run{Peak: sched.MiB, Duration: time.Second}, sched.Machine{}, now)
+	h.Learn(h.identify(1, "/new", []string{"make"}), sched.Run{Peak: sched.MiB, Duration: time.Second}, sched.Machine{}, now)
 	if len(h.Records) != 0 {
 		t.Error("an empty record is kept")
 	}
@@ -232,7 +255,7 @@ func TestAnUnwatchedRunOnlyRaises(t *testing.T) {
 	s := server{jobs: map[int]*job{}, history: loadHistory("")}
 	s.machine.Machine = sched.Machine{RAM: 16 * sched.GiB, CPUs: 10}
 	run := func(peak sched.Bytes, gap time.Duration) sched.Record {
-		j := &job{keys: keys{Command: "again/x", Family: "again/family/x"}}
+		j := &job{keys: sched.Keys{Command: "again/x", Family: "again/family/x"}}
 		j.PID, j.Started, j.Highest = 7, now.Add(-time.Minute), peak
 		j.samples.last = now.Add(-gap)
 		s.jobs[7] = j
@@ -252,18 +275,18 @@ func TestAWaitingCommandLearnsFromOneThatEnds(t *testing.T) {
 	now := time.Now()
 	s := server{jobs: map[int]*job{}, history: loadHistory("")}
 	s.machine.Machine = sched.Machine{RAM: 16 * sched.GiB, CPUs: 10}
-	add := func(pid int, k keys) *job {
+	add := func(pid int, k sched.Keys) *job {
 		j := &job{keys: k}
 		j.PID, j.Submitted, j.Estimate.Memory = pid, now, 3*sched.GiB
 		s.jobs[pid] = j
 		return j
 	}
-	k := keys{Command: "first/x", Family: "first/family/x"}
-	waiting, restored := add(8, k), add(9, keys{})
+	k := sched.Keys{Command: "first/x", Family: "first/family/x"}
+	waiting, restored := add(8, k), add(9, sched.Keys{})
 	running := add(7, k)
 	running.Started, running.Highest, running.samples.last = now.Add(-time.Minute), 7*sched.GiB, now
 	s.finish(running, now)
-	if waiting.Estimate.Memory != 7*sched.GiB || waiting.High != 7*sched.GiB || waiting.log.Estimate != waiting.Estimate {
+	if waiting.Estimate.Memory != 7*sched.GiB || waiting.log.Estimate != waiting.Estimate {
 		t.Error("it keeps the estimate from its arrival", waiting.Estimate)
 	}
 	if restored.Estimate.Memory != 3*sched.GiB {
@@ -276,11 +299,11 @@ func TestARetryRemembersTheFailedFirstRun(t *testing.T) {
 	m := sched.Machine{RAM: 16 * sched.GiB, CPUs: 10}
 	h := loadHistory("")
 	for _, name := range []string{"a", "b", "c"} {
-		h.learn(h.identify(1, "/new", []string{"pytest", name}), sched.Run{Peak: 128 * sched.MiB, Cores: 1, Duration: time.Second, Clean: true}, m, now)
+		h.Learn(h.identify(1, "/new", []string{"pytest", name}), sched.Run{Peak: 128 * sched.MiB, Cores: 1, Duration: time.Second, Clean: true}, m, now)
 	}
 	large := []string{"pytest", "large"}
-	h.learn(h.identify(1, "/new", large), sched.Run{Peak: 7 * sched.GiB, Cores: 1, Duration: time.Minute}, m, now)
-	if e, _ := h.estimate(h.identify(1, "/new", large), m, now); e.Memory != 7*sched.GiB {
+	h.Learn(h.identify(1, "/new", large), sched.Run{Peak: 7 * sched.GiB, Cores: 1, Duration: time.Minute}, m, now)
+	if e := h.Estimate(h.identify(1, "/new", large), m, now); e.Memory != 7*sched.GiB {
 		t.Errorf("%d MiB", e.Memory/sched.MiB)
 	}
 }

@@ -3,12 +3,17 @@ SUMMARY
 3 waited for 1 s or more: median 30s, longest 1m30s
   2: Other agent commands hold the memory it needs, or will need it.
   1: Another agent has had less of this Mac, so its command goes first.
+himem started 7:
+  5: The reason is not known.
+  1: No other agent command was running, so waiting would not have helped.
+  1: There was room for it.
 How many of the commands:
   1: stopped by the agent or by a person while they waited
   1: second copies of a command that was still waiting
   1: seen by himem, but ran unscheduled
   1: ended with an error or a crash, or were killed
   1: were told to end, as a server is
+  1: started with less room than himem expected them to need
   1: met a memory warning of macOS
   1: met critical memory pressure
   1: met a hot Mac (thermal level heavy or higher)
@@ -17,6 +22,7 @@ How many of the commands:
   1: used more memory than himem expected
   2: used less than half of the memory that himem expected, and at least 1 GB less
   1: did so while free memory fell for another reason, such as work in Docker
+  1: were not watched all the time: himem missed samples, restarted, or checked an idle command less often
   1: logged by another version of himem
 A command that ran while himem did not answer is not counted anywhere. It said so when it started.
 

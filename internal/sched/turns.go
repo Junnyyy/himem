@@ -36,7 +36,7 @@ type Turn struct {
 }
 
 func (t *Turns) Observe(s Snapshot) {
-	if !slices.ContainsFunc(s.Jobs, func(j Job) bool { return j.Waiting() || j.progressing(s.Now) }) {
+	if !slices.ContainsFunc(s.Jobs, func(j Job) bool { return j.Waiting() || j.progressing(s.Machine, s.Now) }) {
 		*t = Turns{}
 		return
 	}
@@ -67,8 +67,8 @@ func (t *Turns) Observe(s Snapshot) {
 				t.tag(&turn)
 			}
 			first[j.Session] = true
-		case j.progressing(s.Now):
-			turn.Started, turn.Rate = true, s.Machine.share(j.Footprint+j.claim(s.Now), j.demand(s.Now))
+		case j.progressing(s.Machine, s.Now):
+			turn.Started, turn.Rate = true, s.Machine.share(j.Footprint+j.claim(s.Machine, s.Now), j.demand(s.Now))
 		default:
 			turn.Started = true
 			t.release(&turn)

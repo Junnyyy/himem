@@ -228,14 +228,14 @@ func (l lab) pretendThatHoldNeedsMoreThanThisMacHas() error {
 	}
 	tooMuch, long := 2*ram, 10*time.Minute
 	for key, record := range records {
+		for i := range record.Peaks {
+			record.Peaks[i].Bytes = tooMuch
+		}
 		if coversOtherTargets := strings.Contains(key, "family/"); coversOtherTargets {
 			continue
 		}
 		for i := range record.Runs {
 			record.Runs[i].Peak, record.Runs[i].Duration = tooMuch, long
-		}
-		for i := range record.Peaks {
-			record.Peaks[i].Bytes = tooMuch
 		}
 	}
 	if all["Records"], err = json.Marshal(records); err != nil {

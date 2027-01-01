@@ -17,7 +17,7 @@ import (
 
 type job struct {
 	state.Job
-	keys                keys
+	keys                sched.Keys
 	samples             samples
 	children            map[int]child
 	external            bool
@@ -412,6 +412,5 @@ func (j *job) bypass(now time.Time) {
 	j.delegate()
 	j.Started = now
 	j.Estimate = sched.Estimate{}
-	j.High = 0
 	j.Decision = sched.Decision{}
 }

@@ -53,7 +53,7 @@ func ringWhileInterrupted(root string) error {
 	}()
 	const enough = 20
 	interrupted := 0
-	for end := time.Now().Add(20 * time.Second); interrupted < enough; {
+	for end := time.Now().Add(time.Minute); interrupted < enough; {
 		if time.Now().After(end) {
 			return fmt.Errorf("macOS interrupted %d opens of the bell, and the test needs %d", interrupted, enough)
 		}

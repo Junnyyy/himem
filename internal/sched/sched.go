@@ -19,6 +19,8 @@ type Machine struct {
 
 func (m Machine) floor() Bytes { return max(GiB, m.RAM/16) }
 
+func (m Machine) tight() bool { return m.MemoryShort || m.Free < m.floor() }
+
 func (m Machine) coreLimit() float64 { return 1.5 * float64(m.CPUs) }
 
 type Estimate struct {
@@ -54,7 +56,6 @@ type Job struct {
 	Submitted  time.Time
 	Started    time.Time
 	Estimate   Estimate
-	High       Bytes
 	Footprint  Bytes
 	Highest    Bytes
 	Delegates  bool
@@ -98,6 +99,7 @@ type Decision struct {
 	PID      int
 	Start    bool
 	Reason   Reason
+	Room     Bytes
 	Position int
 	Wait     time.Duration
 	Head     bool

@@ -1,0 +1,12 @@
+ ● The Mac is fine      ? help   q quit
+  Memory  ▓▓▓▓▓▓▓▓▓▓▓▓▓████████████▒▒▒▒
+          ▓ apps █ agents · free 0.0 GB
+          apps  Browser 8.6 GB
+ Running
+   7m03s  swift test          slowed
+   6m16s  swift test          working
+ and 5 more
+ Waiting
+   3m20s  go test             apps
+   3m13s  go test             in line
+ and 22 more

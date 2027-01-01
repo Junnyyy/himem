@@ -9,9 +9,10 @@ import (
 const (
 	keptRuns      = 5
 	peakMemory    = 30 * 24 * time.Hour
-	familyRuns    = 3
+	provenRuns    = 3
 	elsewhereRuns = 3
 	tellingRun    = 30 * time.Second
+	watchedRun    = 2 * time.Second
 )
 
 func Expect(m Machine, command, family Record, now time.Time) Estimate {
@@ -32,17 +33,24 @@ func Expect(m Machine, command, family Record, now time.Time) Estimate {
 		return e
 	}
 	e := unknown(m)
-	if len(family.Runs) >= familyRuns {
+	if family.describesOthers() {
 		recent := family.withElsewhere(family.recent(), m)
 		e.Most = family.Highest(m, now)
 		if leftBehind := e.Most > e.Memory && recent <= e.Memory; !leftBehind {
 			e.Memory = max(recent, min(e.Most, e.Memory))
 			e.Cores = usual(family.Runs, func(r Run) float64 { return r.Cores })
 		}
+		if len(family.Runs) < provenRuns {
+			e.Most = max(e.Most, unknown(m).Memory)
+		}
 	}
 	e.Memory = max(e.Memory, command.high(now))
 	e.Most = max(e.Most, e.Memory)
 	return e
+}
+
+func (r Record) describesOthers() bool {
+	return len(r.Runs) >= provenRuns || slices.ContainsFunc(r.Runs, func(run Run) bool { return run.Duration >= watchedRun })
 }
 
 func (r Record) Add(run Run, m Machine, now time.Time) Record {

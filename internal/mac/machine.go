@@ -3,6 +3,7 @@ package mac
 import (
 	"encoding/binary"
 	"fmt"
+	"math"
 	"os"
 	"sync"
 	"unsafe"
@@ -46,13 +47,14 @@ var ThermalNames = map[uint64]string{
 }
 
 type Reading struct {
-	Free         sched.Bytes
-	FreeAtNormal sched.Bytes
-	SwapOut      sched.Bytes
-	Pressure     uint32
-	Thermal      uint64
-	ThermalKnown bool
-	ticks        [4]uint32 // PROCESSOR_CPU_LOAD_INFO: user, system, idle, nice
+	Free            sched.Bytes
+	FreeAtNormal    sched.Bytes
+	SwapOut         sched.Bytes
+	Pressure        uint32
+	CompressorShare int // percent of the memory that isn't wired, 0 if unknown
+	Thermal         uint64
+	ThermalKnown    bool
+	ticks           [4]uint32 // PROCESSOR_CPU_LOAD_INFO: user, system, idle, nice
 }
 
 func (r Reading) BusySince(prev Reading) float64 {
@@ -103,7 +105,36 @@ func ReadMachine() (Reading, error) {
 		return r, err
 	}
 	r.Thermal, r.ThermalKnown = thermal()
+	r.CompressorShare = readCompressorShare()
 	return r, nil
+}
+
+// struct vm_statistics64, up to the fields added in macOS 10.9. free includes speculative pages.
+type vmStatistics struct {
+	free, active, inactive uint32
+	_                      [29]uint32
+	compressor             uint32
+	_                      [5]uint32
+}
+
+func readCompressorShare() int {
+	const hostVMInfo64 = 4
+	host, _ := ports()
+	var v vmStatistics
+	words := uint32(unsafe.Sizeof(v) / 4)
+	if status, _, _ := call(hostStatistics64, host, hostVMInfo64, uintptr(unsafe.Pointer(&v)), uintptr(unsafe.Pointer(&words)), 0, 0); status != 0 {
+		return 0
+	}
+	return v.compressorShare()
+}
+
+func (v vmStatistics) compressorShare() int {
+	held := float64(v.compressor)
+	unwired := held + float64(v.free) + float64(v.active) + float64(v.inactive)
+	if unwired == 0 {
+		return 0
+	}
+	return int(max(1, math.Round(100*held/unwired)))
 }
 
 // pageCount reads a counter that is four or eight bytes wide, depending on its name.

@@ -16,18 +16,19 @@ import (
 type rule func(s *scrubber, text string) string
 
 var rules = map[string]rule{
-	"Command": (*scrubber).command,
-	"Family":  (*scrubber).command,
-	"Failed":  (*scrubber).doctor,
-	"Agent":   oneOf(agentNames()...),
-	"Reason":  oneOf(sched.Reasons...),
-	"Session": matching(session),
-	"Finish":  matching(session),
-	"Active":  matching(session),
-	"Build":   matching(allowedBuildVersion),
-	"Himem":   matching(allowedBuildVersion),
-	"Mac":     matching(`(Mac|MacBookAir|MacBookPro|Macmini|MacStudio|MacPro|iMac|VirtualMac)\d+,\d+`),
-	"MacOS":   matching(`\d+(\.\d+){0,2}`),
+	"Command":     (*scrubber).command,
+	"Family":      (*scrubber).command,
+	"Failed":      (*scrubber).doctor,
+	"Agent":       oneOf(agentNames()...),
+	"Reason":      oneOf(sched.Reasons...),
+	"StartReason": oneOf(sched.Reasons...),
+	"Session":     matching(session),
+	"Finish":      matching(session),
+	"Active":      matching(session),
+	"Build":       matching(allowedBuildVersion),
+	"Himem":       matching(allowedBuildVersion),
+	"Mac":         matching(`(Mac|MacBookAir|MacBookPro|Macmini|MacStudio|MacPro|iMac|VirtualMac)\d+,\d+`),
+	"MacOS":       matching(`\d+(\.\d+){0,2}`),
 }
 
 const (
