@@ -256,30 +256,33 @@ func TestTurnsResetWhenNothingMoves(t *testing.T) {
 // after 16 hours than after one.
 func TestNoCommandWaitsForEver(t *testing.T) {
 	for seed := range uint64(10) {
-		r := rand.New(rand.NewPCG(seed, 0))
-		m := newMac(5 * GiB)
-		for range 4 * 3600 {
-			for i := range 4 {
-				session := strconv.Itoa(i)
-				waiting := 0
-				for _, j := range m.Jobs {
-					if j.Session == session && j.Waiting() {
-						waiting++
+		t.Run(strconv.FormatUint(seed, 10), func(t *testing.T) {
+			t.Parallel()
+			r := rand.New(rand.NewPCG(seed, 0))
+			m := newMac(5 * GiB)
+			for range 4 * 3600 {
+				for i := range 4 {
+					session := strconv.Itoa(i)
+					waiting := 0
+					for _, j := range m.Jobs {
+						if j.Session == session && j.Waiting() {
+							waiting++
+						}
+					}
+					for range 2 - waiting {
+						length := time.Duration(1+r.IntN(10*(1+20*(i%2)))) * time.Second
+						expected := time.Duration(float64(length) * math.Exp2(4*r.Float64()-2)).Round(time.Second)
+						m.submit(session, Bytes(1+r.IntN(7))*GiB, expected, length)
 					}
 				}
-				for range 2 - waiting {
-					length := time.Duration(1+r.IntN(10*(1+20*(i%2)))) * time.Second
-					expected := time.Duration(float64(length) * math.Exp2(4*r.Float64()-2)).Round(time.Second)
-					m.submit(session, Bytes(1+r.IntN(7))*GiB, expected, length)
+				m.second()
+				for _, j := range m.Jobs {
+					if waited := m.Now.Sub(j.Submitted); j.Waiting() && waited > 90*time.Minute {
+						t.Fatalf("seed %d: session %s has waited %v for %d GiB", seed, j.Session, waited, j.Estimate.Memory/GiB)
+					}
 				}
 			}
-			m.second()
-			for _, j := range m.Jobs {
-				if waited := m.Now.Sub(j.Submitted); j.Waiting() && waited > 90*time.Minute {
-					t.Fatalf("seed %d: session %s has waited %v for %d GiB", seed, j.Session, waited, j.Estimate.Memory/GiB)
-				}
-			}
-		}
+		})
 	}
 }
 
