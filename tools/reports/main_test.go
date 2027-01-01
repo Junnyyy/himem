@@ -264,6 +264,7 @@ func TestNumbersSurvive(t *testing.T) {
 		Estimate: sched.Estimate{Memory: 2 * sched.GiB}, Run: sched.Run{Peak: 5 * sched.GiB, Duration: time.Minute},
 		Exit: 137, LowestFree: sched.GiB, SwapOut: 3 * sched.MiB, Pressure: 2, Thermal: 1, Slowed: true,
 		CompressorShare: 44, HighestCompressorShare: 61,
+		Growth: []state.Growth{{After: 50 * time.Second, CPU: 2 * time.Minute, Highest: 5 * sched.GiB}},
 	}
 	saved, _, _, _ := added(t, reportText(t, made, nil, "", run))
 	var got Report
@@ -272,7 +273,7 @@ func TestNumbersSurvive(t *testing.T) {
 	}
 	want := run
 	want.Submitted = time.Date(2026, 12, 29, 15, 0, 0, 0, time.UTC)
-	if !slices.Equal(got.Runs, []state.Run{want}) || !got.Made.Equal(made) {
+	if !reflect.DeepEqual(got.Runs, []state.Run{want}) || !got.Made.Equal(made) {
 		t.Errorf("got %+v, made %v", got.Runs, got.Made)
 	}
 	if got := (top.Mac{Model: got.Mac, System: got.MacOS, CPUs: got.Cores, RAM: sched.Bytes(got.GB) * sched.GiB}); got != testerMac {

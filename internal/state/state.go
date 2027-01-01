@@ -74,6 +74,12 @@ type Run struct {
 	HighestCompressorShare  int
 	Slowed                  bool
 	Incomplete, Unscheduled bool
+	Growth                  []Growth
+}
+
+type Growth struct {
+	After, CPU time.Duration
+	Highest    sched.Bytes
 }
 
 type Job struct {

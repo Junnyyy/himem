@@ -93,6 +93,35 @@ func TestTheLogHoldsTheCompressorShare(t *testing.T) {
 	}
 }
 
+func TestTheLogTellsALatePeakFromAnEarlyOne(t *testing.T) {
+	start := time.Now()
+	s := server{log: make(chan state.Run, 1)}
+	j := &job{}
+	j.Started = start
+	footprint := func(second int) sched.Bytes {
+		if second >= 600 {
+			return 4 * sched.GiB
+		}
+		return min(sched.GiB, sched.Bytes(second)*50*sched.MiB)
+	}
+	for second := 2; second <= 620; second += 2 {
+		u := mac.Usage{ID: mac.ID{PID: 1}, CPU: time.Duration(3*second) * time.Second, Footprint: footprint(second)}
+		j.samples.observe(&j.Job, start.Add(time.Duration(second)*time.Second), 10, []mac.Usage{u})
+	}
+	end := start.Add(620 * time.Second)
+	s.record(j, end, j.samples.result(j.Job, end, true, sched.Machine{}))
+	steps := (<-s.log).Growth
+	if len(steps) < 3 || len(steps) > 8 {
+		t.Fatal(steps)
+	}
+	if last := steps[len(steps)-1]; last != (state.Growth{After: 600 * time.Second, CPU: 1800 * time.Second, Highest: 4 * sched.GiB}) {
+		t.Error("the peak:", last)
+	}
+	if before := steps[len(steps)-2]; before.After > 22*time.Second || before.Highest < sched.GiB*2/3 || before.Highest > sched.GiB {
+		t.Error("before the peak:", before)
+	}
+}
+
 func TestTheLogLeavesOutWhatAnIdleHelperSaw(t *testing.T) {
 	now := time.Now()
 	s := server{jobs: map[int]*job{}}

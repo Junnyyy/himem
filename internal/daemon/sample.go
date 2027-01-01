@@ -66,7 +66,8 @@ type samples struct {
 	owed                                             map[mac.ID]time.Duration
 	recent                                           []interval
 	freeAtNormal, growthBase, unexplained, elsewhere sched.Bytes
-	work                                             time.Duration
+	work, cpu                                        time.Duration
+	growth                                           []state.Growth
 	lostAt                                           time.Time
 	busy                                             bool
 }
@@ -136,9 +137,11 @@ func (s *samples) observe(j *state.Job, now time.Time, cpus int, tree []mac.Usag
 	s.previous = next
 	s.last = now
 	j.Highest = max(j.Highest, j.Footprint)
+	s.cpu += i.cpu
 	if j.Highest > s.growthBase && j.Highest-s.growthBase >= s.growthBase/20 {
 		j.GrewAt = now
 		s.growthBase = j.Highest
+		s.grew(state.Growth{After: now.Sub(j.Started), CPU: s.cpu, Highest: j.Highest})
 	}
 	s.work += i.demand
 	if !now.After(i.from) {
@@ -172,6 +175,14 @@ func (s *samples) observe(j *state.Job, now time.Time, cpus int, tree []mac.Usag
 	} else if span == window && j.ProgressAt.After(windowStart) {
 		j.ProgressAt = windowStart
 	}
+}
+
+// grew keeps a step for each growth by half, so that a long run adds little to its log entry. The last step is within 5% of the peak.
+func (s *samples) grew(step state.Growth) {
+	if n := len(s.growth); n > 1 && s.growth[n-1].Highest < s.growth[n-2].Highest*3/2 {
+		s.growth = s.growth[:n-1]
+	}
+	s.growth = append(s.growth, step)
 }
 
 func progress(cores, bytesPerSecond float64) bool { return cores >= .1 || bytesPerSecond >= 1e6 }

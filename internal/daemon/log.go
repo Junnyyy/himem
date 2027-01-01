@@ -41,7 +41,7 @@ func (s *server) record(j *job, now time.Time, run sched.Run) {
 		if j.Decision.Start {
 			row.StartReason, row.StartRoom = j.Decision.Reason, j.Decision.Room
 		}
-		row.Run = run
+		row.Run, row.Growth = run, j.samples.growth
 	}
 	select {
 	case s.log <- row:
