@@ -39,5 +39,5 @@ TIMES  WAIT, MEDIAN  LONGEST  RUN, MEDIAN  HIGHEST GB  MOST OVER ESTIMATE, GB  M
 7      0s            1m30s    1m00s        9.0         3.0                     1.0             0                 cargo test
 3      0s            30s      1m00s        1.0         0.0                     7.0             2                 pnpm build
 1      0s            0s       1m00s        9.0         -                       -               -                 make ~/code/app
-1      0s            0s       -            0.0         -                       -               -                 swift build
+1      0s            0s       -            -           -                       -               -                 swift build
 Lines of runs.jsonl that are damaged: 1

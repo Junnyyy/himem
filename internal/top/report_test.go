@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -234,6 +235,21 @@ func TestReportLeavesCommandsToADaemonThatRuns(t *testing.T) {
 	if err := unix.Flock(int(lock.Fd()), unix.LOCK_EX); err != nil {
 		t.Fatal(err)
 	}
+	data, err := json.Marshal(now.Lose(now.Jobs[0], noon.Add(-time.Hour)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "runs.jsonl"), append(data, '\n'), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	starting := report(t, dir, "")
+	var s state.State
+	if err := json.Unmarshal([]byte(part(starting, "STATE")), &s); err != nil || len(s.Jobs) != len(now.Jobs)-1 {
+		t.Errorf("a daemon that starts has logged one of %d jobs, and the state still has %d, %v", len(now.Jobs), len(s.Jobs), err)
+	}
+	if err := os.Remove(filepath.Join(dir, "runs.jsonl")); err != nil {
+		t.Fatal(err)
+	}
 	for booted, want := range map[time.Time]bool{noon.Add(-time.Hour): false, noon.Add(time.Minute): true} {
 		var b strings.Builder
 		if err := Report(&b, Mac{Booted: booted}, dir, "", ""); err != nil {
@@ -242,6 +258,22 @@ func TestReportLeavesCommandsToADaemonThatRuns(t *testing.T) {
 		if got := strings.Contains(b.String(), "did not see"); got != want {
 			t.Errorf("the Mac started at %s: lost commands %v, want %v", booted.Format(time.TimeOnly), got, want)
 		}
+	}
+}
+
+func TestReportSeparatesARestartOfHimemFromALaterOneOfTheMac(t *testing.T) {
+	runs := []state.Run{
+		lost(state.Run{Command: "make a"}, noon, noon.Add(time.Hour)),
+		lost(state.Run{Command: "make b"}, noon, noon.Add(-time.Hour)),
+	}
+	for range 2 {
+		var b strings.Builder
+		lostRuns(&b, runs)
+		before, after, _ := strings.Cut(b.String(), "The Mac then restarted")
+		if !strings.Contains(before, "did not restart") || !strings.Contains(before, "make b") || !strings.Contains(after, "make a") {
+			t.Error(b.String())
+		}
+		slices.Reverse(runs)
 	}
 }
 

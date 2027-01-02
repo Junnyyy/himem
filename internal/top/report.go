@@ -136,12 +136,13 @@ func takeLost(s *state.State, runs []state.Run, booted time.Time, daemonRuns boo
 	}
 	s.Jobs = slices.DeleteFunc(s.Jobs, func(j state.Job) bool {
 		run := s.Lose(j, booted)
+		if logged[run.ID()] {
+			return true
+		}
 		if daemonRuns && !run.Lost.Restarted() || !processEnded(j) {
 			return false
 		}
-		if !logged[run.ID()] {
-			lost = append(lost, run)
-		}
+		lost = append(lost, run)
 		return true
 	})
 	return lost
@@ -245,33 +246,29 @@ func summary(b io.Writer, runs []state.Run, build string) {
 }
 
 func lostRuns(b io.Writer, runs []state.Run) {
-	groups := map[int64][]state.Run{}
-	for _, r := range runs {
-		if r.Lost != nil {
-			at := r.Lost.Seen.UnixNano()
-			groups[at] = append(groups[at], r)
-		}
-	}
-	if len(groups) == 0 {
+	lost := slices.DeleteFunc(slices.Clone(runs), func(r state.Run) bool { return r.Lost == nil })
+	if len(lost) == 0 {
 		return
 	}
+	slices.SortStableFunc(lost, func(x, y state.Run) int {
+		return cmp.Or(x.Lost.Seen.Compare(y.Lost.Seen), cmp.Compare(sinceThen(*x.Lost), sinceThen(*y.Lost)), cmp.Compare(y.Peak, x.Peak))
+	})
 	fmt.Fprintln(b, "himem did not see these commands end. Times and memory are from when it last looked:")
-	for _, at := range slices.Sorted(maps.Keys(groups)) {
-		group := groups[at]
-		lost := group[0].Lost
-		fmt.Fprintf(b, "  himem last looked at %s. %s\n", lost.Seen.Format("2 Jan 15:04:05"), sinceThen(*lost))
-		slices.SortStableFunc(group, func(x, y state.Run) int { return cmp.Compare(y.Peak, x.Peak) })
-		for _, r := range group {
-			if r.Stopped {
-				fmt.Fprintf(b, "    waiting for %s: %s\n", span(r.Wait), words.Name(r.Command))
-				continue
-			}
-			highest := "highest not measured"
-			if r.Peak > 0 {
-				highest = "highest " + gb(r.Peak) + " GB"
-			}
-			fmt.Fprintf(b, "    running for %s, %s: %s\n", span(r.Duration), highest, words.Name(r.Command))
+	heading := ""
+	for _, r := range lost {
+		if h := fmt.Sprintf("  himem last looked at %s. %s\n", r.Lost.Seen.Format("2 Jan 15:04:05"), sinceThen(*r.Lost)); h != heading {
+			heading = h
+			fmt.Fprint(b, heading)
 		}
+		if r.Stopped {
+			fmt.Fprintf(b, "    waiting for %s: %s\n", span(r.Wait), words.Name(r.Command))
+			continue
+		}
+		highest := "highest not measured"
+		if r.Peak > 0 {
+			highest = "highest " + gb(r.Peak) + " GB"
+		}
+		fmt.Fprintf(b, "    running for %s, %s: %s\n", span(r.Duration), highest, words.Name(r.Command))
 	}
 }
 
@@ -348,12 +345,16 @@ func commands(out io.Writer, runs []state.Run) {
 		if len(durations) > 0 {
 			ran = span(median(durations))
 		}
+		highest := "-"
+		if peak > 0 {
+			highest = gb(peak)
+		}
 		overText, underText, farText := "-", "-", "-"
 		if seen > 0 {
 			overText, underText, farText = gb(mostOver), gb(mostUnder), strconv.Itoa(far)
 		}
 		fmt.Fprintf(w, "%d\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n", len(waits), span(median(waits)), span(slices.Max(waits)),
-			ran, gb(peak), overText, underText, farText, words.Name(name))
+			ran, highest, overText, underText, farText, words.Name(name))
 	}
 	w.Flush()
 }
