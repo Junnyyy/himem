@@ -31,8 +31,11 @@ func show(out io.Writer, store, name, when string) error {
 	if err != nil {
 		return err
 	}
-	if when == "replay" {
+	switch when {
+	case "replay":
 		return replay(out, r)
+	case "hours":
+		return hours(out, r)
 	}
 	if when != "" {
 		return timeline(out, entries(r), r.Made, when)
