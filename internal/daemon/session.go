@@ -28,11 +28,11 @@ func session(p mac.Process) string {
 func outerAgent(pid, until int) int {
 	root := 0
 	for pid > 1 && pid != until {
-		info, err := unix.SysctlKinfoProc("kern.proc.pid", pid)
-		if err != nil || int(info.Proc.P_pid) != pid {
+		info, err := mac.ReadProcessInfo(pid)
+		if err != nil {
 			break
 		}
-		name := unix.ByteSliceToString(info.Proc.P_comm[:])
+		name := info.Name
 		if name == "node" || name == "bun" {
 			if p, err := mac.ReadProcess(pid); err == nil && len(p.Argv) > 1 {
 				name = strings.TrimSuffix(filepath.Base(p.Argv[1]), ".js")
@@ -45,7 +45,7 @@ func outerAgent(pid, until int) int {
 		case "codex", "claude", "opencode", "cursor-agent":
 			root = pid
 		}
-		pid = int(info.Eproc.Ppid)
+		pid = info.Parent
 	}
 	return root
 }

@@ -64,3 +64,8 @@ TEXT symbol<>(SB),NOSPLIT,$0-0
 	JMP libc_dlsym(SB)
 GLOBL ·dlsym(SB), RODATA, $8
 DATA ·dlsym(SB)/8, $symbol<>(SB)
+
+TEXT list<>(SB),NOSPLIT,$0-0
+	JMP libc_proc_listpids(SB)
+GLOBL ·procListPIDs(SB), RODATA, $8
+DATA ·procListPIDs(SB)/8, $list<>(SB)

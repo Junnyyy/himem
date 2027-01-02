@@ -79,7 +79,7 @@ func TestTrees(t *testing.T) {
 }
 
 func BenchmarkSnapshot(b *testing.B) {
-	for _, n := range []int{1, 100} {
+	for _, n := range []int{1, 100, 300} {
 		b.Run(fmt.Sprintf("%d-processes", n), func(b *testing.B) {
 			for i := 1; i < n; i++ {
 				cmd := exec.Command("/bin/sh", "-c", "echo ready; read line; exit 0")

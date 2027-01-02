@@ -68,6 +68,7 @@ func TestCommands(t *testing.T) {
 		t.Fatalf("build %v: %s", err, out)
 	}
 	for name, check := range map[string]func(*lab){
+		"unrelated launch": unrelatedLaunch, "stopped daemon": stoppedDaemon,
 		"restart": restart, "order": order, "signals": signals, "crash": crash, "nested": nested, "orphan": orphan,
 		"pipe": pipeline, "head": head, "burst": burst, "exec": execution, "stderr": stderr, "bypass": bypass, "unchanged": unchanged, "limits": limits, "slow write": slowWrite,
 		"cancel": cancel, "retry": retried, "leftover": leftover, "delegate": delegated, "log": logged, "server": served,
