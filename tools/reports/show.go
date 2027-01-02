@@ -71,7 +71,7 @@ type entry struct {
 func entries(r Report) []entry {
 	var all []entry
 	for _, run := range r.Runs {
-		all = append(all, entry{Run: run})
+		all = append(all, entry{Run: run, unfinished: run.Lost != nil})
 	}
 	if r.State != nil {
 		all = append(all, unfinishedAtReport(*r.State)...)
@@ -81,14 +81,7 @@ func entries(r Report) []entry {
 
 func unfinishedAtReport(s state.State) (jobs []entry) {
 	for _, j := range s.Jobs {
-		run := state.Run{Command: j.Command, Submitted: j.Submitted, Estimate: j.Estimate, Slowed: j.Slowed}
-		if j.Waiting() {
-			run.Wait, run.Reason, run.Stopped = s.Updated.Sub(j.Submitted), j.Decision.Reason, true
-		} else {
-			run.Wait, run.Duration, run.Peak = j.Started.Sub(j.Submitted), s.Updated.Sub(j.Started), j.Highest
-			run.StartReason, run.StartRoom, run.Unscheduled = j.Decision.Reason, j.Decision.Room, j.Unscheduled()
-		}
-		jobs = append(jobs, entry{run, true})
+		jobs = append(jobs, entry{s.SoFar(j), true})
 	}
 	return jobs
 }
@@ -122,6 +115,11 @@ func overview(out io.Writer, r Report) {
 	}
 	fmt.Fprintf(out, "himem %s on %s, %s, %s, macOS %s. Report made %s.\n",
 		unknown(r.Himem), unknown(r.Mac), cores, memory, unknown(r.MacOS), r.Made.Format("2 Jan 2006 15:04"))
+	started := "unknown"
+	if !r.Booted.IsZero() {
+		started = r.Booted.Format("2 Jan 2006 15:04")
+	}
+	fmt.Fprintf(out, "The Mac last started: %s.\n", started)
 	fmt.Fprintln(out, "\nSUMMARY")
 	if len(r.Runs) == 0 {
 		fmt.Fprintln(out, "The report holds no commands.")
@@ -276,6 +274,12 @@ func (e entry) row() []string {
 		exit, slowed = "-", "no"
 		if ran += " so far"; e.Stopped {
 			ran = "not yet"
+		}
+	}
+	if e.Lost != nil {
+		exit, ran = "lost", "at least "+length(e.Duration)
+		if e.Stopped {
+			ran = "unknown"
 		}
 	}
 	if e.Slowed {

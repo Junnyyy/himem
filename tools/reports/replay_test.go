@@ -267,6 +267,33 @@ func TestReplayCoversCancelledAndUnfinishedCommands(t *testing.T) {
 	}
 }
 
+func TestReplayLearnsNothingFromLostCommands(t *testing.T) {
+	runs := logOfABusyDay(t)
+	lost := &state.Lost{Seen: runs[20].Submitted, Booted: runs[20].Submitted.Add(time.Minute)}
+	ran := state.Run{Command: "make", Family: "make", Submitted: runs[20].Submitted, Exit: -1, Incomplete: true, Lost: lost, Run: sched.Run{Peak: 8 * sched.GiB, Duration: time.Minute}}
+	waited := state.Run{Command: "make", Family: "make", Submitted: runs[20].Submitted, Exit: -1, Stopped: true, Lost: lost, Wait: time.Minute}
+	w, err := workloadOf(Report{Cores: 10, GB: 16, Runs: append(runs, ran, waited)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if w.leftOut != 1 || len(w.tasks) != len(runs)+1 {
+		t.Errorf("left out %d and kept %d, want only the one that waited left out", w.leftOut, len(w.tasks)-len(runs))
+	}
+	w.tasks = slices.DeleteFunc(w.tasks, func(t task) bool { return t.Command != "make" })
+	again := w.tasks[0]
+	again.Submitted, again.Lost, again.unfinished, again.after, again.gap = again.ended(), nil, false, 0, time.Second
+	w.tasks = append(w.tasks, again)
+	w.tasks[0].after = -1
+	w.replay(nil, assumedShapes[0], func(s sched.Snapshot) []sched.Decision {
+		for _, j := range s.Jobs {
+			if j.Estimate.Memory > 4*sched.GiB {
+				t.Errorf("a run without an end taught the replay to expect %s GB", gb(j.Estimate.Memory))
+			}
+		}
+		return noLimit(s)
+	}, 0)
+}
+
 func TestReplayFollowsEachSession(t *testing.T) {
 	ran := func(session string, from, until time.Duration) task {
 		return task{entry: entry{Run: state.Run{Agent: "claude", Session: session, Submitted: afternoon.Add(from), Run: sched.Run{Duration: until - from}}}}

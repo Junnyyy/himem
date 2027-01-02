@@ -196,3 +196,41 @@ func TestShowRefuses(t *testing.T) {
 		t.Error("the name with .json differs")
 	}
 }
+
+func TestShowMarksLostCommands(t *testing.T) {
+	seen, booted := afternoon.Add(5*time.Minute), afternoon.Add(20*time.Minute)
+	ran := at(0, "cargo build", 0, 5*time.Minute)
+	ran.Exit, ran.Incomplete, ran.Lost = -1, true, &state.Lost{Seen: seen, Booted: booted}
+	waited := state.Run{Command: "go vet", Submitted: afternoon.Add(time.Minute), Wait: 4 * time.Minute, Reason: sched.Behind, Stopped: true, Exit: -1, Lost: ran.Lost}
+	text := reportText(t, made, nil, "", ran, waited)
+	text = strings.Replace(text, "It is not known when this Mac last started.", "This Mac last started on 29 December 2026, 15:20 +0100", 1)
+	_, _, store, name := added(t, text)
+
+	got := shown(t, store, name, "")
+	for _, want := range []string{
+		"The Mac last started: 29 Dec 2026 15:20.\n",
+		"himem last looked at 29 Dec 15:05:00. The Mac then restarted, at 29 Dec 15:20:00.",
+		"running for 5m00s, highest 6.0 GB: cargo build\n",
+		"waiting for 4m00s: go vet\n",
+		"  2: were lost",
+		"  0: stopped by the agent",
+		"  0: ended with an error",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("no %q in\n%s", want, got)
+		}
+	}
+	got = strings.Join(strings.Fields(shown(t, store, name, "29 Dec 15:00")), " ")
+	for _, want := range []string{"15:00:00 0s at least 5m0s lost 4.0 6.0", "15:01:00 4m0s unknown lost"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("no %q in\n%s", want, got)
+		}
+	}
+}
+
+func TestShowOfAReportWithoutTheStartOfTheMac(t *testing.T) {
+	_, _, store, name := added(t, reportText(t, made, nil, "", at(0, "make", 0, time.Minute)))
+	if got := shown(t, store, name, ""); !strings.Contains(got, "The Mac last started: unknown.\n") || !strings.Contains(got, "  0: were lost") {
+		t.Error(got)
+	}
+}
