@@ -10,13 +10,14 @@ import (
 const (
 	procUIDOnly  = 4
 	procPPIDOnly = 6
+	launchd      = 1
 )
 
 func listPIDs(filter, value int, buf []int32) ([]int32, error) {
 	const size = unsafe.Sizeof(int32(0))
 	if cap(buf) == 0 {
 		n, _, _ := call(procListPIDs, uintptr(filter), uintptr(value), 0, 0, 0, 0)
-		if int32(n) <= 0 {
+		if n == 0 {
 			return nil, fmt.Errorf("proc_listpids: no process count")
 		}
 		buf = make([]int32, n/size)
@@ -24,7 +25,7 @@ func listPIDs(filter, value int, buf []int32) ([]int32, error) {
 	for {
 		buf = buf[:cap(buf)]
 		n, _, _ := call(procListPIDs, uintptr(filter), uintptr(value), uintptr(unsafe.Pointer(&buf[0])), uintptr(len(buf))*size, 0, 0)
-		if int32(n) < 0 || (n == 0 && filter == procUIDOnly) {
+		if neverEmpty := filter == procUIDOnly || value == launchd; n == 0 && neverEmpty { // 0 is also how it reports a failure
 			return nil, fmt.Errorf("proc_listpids: cannot list processes")
 		}
 		if count := int(n / size); count < len(buf) {
@@ -42,7 +43,7 @@ type ProcessInfo struct {
 
 func ReadProcessInfo(pid int) (ProcessInfo, error) {
 	// sys/proc_info.h, proc_bsdshortinfo.
-	const procPIDTShortBSDInfo = 13
+	const procPIDTShortBSDInfo, orZombie = 13, 1
 	var info struct {
 		pid, parent uint32
 		_           [2]uint32
@@ -51,7 +52,7 @@ func ReadProcessInfo(pid int) (ProcessInfo, error) {
 		uid         uint32
 		_           [6]uint32
 	}
-	n, _, _ := call(procPIDInfo, uintptr(pid), procPIDTShortBSDInfo, 0, uintptr(unsafe.Pointer(&info)), unsafe.Sizeof(info), 0)
+	n, _, _ := call(procPIDInfo, uintptr(pid), procPIDTShortBSDInfo, orZombie, uintptr(unsafe.Pointer(&info)), unsafe.Sizeof(info), 0)
 	if n != unsafe.Sizeof(info) || int(info.pid) != pid {
 		return ProcessInfo{}, fmt.Errorf("proc_pidinfo: no process information for pid %d", pid)
 	}

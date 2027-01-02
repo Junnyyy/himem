@@ -29,7 +29,7 @@ The daemon [publishes its decision](../internal/daemon/queue.go) before sending 
 
 A child of a running job starts immediately. Queuing it behind its own parent could leave both waiting forever. If a script exits while a background build still works, the reservation follows the build. Idle helpers lose it after a short grace period. A child that starts between the last sample and its parent's exit can escape observation. After a restart, only jobs with a live original process keep their reservations.
 
-When a launch stalls while opening a file, a macOS process table query can wait for that launch. The daemon [lists children](../internal/mac/trees.go) by parent PID and checks their user and start time. It also looks for children that launchd adopted since the last sample. This lets the queue keep moving while an unrelated launch waits for a file.
+When a launch stalls while opening a file, a macOS process table query can wait for that launch. The daemon [lists children](../internal/mac/trees.go) by parent PID and checks their user and start time. It then checks the children of launchd for processes that it already knew, because launchd adopts a process when its parent ends. This lets the queue keep moving while an unrelated launch waits for a file.
 
 The kernel can still delay a read of a particular process later in `exec`. A job, a child, or an ancestor the daemon checks for the session can still hold up scheduling. The separate app scan in `status` and `top` can wait on any process it inspects.
 
@@ -300,6 +300,8 @@ The original measurements used a MacBook Pro with an M5 Pro, 18 cores, 48 GB of 
 | Daemon with ten commands | At most 0.3% of one core and 20 MiB | 0.06% to 0.07% and 12 MiB |
 | Daemon with 2,000 synthetic history entries | At most 20 MiB | 17 MiB |
 | Idle daemon | Exit after five minutes | 301 seconds |
+
+The daemon lists the children of each process in a job with a separate call, and each call scans all processes on the Mac. With one job of 300 processes it used 0.33% of a core, and with 500 processes 0.65% to 0.82%. A new command then started 42 to 48 ms later. The Mac was busy during these measurements. Jobs of that size miss the targets.
 
 To repeat the first three checks on a quiet Mac, run `HIMEM_TARGETS=1 go test -count=1 -v -run TestTargets ./internal/daemon`.
 
