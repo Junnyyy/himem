@@ -39,7 +39,7 @@ The daemon writes these entries before it replaces `state.json`. If it stops in 
 
 himem compares the last update with `kern.boottime` to tell whether the Mac restarted in between. A crash, a power failure, and a normal restart look the same. macOS [moves that time](https://github.com/apple-oss-distributions/xnu/blob/xnu-12377.121.6/osfmk/kern/clock.c#L767) when someone sets the clock. If the clock jumps ahead by more than the time the Mac had been running, himem reports a restart that didn't happen.
 
-himem replaces `state.json` without `fsync`, because that would make each scheduling decision wait for the disk. After a power failure or a kernel panic the file can therefore be older than the last update, empty, or damaged. An older file can name commands that had already ended, and can miss the newest ones. From an empty or damaged file himem logs nothing.
+himem replaces `state.json` without `fsync`, because that would make each scheduling decision wait for the disk. After a power failure or a kernel panic the file can therefore be older than the last update, empty, or damaged. An older file can name commands that had already ended, and can miss the newest ones. From an empty or damaged file himem logs nothing. The report then shows only when the Mac last started.
 
 ## Admission
 
@@ -192,6 +192,10 @@ An entry names the session by the number and start time of its process. Without 
 An entry also keeps the [compressor's share](#pressure-heat-and-priority) of memory that isn't wired, at the start and at its highest. Free memory can't show how close macOS is to a warning, and the pressure level shows only that the warning came. himem [computes the share](../internal/mac/machine.go) from the counts that `vm_stat` prints. It doesn't affect scheduling, so `himem status --json` leaves it out.
 
 An entry also lists the elapsed time and the CPU time at which the command's memory had grown by half again, and at its last growth of 5%. himem merges smaller steps, so the entry of a long run stays small. These steps show whether a command peaks at the same point in each run, and whether its memory climbs or jumps. himem doesn't use them to schedule.
+
+An entry also has the process ID of the command. An entry with `Lost` stands for a command that himem [didn't see end](#crashes-cancellation-and-child-processes). It holds the time of the last look and the time the Mac last started. The summary lists these commands under the time of that last look. It says whether the Mac restarted afterwards or himem wasn't running. They don't count as failures, as cancellations, as below estimate, or in the median run time.
+
+The daemon starts only with the next heavy command. If you run `himem report` before that, the report finds the lost commands in `state.json` itself. It lists them as the daemon would and leaves them out of `STATE`. While a daemon runs, the report leaves a command that ended to the daemon, unless the Mac restarted since the last update.
 
 The summary separates cancellations, duplicate submissions, and signals that commonly stop servers from failures. A command counts as far below estimate if it used less than half its estimate and at least 1 GiB less. The report flags cases where other processes could explain the difference. An incomplete observation can't establish that a job used less than expected.
 

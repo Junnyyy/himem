@@ -41,7 +41,7 @@ func admit(root, label string, say func(string)) bool {
 	return false
 }
 
-func alive(root string) bool {
+func DaemonRuns(root string) bool {
 	fd, err := open(root+"/daemon.lock", unix.O_RDONLY|unix.O_CLOEXEC|unix.O_NONBLOCK|unix.O_NOFOLLOW, 0)
 	if err != nil {
 		return false
@@ -71,11 +71,11 @@ func ring(root, label string) int {
 	var check time.Time
 	for delay := 100 * time.Microsecond; time.Now().Before(end); delay = min(20*time.Millisecond, delay*3/2) {
 		if time.Now().After(check) {
-			if !alive(root) {
+			if !DaemonRuns(root) {
 				ctx, cancel := context.WithDeadline(context.Background(), end)
 				err := exec.CommandContext(ctx, "/bin/launchctl", "kickstart", fmt.Sprintf("gui/%d/%s", os.Getuid(), label)).Run()
 				cancel()
-				if err != nil && !alive(root) {
+				if err != nil && !DaemonRuns(root) {
 					return -1
 				}
 			}

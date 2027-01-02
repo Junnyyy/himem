@@ -12,7 +12,8 @@ ac45784acbec1ea852b51e28f4fb84b97ed7233e
 3037a83e20bd11bcee00851f0193690e0fae19bc
 108cd0757bc99a03dca2e20d0eb2fe9ce8721ae5
 c078454608c7591f6d45c2c7b0e67766ccd3a5b2
-5331bc25b0813c7a967c2dd3eb7a1b3dc4aa952a'
+5331bc25b0813c7a967c2dd3eb7a1b3dc4aa952a
+8722865f06850dc4858826f012208189c7ce7d9e'
 
 # The ID is for the link's target. Git hashes `../.agents/skills` without a newline.
 skills_link='2b7a412b8fa0fb7e985b0793321bd4e698f2b6cd .claude/skills'

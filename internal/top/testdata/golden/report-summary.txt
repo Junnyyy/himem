@@ -1,14 +1,22 @@
 SUMMARY
-9 commands, 29 Dec 13:00 to 29 Dec 20:00
-3 waited for 1 s or more: median 30s, longest 1m30s
+12 commands, 29 Dec 13:00 to 29 Dec 23:00
+4 waited for 1 s or more: median 30s, longest 1m30s
   2: Other agent commands hold the memory it needs, or will need it.
+  1: Another command is ahead of it in the queue.
   1: Another agent has had less of this Mac, so its command goes first.
-himem started 7:
-  5: The reason is not known.
+himem started 9:
+  6: The reason is not known.
+  2: There was room for it.
   1: No other agent command was running, so waiting would not have helped.
-  1: There was room for it.
+himem did not see these commands end. Times and memory are from when it last looked:
+  himem last looked at 29 Dec 22:00:00. The Mac then restarted, at 29 Dec 23:00:00. That can be a crash or a normal restart.
+    running for 1s, highest 7.0 GB: cargo test
+    waiting for 30s: pnpm build
+  himem last looked at 30 Dec 00:00:00. The Mac did not restart, but himem wasn't running when they ended.
+    running for 0s, highest not measured: swift build
 How many of the commands:
   1: stopped by the agent or by a person while they waited
+  3: were lost: himem did not see them end
   1: second copies of a command that was still waiting
   1: seen by himem, but ran unscheduled
   1: ended with an error or a crash, or were killed
@@ -22,13 +30,14 @@ How many of the commands:
   1: used more memory than himem expected
   2: used less than half of the memory that himem expected, and at least 1 GB less
   1: did so while free memory fell for another reason, such as work in Docker
-  1: were not watched all the time: himem missed samples, restarted, or checked an idle command less often
+  3: were not watched all the time: himem missed samples, restarted, or checked an idle command less often
   1: logged by another version of himem
 A command that ran while himem did not answer is not counted anywhere. It said so when it started.
 
 COMMANDS, longest total time first
 TIMES  WAIT, MEDIAN  LONGEST  RUN, MEDIAN  HIGHEST GB  MOST OVER ESTIMATE, GB  MOST UNDER, GB  FAR UNDER, TIMES  COMMAND
-6      10s           1m30s    1m00s        9.0         3.0                     1.0             0                 cargo test
-2      0s            0s       1m00s        1.0         0.0                     7.0             2                 pnpm build
+7      0s            1m30s    1m00s        9.0         3.0                     1.0             0                 cargo test
+3      0s            30s      1m00s        1.0         0.0                     7.0             2                 pnpm build
 1      0s            0s       1m00s        9.0         -                       -               -                 make ~/code/app
+1      0s            0s       -            0.0         -                       -               -                 swift build
 Lines of runs.jsonl that are damaged: 1

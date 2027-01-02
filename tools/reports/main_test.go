@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Junnyyy/himem/internal/mac"
 	"github.com/Junnyyy/himem/internal/sched"
 	"github.com/Junnyyy/himem/internal/state"
 	"github.com/Junnyyy/himem/internal/top"
@@ -84,6 +85,14 @@ func reportText(t *testing.T, when time.Time, now *state.State, checks string, r
 	dir := t.TempDir()
 	write(t, filepath.Join(dir, "runs.jsonl"), lines(t, runs...))
 	if now != nil {
+		me, err := mac.ReadUsage(os.Getpid())
+		if err != nil {
+			t.Fatal(err)
+		}
+		now.Jobs = slices.Clone(now.Jobs)
+		for i := range now.Jobs {
+			now.Jobs[i].PID, now.Jobs[i].ProcessStart = me.PID, me.Start
+		}
 		data, err := json.Marshal(now)
 		if err != nil {
 			t.Fatal(err)

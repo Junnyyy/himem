@@ -9,10 +9,17 @@ import (
 	"testing"
 	"time"
 
+	"golang.org/x/sys/unix"
+
 	"github.com/Junnyyy/himem/internal/mac"
 	"github.com/Junnyyy/himem/internal/sched"
 	"github.com/Junnyyy/himem/internal/state"
 )
+
+func lost(r state.Run, seen, booted time.Time) state.Run {
+	r.Exit, r.Incomplete, r.Lost = -1, !r.Stopped, &state.Lost{Seen: seen, Booted: booted}
+	return r
+}
 
 func runsFile(t *testing.T, dir string, runs ...state.Run) {
 	t.Helper()
@@ -29,6 +36,15 @@ func runsFile(t *testing.T, dir string, runs ...state.Run) {
 	if err := os.WriteFile(filepath.Join(dir, "runs.jsonl"), []byte(text.String()), 0o600); err != nil {
 		t.Fatal(err)
 	}
+}
+
+func stillRuns(t *testing.T, j *state.Job) {
+	t.Helper()
+	me, err := mac.ReadUsage(os.Getpid())
+	if err != nil {
+		t.Fatal(err)
+	}
+	j.PID, j.ProcessStart = me.PID, me.Start
 }
 
 func report(t *testing.T, dir, home string) string {
@@ -57,6 +73,7 @@ func TestReport(t *testing.T) {
 	now := example(t, "names")
 	for i := range now.Jobs {
 		now.Jobs[i].Session = "7/1"
+		stillRuns(t, &now.Jobs[i])
 	}
 	dir := himemDir(t, encode(t, now))
 	runsFile(t, dir,
@@ -77,6 +94,9 @@ func TestReport(t *testing.T) {
 		ran(func(r *state.Run) {
 			r.Command, r.Estimate.Memory, r.Elsewhere = "pnpm build", 6*sched.GiB, 4*sched.GiB
 		}),
+		lost(ran(func(r *state.Run) { r.Duration, r.Peak = time.Second, 7*sched.GiB }), noon.Add(10*time.Hour), noon.Add(11*time.Hour)),
+		lost(state.Run{Build: state.Build(), Command: "pnpm build", Stopped: true, Wait: 30 * time.Second, Reason: sched.Behind}, noon.Add(10*time.Hour), noon.Add(11*time.Hour)),
+		lost(state.Run{Build: state.Build(), Command: "swift build", StartReason: sched.Fits}, noon.Add(12*time.Hour), noon.Add(11*time.Hour)),
 	)
 	f, err := os.OpenFile(filepath.Join(dir, "runs.jsonl"), os.O_APPEND|os.O_WRONLY, 0)
 	if err != nil {
@@ -95,7 +115,7 @@ func TestReport(t *testing.T) {
 			t.Error("it names the folder", j.Folder)
 		}
 	}
-	if !strings.Contains(text, "ok    all is well") || strings.Count(text, `"Command":"cargo test","Family"`) != 6 {
+	if !strings.Contains(text, "ok    all is well") || strings.Count(text, `"Command":"cargo test","Family"`) != 7 {
 		t.Error("something is missing in", text)
 	}
 	if !strings.Contains(text, " on Mac16,12, 10 cores, 16.0 GB, macOS 27.2\n") {
@@ -157,6 +177,81 @@ func TestReportNamesWhatRanWhenHimemStopped(t *testing.T) {
 		if !strings.Contains(summary, want) {
 			t.Errorf("no %q in\n%s", want, summary)
 		}
+	}
+}
+
+func TestReportTellsARestartOfTheMacFromOneOfHimem(t *testing.T) {
+	now := example(t, "typical")
+	dir := himemDir(t, encode(t, now))
+	for want, booted := range map[string]time.Time{
+		"The Mac then restarted, at 29 Dec 12:05:00.":                        noon.Add(5 * time.Minute),
+		"The Mac did not restart, but himem wasn't running when they ended.": noon.Add(-time.Hour),
+		"It is not known whether the Mac restarted after that.":              {},
+	} {
+		var b strings.Builder
+		if err := Report(&b, Mac{Booted: booted}, dir, "", ""); err != nil {
+			t.Fatal(err)
+		}
+		if got := part(b.String(), "SUMMARY"); !strings.Contains(got, want) {
+			t.Errorf("no %q in\n%s", want, got)
+		}
+		first := "It is not known when this Mac last started."
+		if !booted.IsZero() {
+			first = "This Mac last started on " + booted.Format("2 January 2006, 15:04 -0700")
+		}
+		if !strings.Contains(b.String(), "\n"+first+"\n") {
+			t.Errorf("no %q in\n%s", first, b.String())
+		}
+		if s := part(b.String(), "STATE"); !strings.Contains(s, `"Jobs":[]`) {
+			t.Error("the state still lists them:", s)
+		}
+	}
+}
+
+func TestReportNamesALostCommandOnce(t *testing.T) {
+	now := example(t, "typical")
+	dir := himemDir(t, encode(t, now))
+	data, err := json.Marshal(now.Lose(now.Jobs[0], noon))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "runs.jsonl"), append(data, '\n'), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := part(report(t, dir, ""), "SUMMARY"), fmt.Sprintf("  %d: were lost", len(now.Jobs)); !strings.Contains(got, want) {
+		t.Errorf("no %q in\n%s", want, got)
+	}
+}
+
+func TestReportLeavesCommandsToADaemonThatRuns(t *testing.T) {
+	now := example(t, "typical")
+	dir := himemDir(t, encode(t, now))
+	lock, err := os.Create(filepath.Join(dir, "daemon.lock"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer lock.Close()
+	if err := unix.Flock(int(lock.Fd()), unix.LOCK_EX); err != nil {
+		t.Fatal(err)
+	}
+	for booted, want := range map[time.Time]bool{noon.Add(-time.Hour): false, noon.Add(time.Minute): true} {
+		var b strings.Builder
+		if err := Report(&b, Mac{Booted: booted}, dir, "", ""); err != nil {
+			t.Fatal(err)
+		}
+		if got := strings.Contains(b.String(), "did not see"); got != want {
+			t.Errorf("the Mac started at %s: lost commands %v, want %v", booted.Format(time.TimeOnly), got, want)
+		}
+	}
+}
+
+func TestReportKeepsTheKeysOfCommandsPrivate(t *testing.T) {
+	now := example(t, "typical")
+	now.Jobs = now.Jobs[:1]
+	stillRuns(t, &now.Jobs[0])
+	now.Jobs[0].Keys = sched.Keys{Command: "again/digest", Family: "again/family/digest", Folder: "digest"}
+	if got := part(report(t, himemDir(t, encode(t, now)), ""), "STATE"); strings.Contains(got, "digest") || !strings.Contains(got, now.Jobs[0].Command) {
+		t.Error(got)
 	}
 }
 
