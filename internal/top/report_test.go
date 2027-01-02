@@ -142,6 +142,24 @@ func TestReportCountsFarUnder(t *testing.T) {
 	}
 }
 
+func TestReportNamesWhatRanWhenHimemStopped(t *testing.T) {
+	now := example(t, "typical")
+	now.Updated = time.Date(2001, 1, 1, 12, 0, 0, 0, time.UTC)
+	for i := range now.Jobs {
+		j := &now.Jobs[i]
+		j.Submitted = now.Updated.Add(-time.Minute)
+		if !j.Waiting() {
+			j.Started = j.Submitted.Add(10 * time.Second)
+		}
+	}
+	summary := part(report(t, himemDir(t, encode(t, now)), ""), "SUMMARY")
+	for _, want := range []string{"1 Jan 12:00:00", "running for 50s, highest 2.1 GB: cargo build", "waiting for 1m00s: xcodebuild test"} {
+		if !strings.Contains(summary, want) {
+			t.Errorf("no %q in\n%s", want, summary)
+		}
+	}
+}
+
 func TestReportOfABrokenHimem(t *testing.T) {
 	absent := filepath.Join(t.TempDir(), "gone")
 	damaged := himemDir(t, []byte("{bad"))
