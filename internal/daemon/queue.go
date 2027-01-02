@@ -377,7 +377,7 @@ func (s *server) restore() {
 		j.samples.late(&j.Job, now, saved.Updated)
 		j.samples.restart(&j.Job, now)
 		j.log.Estimate = j.Estimate
-		j.log.Family, _, _ = strings.Cut(j.Command, " ")
+		j.log.Family = j.Family
 		j.samples.growthBase = old.Highest
 		if old.Unscheduled() {
 			j.unscheduled, j.external = true, false

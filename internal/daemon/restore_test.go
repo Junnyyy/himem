@@ -18,7 +18,7 @@ import (
 const neverAProcess = 1 << 30
 
 func savedState(lastLooked time.Time) state.State {
-	running := state.Job{Command: "make build", Agent: "Codex", Decision: sched.Decision{Start: true, Reason: sched.Alone, Room: sched.GiB}}
+	running := state.Job{Command: "make build", Family: "make", Agent: "Codex", Decision: sched.Decision{Start: true, Reason: sched.Alone, Room: sched.GiB}}
 	running.PID, running.Session, running.Highest = neverAProcess, "4711/17", 6*sched.GiB
 	running.Estimate = sched.Estimate{Memory: 2 * sched.GiB}
 	running.Submitted, running.Started = lastLooked.Add(-time.Minute), lastLooked.Add(-50*time.Second)
@@ -74,7 +74,7 @@ func TestANewDaemonLogsWhatTheLastOneDidNotSeeEnd(t *testing.T) {
 			}
 		}
 		ran, waited := runs[0], runs[1]
-		if ran.Stopped || !ran.Incomplete || ran.Wait != 10*time.Second || ran.Duration != 50*time.Second || ran.Peak != 6*sched.GiB ||
+		if ran.Family != "make" || ran.Stopped || !ran.Incomplete || ran.Wait != 10*time.Second || ran.Duration != 50*time.Second || ran.Peak != 6*sched.GiB ||
 			ran.Estimate.Memory != 2*sched.GiB || ran.StartReason != sched.Alone || ran.StartRoom != sched.GiB || ran.Session != "4711/17" || !ran.First {
 			t.Errorf("%s: the command that ran: %+v", name, ran)
 		}

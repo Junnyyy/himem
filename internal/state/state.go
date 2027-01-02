@@ -7,7 +7,6 @@ import (
 
 	"golang.org/x/sys/unix"
 
-	"github.com/Junnyyy/himem/internal/caller"
 	"github.com/Junnyyy/himem/internal/sched"
 )
 
@@ -107,6 +106,7 @@ type Job struct {
 	Slowed       bool
 	Decision     sched.Decision
 	Keys         sched.Keys
+	Family       string
 }
 
 func (j Job) Unscheduled() bool {
@@ -115,7 +115,7 @@ func (j Job) Unscheduled() bool {
 
 func (s State) SoFar(j Job) Run {
 	r := Run{
-		PID: j.PID, Submitted: j.Submitted, Agent: j.Agent, Session: j.Session, Command: j.Command, Family: caller.FamilyOf(j.Command),
+		PID: j.PID, Submitted: j.Submitted, Agent: j.Agent, Session: j.Session, Command: j.Command, Family: j.Family,
 		First: j.Keys.First(), Estimate: j.Estimate, Pressure: s.Pressure, Thermal: s.Thermal, Slowed: j.Slowed, Exit: -1,
 	}
 	if j.Waiting() {

@@ -1,6 +1,7 @@
 package daemon
 
 import (
+	"cmp"
 	"errors"
 	"os"
 	"strconv"
@@ -390,9 +391,11 @@ func (s *server) arrive(pid int, project int64, now time.Time, members map[mac.I
 	}
 	j.notice = j.Submitted.Add(time.Second)
 	j.Command, j.Folder = display(p.Argv), p.Dir
-	j.external = caller.External(strings.Fields(j.Command)[0])
+	words := strings.Fields(j.Command)
+	j.external = caller.External(words[0])
 	j.delegate()
-	j.log.Family = caller.FamilyOf(j.Command)
+	j.Family = cmp.Or(caller.Family(words), words[0])
+	j.log.Family = j.Family
 	for _, other := range s.jobs {
 		if other.PID != pid && other.Waiting() && other.Session == j.Session && other.keys.Folder == k.Folder {
 			j.log.Copy = true
