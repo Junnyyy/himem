@@ -125,6 +125,47 @@ func TestARestartKeepsACommandThatStillRuns(t *testing.T) {
 	}
 }
 
+func TestANewProcessWithTheSamePIDIsAnotherCommand(t *testing.T) {
+	root := t.TempDir()
+	saved := savedState(time.Now())
+	saved.Jobs[0].PID, saved.Jobs[0].ProcessStart, saved.Jobs[0].Slowed = os.Getpid(), 1, true
+	must(t, replace(root+"/state.json", saved))
+	if s := restarted(t, root, time.Time{}); len(s.jobs) != 0 {
+		t.Error("it took another process for the command")
+	}
+	if runs := loggedRuns(t, root); len(runs) != 2 || runs[0].PID != os.Getpid() || !runs[0].Slowed {
+		t.Errorf("logged: %+v", runs)
+	}
+}
+
+func TestWhatALostCommandTeaches(t *testing.T) {
+	lastLooked, now := time.Now().Add(-20*24*time.Hour), time.Now()
+	for name, c := range map[string]struct {
+		unscheduled bool
+		now         time.Time
+		learned     bool
+	}{
+		"its memory":                              {false, now, true},
+		"nothing if it ran unscheduled":           {true, now, false},
+		"nothing 30 days after himem last looked": {false, now.Add(11 * 24 * time.Hour), false},
+	} {
+		root := t.TempDir()
+		saved := savedState(lastLooked)
+		if c.unscheduled {
+			saved.Jobs[0].Estimate, saved.Jobs[0].Decision = sched.Estimate{}, sched.Decision{}
+		}
+		must(t, replace(root+"/state.json", saved))
+		s := restarted(t, root, now)
+		keys := saved.Jobs[0].Keys
+		for _, key := range []string{keys.Command, keys.Family} {
+			later := s.history.Records[key].Add(sched.Run{Clean: true, Duration: time.Minute}, s.machine.Machine, c.now)
+			if got := later.Highest(s.machine.Machine, c.now) >= 6*sched.GiB; got != c.learned {
+				t.Errorf("%s: %s learned %v", name, key, got)
+			}
+		}
+	}
+}
+
 func TestALostCommandCanOnlyRaiseAnEstimate(t *testing.T) {
 	now, mac := time.Now(), sched.Machine{CPUs: 10, RAM: 16 * sched.GiB}
 	clean := sched.Run{Peak: 2 * sched.GiB, Cores: 1, Duration: time.Minute, Clean: true}

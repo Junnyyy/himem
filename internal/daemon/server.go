@@ -99,10 +99,7 @@ func Run(root string, idle time.Duration) error {
 	if err != nil {
 		return err
 	}
-	s.booted, err = mac.Booted()
-	if err != nil {
-		return err
-	}
+	s.booted, _ = mac.Booted() // the report says that the time is unknown
 	stop, err := watchBell(kq, root+"/bell")
 	if err != nil {
 		return err

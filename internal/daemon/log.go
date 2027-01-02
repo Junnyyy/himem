@@ -59,6 +59,10 @@ func (s *server) recordLost(saved state.State, lost []state.Job, now time.Time) 
 			logged[r.ID()] = true
 		}
 	}
+	lastLooked := saved.Updated
+	if lastLooked.After(now) {
+		lastLooked = now
+	}
 	rows := make(chan state.Run, len(lost))
 	for _, j := range lost {
 		run := saved.Lose(j, s.booted)
@@ -66,7 +70,7 @@ func (s *server) recordLost(saved state.State, lost []state.Job, now time.Time) 
 			continue
 		}
 		if !j.Waiting() && !run.Unscheduled && j.Keys.Command != "" {
-			s.history.LearnFromLost(j.Keys, run.Run, s.machine.Machine, now)
+			s.history.LearnFromLost(j.Keys, run.Run, s.machine.Machine, lastLooked)
 			s.saveHistory = true
 		}
 		rows <- run

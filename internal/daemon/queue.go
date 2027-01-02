@@ -359,8 +359,11 @@ func (s *server) restore() {
 	var lost []state.Job
 	for _, old := range saved.Jobs {
 		u, err := mac.ReadUsage(old.PID)
-		if err != nil || u.Start != old.ProcessStart || old.PID <= 1 || mac.Watch(s.kq, old.PID) != nil {
+		if err != nil || u.Start != old.ProcessStart || old.PID <= 1 {
 			lost = append(lost, old)
+			continue
+		}
+		if mac.Watch(s.kq, old.PID) != nil {
 			continue
 		}
 		// A clock change can put the last progress timestamp in the future.
