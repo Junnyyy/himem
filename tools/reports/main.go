@@ -23,6 +23,7 @@ import (
 const usage = `use one of these:
   go run ./tools/reports add FILE                     saves a tester's report without its private words
   go run ./tools/reports show NAME ["29 Dec 15:00"]   explains a saved report, or what happened around that time
+  go run ./tools/reports show NAME hours              prints totals for each hour and each version of himem, and its longest runs
   go run ./tools/reports show NAME replay             starts its commands again with this checkout's scheduling, and prints totals
   go run ./tools/reports hooks                        keeps reports out of the commits and pushes of this clone`
 
