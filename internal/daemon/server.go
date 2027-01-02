@@ -58,6 +58,7 @@ type server struct {
 	log         chan state.Run
 	recent      []state.Past
 	machine     machine
+	booted      time.Time
 	turns       sched.Turns
 	trees       mac.Trees
 	next        time.Time
@@ -95,6 +96,10 @@ func Run(root string, idle time.Duration) error {
 		}
 	}()
 	s.machine.CPUs, s.machine.RAM, err = mac.Capacity()
+	if err != nil {
+		return err
+	}
+	s.booted, err = mac.Booted()
 	if err != nil {
 		return err
 	}
@@ -372,6 +377,7 @@ func (s *server) arrive(pid int, project int64, now time.Time, members map[mac.I
 	}
 	k := s.history.identify(project, p.Dir, p.Argv)
 	j := &job{keys: k, sent: now}
+	j.Keys = k
 	j.PID, j.ProcessStart = pid, p.Start
 	j.Session = session(p)
 	j.Submitted, j.Place = now, now
@@ -387,19 +393,15 @@ func (s *server) arrive(pid int, project int64, now time.Time, members map[mac.I
 	}
 	j.notice = j.Submitted.Add(time.Second)
 	j.Command, j.Folder = display(p.Argv), p.Dir
-	words := strings.Fields(j.Command)
-	j.external = caller.External(words[0])
+	j.external = caller.External(strings.Fields(j.Command)[0])
 	j.delegate()
-	j.log.Family = caller.Family(words)
-	if j.log.Family == "" {
-		j.log.Family = words[0]
-	}
+	j.log.Family = caller.FamilyOf(j.Command)
 	for _, other := range s.jobs {
 		if other.PID != pid && other.Waiting() && other.Session == j.Session && other.keys.Folder == k.Folder {
 			j.log.Copy = true
 		}
 	}
-	j.log.First = strings.HasPrefix(k.Command, "first/")
+	j.log.First = k.First()
 	j.Agent = state.AgentOf(p.Env)
 	s.expect(j, now)
 	s.jobs[pid] = j

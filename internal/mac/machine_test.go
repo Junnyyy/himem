@@ -11,6 +11,17 @@ import (
 	"github.com/Junnyyy/himem/internal/mac"
 )
 
+func TestBooted(t *testing.T) {
+	at, err := mac.Booted()
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, err := exec.Command("/usr/sbin/sysctl", "-n", "kern.boottime").Output()
+	if want := fmt.Sprintf("sec = %d,", at.Unix()); err != nil || !strings.Contains(string(out), want) {
+		t.Errorf("no %q in %q, %v", want, out, err)
+	}
+}
+
 func TestCapacityMatchesSysctl(t *testing.T) {
 	cpus, ram, err := mac.Capacity()
 	if err != nil {

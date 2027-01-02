@@ -353,8 +353,12 @@ func lost(l *lab) {
 	running, _ := l.block()
 	waiting := l.cmd("make", "after")
 	l.launch(waiting)
-	l.queued(waiting.Process.Pid)
+	arrived := l.queued(waiting.Process.Pid).Submitted
 	must(l.t, waiting.Process.Signal(unix.SIGSTOP))
+	eventually(l.t, "a sample of the running command", func() bool {
+		now := l.state()
+		return now.Updated.After(arrived) && slices.ContainsFunc(now.Jobs, func(j state.Job) bool { return j.Highest > 0 })
+	})
 	seen := l.state().Updated
 	must(l.t, l.daemon.Process.Kill())
 	l.daemon.Wait()

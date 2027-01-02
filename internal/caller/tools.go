@@ -1,6 +1,7 @@
 package caller
 
 import (
+	"cmp"
 	"maps"
 	"path/filepath"
 	"slices"
@@ -83,6 +84,11 @@ func Words() []string {
 func Family(argv []string) string {
 	family, _ := classify(argv)
 	return family
+}
+
+func FamilyOf(command string) string {
+	name, _, _ := strings.Cut(command, " ")
+	return cmp.Or(Family(strings.Fields(command)), name)
 }
 
 // Serves reports whether a command is a server that soon reaches its usual memory. A script name does

@@ -6,6 +6,7 @@ import (
 	"math"
 	"os"
 	"sync"
+	"time"
 	"unsafe"
 
 	"golang.org/x/sys/unix"
@@ -23,6 +24,14 @@ func Capacity() (cpus int, ram sched.Bytes, err error) {
 		return 0, 0, fmt.Errorf("read hw.memsize: %w", err)
 	}
 	return int(n), sched.Bytes(memory), nil
+}
+
+func Booted() (time.Time, error) {
+	at, err := unix.SysctlTimeval("kern.boottime")
+	if err != nil {
+		return time.Time{}, fmt.Errorf("read kern.boottime: %w", err)
+	}
+	return time.Unix(at.Unix()), nil
 }
 
 const (

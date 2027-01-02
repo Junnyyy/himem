@@ -33,6 +33,14 @@ When a launch stalls while opening a file, a macOS process table query can wait 
 
 The kernel can still delay a read of a particular process later in `exec`. A job, a child, or an ancestor the daemon checks for the session can still hold up scheduling. The separate app scan in `status` and `top` can wait on any process it inspects.
 
+A daemon that starts after a crash [logs the other jobs as lost](../internal/daemon/log.go). `state.json` holds what himem knew when it last looked, so the log entry has the wait, the estimate, the highest memory, and the run time up to then. The exit status is unknown. If the original process ended while himem still watched its children, its exit status is lost too.
+
+The daemon writes these entries before it replaces `state.json`. If it stops in between, the next daemon finds the same jobs again and skips those that `runs.jsonl` already holds. It compares the process ID and the time of submission. This is the only time the daemon waits for `runs.jsonl`. With 2,000 entries it took about 50 ms on a busy Mac with 18 cores.
+
+himem compares the last update with `kern.boottime` to tell whether the Mac restarted in between. A crash, a power failure, and a normal restart look the same. macOS [moves that time](https://github.com/apple-oss-distributions/xnu/blob/xnu-12377.121.6/osfmk/kern/clock.c#L767) when someone sets the clock. If the clock jumps ahead by more than the time the Mac had been running, himem reports a restart that didn't happen.
+
+himem replaces `state.json` without `fsync`, because that would make each scheduling decision wait for the disk. After a power failure or a kernel panic the file can therefore be older than the last update, empty, or damaged. An older file can name commands that had already ended, and can miss the newest ones. From an empty or damaged file himem logs nothing.
+
 ## Admission
 
 [Decide](../internal/sched/decide.go) runs when a command arrives or exits and when the daemon samples the Mac. It works from one snapshot. Memory already in use by apps and commands outside the queue reduces the space available for new work.
@@ -122,7 +130,7 @@ himem doesn't guess from other projects. With 8 GB of apps and [a new project ev
 A clean run normally exits with status zero. The following cases need different treatment.
 
 - **Failed builds.** A failure can raise an estimate but can't lower it. With no clean history, a failure must last at least 30 seconds to count. A short failure may have done no work.
-- **Missing samples.** After a daemon restart, a missed sample or a final sample that is too old, a run counts like a failed one. macOS keeps each process's highest footprint, so the run can still raise an estimate. A clean run too short to sample counts as `RAM / 64`.
+- **Missing samples.** After a daemon restart, a missed sample or a final sample that is too old, a run counts like a failed one. macOS keeps each process's highest footprint, so the run can still raise an estimate. A [lost command](#crashes-cancellation-and-child-processes) can also raise one, so that himem remembers a command that filled the memory before a crash. It teaches no duration, and the next run in its folder still counts as a first run. A clean run too short to sample counts as `RAM / 64`.
 - **Servers.** A settled `next start` that ends on `SIGHUP`, `SIGINT`, or `SIGTERM` teaches himem its memory use. Its stop time tells us nothing about how long another server will run. himem learns no duration, family cost, or external memory use from it. A development server can compile much later, and an npm script can run anything, so a stopped run of either counts as a failure.
 - **Work in another process.** A drop in free memory beyond the growth of tracked processes can reflect work in Docker. himem uses the smallest unexplained drop in the last three runs so that opening an app once has little effect. The extra allowance can't raise the estimate above the unknown command's memory allowance. Each comparison uses the same file cache calculation even when pressure changes.
 

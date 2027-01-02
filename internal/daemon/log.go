@@ -29,7 +29,7 @@ func (j *job) logReading(r mac.Reading) {
 
 func (s *server) record(j *job, now time.Time, run sched.Run) {
 	row := j.log
-	row.Build = state.Build()
+	row.Build, row.PID = state.Build(), j.PID
 	row.Submitted, row.Agent, row.Session, row.Command = j.Submitted, j.Agent, j.Session, j.Command
 	row.Exit = j.exit
 	row.Unscheduled = j.unscheduled
@@ -47,6 +47,37 @@ func (s *server) record(j *job, now time.Time, run sched.Run) {
 	case s.log <- row:
 	default:
 	}
+}
+
+// recordLost writes before the next state replaces the one that names these runs. It can repeat after a crash at
+// any point, because raising an estimate twice changes nothing and the log tells which runs it holds.
+func (s *server) recordLost(saved state.State, lost []state.Job, now time.Time) {
+	path := s.root + "/runs.jsonl"
+	data, _ := readRuns(path)
+	logged := map[state.RunID]bool{}
+	for line := range bytes.Lines(data) {
+		var r state.Run
+		if json.Unmarshal(line, &r) == nil {
+			logged[r.ID()] = true
+		}
+	}
+	rows := make(chan state.Run, len(lost))
+	for _, j := range lost {
+		run := saved.Lose(j, s.booted)
+		if logged[run.ID()] {
+			continue
+		}
+		if !j.Waiting() && !run.Unscheduled && j.Keys.Command != "" {
+			s.history.Raise(j.Keys, run.Run, s.machine.Machine, now)
+			s.saveHistory = true
+		}
+		rows <- run
+	}
+	close(rows)
+	if s.saveHistory {
+		s.saveHistory = replace(s.root+"/history.json", s.history) != nil
+	}
+	writeRuns(path, rows)
 }
 
 const keepRuns = 2000
@@ -81,28 +112,31 @@ func writeRuns(path string, rows <-chan state.Run) {
 	}
 }
 
-func trim(path string) int {
+func readRuns(path string) (data []byte, size int64) {
 	f, err := os.OpenFile(path, os.O_RDONLY|unix.O_NONBLOCK|unix.O_NOFOLLOW, 0)
 	if err != nil {
-		return 0
+		return nil, 0
 	}
 	defer f.Close()
 	st, err := f.Stat()
 	if err != nil || !st.Mode().IsRegular() {
-		return 0
+		return nil, 0
 	}
-	size := min(st.Size(), 4<<20)
-	buf := make([]byte, size)
-	if _, err := f.ReadAt(buf, st.Size()-size); err != nil {
-		return 0
+	buf := make([]byte, min(st.Size(), 4<<20))
+	if _, err := f.ReadAt(buf, st.Size()-int64(len(buf))); err != nil {
+		return nil, 0
 	}
-	data := buf[:bytes.LastIndexByte(buf, '\n')+1]
+	return buf[:bytes.LastIndexByte(buf, '\n')+1], st.Size()
+}
+
+func trim(path string) int {
+	data, size := readRuns(path)
 	count := bytes.Count(data, []byte{'\n'})
 	for count > keepRuns {
 		data = data[bytes.IndexByte(data, '\n')+1:]
 		count--
 	}
-	if int64(len(data)) != st.Size() {
+	if int64(len(data)) != size {
 		writeAtomic(path, data)
 	}
 	return count

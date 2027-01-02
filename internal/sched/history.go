@@ -29,6 +29,8 @@ func KeysOf(first bool, command, family string) Keys {
 	return Keys{Command: class + command, Family: class + "family/" + family}
 }
 
+func (k Keys) First() bool { return strings.HasPrefix(k.Command, "first/") }
+
 func (h History) Estimate(k Keys, m Machine, now time.Time) Estimate {
 	return Expect(m, h.record(k.Command, now), h.record(k.Family, now), now)
 }
@@ -50,6 +52,17 @@ func otherRuns(key string) string {
 
 func (h History) Learn(k Keys, run Run, m Machine, now time.Time) {
 	h.Seen[k.Folder] = now
+	h.teach(k, run, m, now)
+}
+
+// Raise learns from a run whose end nobody saw. The folder may still need a full build, so its next run keeps
+// the estimate of a first one.
+func (h History) Raise(k Keys, run Run, m Machine, now time.Time) {
+	run.Clean, run.Served = false, false
+	h.teach(k, run, m, now)
+}
+
+func (h History) teach(k Keys, run Run, m Machine, now time.Time) {
 	taught := []string{k.Command}
 	if !run.Served {
 		taught = append(taught, k.Family)
