@@ -15,7 +15,7 @@ import (
 
 // A shell redirection opens the FIFO before launch. A posix_spawn file
 // action opens it while the child is in transit.
-const spawn = `
+const spawnHelper = `
 #include <fcntl.h>
 #include <libproc.h>
 #include <poll.h>
@@ -68,7 +68,7 @@ func holdLaunch(t *testing.T) (parent, child int) {
 	t.Helper()
 	dir := t.TempDir()
 	cc := exec.Command("/usr/bin/cc", "-x", "c", "-", "-o", dir+"/codex")
-	cc.Stdin = strings.NewReader(spawn)
+	cc.Stdin = strings.NewReader(spawnHelper)
 	cc.Stderr = os.Stderr
 	must(t, cc.Run())
 	must(t, unix.Mkfifo(dir+"/fifo", 0600))
@@ -96,6 +96,7 @@ func TestReadsDuringLaunch(t *testing.T) {
 	if p.Parent != os.Getpid() {
 		t.Fatalf("parent %d, want %d", p.Parent, os.Getpid())
 	}
+	_, _ = mac.ReadProcess(child) // it can fail, but must not wait
 	if got := outerAgent(child, os.Getpid()); got != parent {
 		t.Errorf("session agent %d, want %d", got, parent)
 	}

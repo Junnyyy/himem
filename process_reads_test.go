@@ -21,7 +21,7 @@ func TestNoWaitingProcessQueries(t *testing.T) {
 			return nil
 		}
 		src, err := os.ReadFile(path)
-		if bytes.Contains(src, []byte("kern.proc.")) || bytes.Contains(src, []byte("SysctlKinfoProc")) {
+		if bytes.Contains(src, []byte("kern.proc.")) || bytes.Contains(src, []byte(`"kern.proc"`)) || bytes.Contains(src, []byte("SysctlKinfoProc")) {
 			t.Errorf("%s: kern.proc.* can wait indefinitely for a process stuck in posix_spawn", path)
 		}
 		return err
