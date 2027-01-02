@@ -212,6 +212,7 @@ func TestShowMarksLostCommands(t *testing.T) {
 		"himem last looked at 29 Dec 15:05:00. The Mac then restarted, at 29 Dec 15:20:00.",
 		"running for 5m00s, highest 6.0 GB: cargo build\n",
 		"waiting for 4m00s: go vet\n",
+		"go vet, expected 0.0 GB, still waited after 4m0s",
 		"  2: were lost",
 		"  0: stopped by the agent",
 		"  0: ended with an error",
@@ -225,6 +226,18 @@ func TestShowMarksLostCommands(t *testing.T) {
 		if !strings.Contains(got, want) {
 			t.Errorf("no %q in\n%s", want, got)
 		}
+	}
+}
+
+func TestTheStartOfTheMacKeepsTheTestersClock(t *testing.T) {
+	text := reportText(t, made, nil, "This Mac last started on 1 January 2020, 10:00 +0000")
+	if r, err := parse([]byte(text)); err != nil || !r.Booted.IsZero() {
+		t.Error("a line of the checks is taken for the start of the Mac", r.Booted, err)
+	}
+	text = strings.Replace(text, "It is not known when this Mac last started.", "This Mac last started on 29 December 2026, 15:20 +0200", 1)
+	_, _, store, name := added(t, text)
+	if got := shown(t, store, name, ""); !strings.Contains(got, "The Mac last started: 29 Dec 2026 15:20.\n") {
+		t.Error(got)
 	}
 }
 
