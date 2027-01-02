@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/Junnyyy/himem/internal/state"
+	"github.com/Junnyyy/himem/internal/top"
 	"github.com/Junnyyy/himem/internal/words"
 )
 
@@ -28,7 +29,7 @@ const usage = `use one of these:
   go run ./tools/reports hooks                        keeps reports out of the commits and pushes of this clone`
 
 type Report struct {
-	Made              time.Time
+	Made, Booted      time.Time
 	Himem, Mac, MacOS string
 	Cores             int
 	GB                float64
@@ -189,13 +190,17 @@ func parse(text []byte) (Report, error) {
 	if r.Made, err = time.Parse("2 January 2006, 15:04", strings.TrimSpace(made)); err != nil {
 		return r, bad
 	}
-	line, _, _ := strings.Cut(rest, "\n")
+	line, next, _ := strings.Cut(rest, "\n")
 	if m := machineLine.FindStringSubmatch(line); m != nil {
 		r.Himem, r.Mac, r.MacOS = m[1], m[2], m[5]
 		r.Cores, _ = strconv.Atoi(m[3])
 		if gb, err := strconv.ParseFloat(m[4], 64); err == nil {
 			r.GB = gb
 		}
+	}
+	next, _, _ = strings.Cut(next, "\n")
+	if started, found := strings.CutPrefix(next, top.StartedLine); found {
+		r.Booted, _ = time.Parse(top.StartedLayout, started)
 	}
 	_, checks, _ := strings.Cut(rest, "\nINSTALLATION\n")
 	checks, now, _ := strings.Cut(checks, "\nSTATE\n")

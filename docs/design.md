@@ -33,6 +33,14 @@ When a launch stalls while opening a file, a macOS process table query can wait 
 
 The kernel can still delay a read of a particular process later in `exec`. A job, a child, or an ancestor the daemon checks for the session can still hold up scheduling. The separate app scan in `status` and `top` can wait on any process it inspects.
 
+A daemon that starts after a crash [logs the other jobs as lost](../internal/daemon/log.go). `state.json` holds what himem knew when it last looked, so the log entry has the wait, the estimate, the highest memory, and the run time up to then. The exit status is unknown. If the original process ended while himem still watched its children, its exit status is lost too.
+
+The daemon writes these entries before it replaces `state.json`. If it stops in between, the next daemon finds the same jobs again and skips those that `runs.jsonl` already holds. It compares the process ID and the time of submission. If it can't write the log or the history, it starts anyway and that evidence is lost. This is the only time the daemon waits for `runs.jsonl`. With 2,000 entries it took about 50 ms on a busy Mac with 18 cores.
+
+himem compares the last update with `kern.boottime` to tell whether the Mac restarted in between. A crash, a power failure, and a normal restart look the same. macOS [moves that time](https://github.com/apple-oss-distributions/xnu/blob/xnu-12377.121.6/osfmk/kern/clock.c#L767) when someone sets the clock. If the clock jumps ahead by more than the time the Mac had been running, himem reports a restart that didn't happen.
+
+himem replaces `state.json` without `fsync`, because that would make each scheduling decision wait for the disk. After a power failure or a kernel panic the file can therefore be older than the last update, empty, or damaged. An older file can name commands that had already ended, and can miss the newest ones. From an empty or damaged file himem logs nothing. The report then shows only when the Mac last started.
+
 ## Admission
 
 [Decide](../internal/sched/decide.go) runs when a command arrives or exits and when the daemon samples the Mac. It works from one snapshot. Memory already in use by apps and commands outside the queue reduces the space available for new work.
@@ -122,7 +130,7 @@ himem doesn't guess from other projects. With 8 GB of apps and [a new project ev
 A clean run normally exits with status zero. The following cases need different treatment.
 
 - **Failed builds.** A failure can raise an estimate but can't lower it. With no clean history, a failure must last at least 30 seconds to count. A short failure may have done no work.
-- **Missing samples.** After a daemon restart, a missed sample or a final sample that is too old, a run counts like a failed one. macOS keeps each process's highest footprint, so the run can still raise an estimate. A clean run too short to sample counts as `RAM / 64`.
+- **Missing samples.** After a daemon restart, a missed sample or a final sample that is too old, a run counts like a failed one. macOS keeps each process's highest footprint, so the run can still raise an estimate. A [lost command](#crashes-cancellation-and-child-processes) can also raise one, so that himem remembers a command that filled the memory before a crash. It teaches no duration, and the next run in its folder still counts as a first run. Its memory counts from the last look, so it expires 30 days after that. A clean run too short to sample counts as `RAM / 64`.
 - **Servers.** A settled `next start` that ends on `SIGHUP`, `SIGINT`, or `SIGTERM` teaches himem its memory use. Its stop time tells us nothing about how long another server will run. himem learns no duration, family cost, or external memory use from it. A development server can compile much later, and an npm script can run anything, so a stopped run of either counts as a failure.
 - **Work in another process.** A drop in free memory beyond the growth of tracked processes can reflect work in Docker. himem uses the smallest unexplained drop in the last three runs so that opening an app once has little effect. The extra allowance can't raise the estimate above the unknown command's memory allowance. Each comparison uses the same file cache calculation even when pressure changes.
 
@@ -185,13 +193,17 @@ An entry also keeps the [compressor's share](#pressure-heat-and-priority) of mem
 
 An entry also lists the elapsed time and the CPU time at which the command's memory had grown by half again, and at its last growth of 5%. himem merges smaller steps, so the entry of a long run stays small. These steps show whether a command peaks at the same point in each run, and whether its memory climbs or jumps. himem doesn't use them to schedule.
 
+An entry also has the process ID of the command. An entry with `Lost` stands for a command that himem [didn't see end](#crashes-cancellation-and-child-processes). It holds the time of the last look and the time the Mac last started. `Stopped` in such an entry means that the command was still waiting. The summary lists these commands under the time of that last look. It says whether the Mac restarted afterwards or himem wasn't running. They don't count as failures, as cancellations, as below estimate, or in the median run time.
+
+The daemon starts only with the next heavy command. If you run `himem report` before that, the report finds the lost commands in `state.json` itself. It lists them as the daemon would and leaves them out of `STATE`. While a daemon runs, the report leaves a command that ended to the daemon, unless the Mac restarted since the last update.
+
 The summary separates cancellations, duplicate submissions, and signals that commonly stop servers from failures. A command counts as far below estimate if it used less than half its estimate and at least 1 GiB less. The report flags cases where other processes could explain the difference. An incomplete observation can't establish that a job used less than expected.
 
 The [beta guide](../BETA.md#send-feedback) lists what testers share. A plain command argument can contain a password. Maintainers use `go run ./tools/reports add FILE` without opening the original. The tool leaves the original intact and saves a filtered copy under `~/himem-reports`.
 
 - The [filter](../tools/reports/scrub.go) keeps numbers and known words. It replaces other words with consistent labels such as `word3`. The filter splits command words only at spaces and colons. It treats a hyphenated password as one word even if part of it is a tool name.
 - Text fields without a rule stay empty. All timestamps use one fixed offset before the tool removes the time zone. Durations stay correct across daylight saving changes.
-- `go run ./tools/reports show NAME` lists failed checks and the five longest waits alongside concurrent work. Add a time such as `"29 Dec 15:00"` to see commands within 15 minutes of it. `ELSEWHERE` is the largest fall in free memory that the growth of himem's own commands can't explain. A dash means unknown, usually because the version that logged the run didn't record that value.
+- `go run ./tools/reports show NAME` lists failed checks and the five longest waits alongside concurrent work. Add a time such as `"29 Dec 15:00"` to see commands within 15 minutes of it. `ELSEWHERE` is the largest fall in free memory that the growth of himem's own commands can't explain. A dash means unknown, usually because the version that logged the run didn't record that value. `lost` under `EXIT` marks a command that himem didn't see end.
 - `go run ./tools/reports show NAME hours` prints totals for each hour and for each version of himem that logged a command. A tester can update himem in the middle of a report, so check which version logged a wait. The view also lists each run of 20 minutes or more with the number of commands that waited meanwhile. It names no command.
 - `go run ./tools/reports show NAME replay` prints [totals of a replay](#replaying-a-report).
 
@@ -203,6 +215,7 @@ A [replay](../tools/reports/replay.go) starts a report's commands again in simul
 
 - **Arrivals.** An agent submits a command after an earlier one ends. Each command follows the one of its session that had ended last. Logs of older versions have no session, so there each kind of agent counts as one. Replaying at the logged times instead would let waiting commands pile up that the agent would never have submitted together.
 - **Estimates.** The filter leaves only the first words of a command, but each logged estimate repeats the exact run times of the command's last runs. Those times tell apart commands that share their first words. The history starts empty and learns as commands end. All projects share one history for each family, so a replay can know more about a command in a new project than himem did. It can't test a guess from other projects.
+- **Lost commands.** A command that ran when himem last looked runs for as long as himem saw it and teaches the replay nothing. One that waited is left out.
 - **Memory of apps.** At each logged start, free memory plus what running commands held gives the memory that commands could use. The lowest free memory of each run corrects this between starts. Under a warning, free memory leaves out the file cache and stops falling, so such a reading can only lower the result.
 - **Memory of a command.** If the log says [when memory grew](#what-happens-to-a-report), the replay holds each step until the next one. That can be a third too low just before a step. Older versions logged only the peak. For those runs, one table assumes even growth over half of the run and the other a late jump, as in a link step. A change should win in both.
 - **Memory held back in vain.** One row adds up the part of each claim that the command never used while another one waited. It measures what a better estimate or an earlier release could free. Memory used in Docker counts as unused. Dropping every claim would bring it to zero, so read it beside the overlap rows.

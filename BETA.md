@@ -14,7 +14,7 @@ Queued commands start automatically. A new command may wait longer the first tim
 
 ## Send feedback
 
-himem keeps about 2,000 recent commands on your Mac. Send a report sooner if your Mac slows down, gets hot, or runs out of memory. Also report long waits, retries, or a command that works only when you bypass the queue with `HIMEM=off`.
+himem keeps about 2,000 recent commands on your Mac. Send a report sooner if your Mac slows down, gets hot, runs out of memory, or restarts by itself. After a restart, the report lists the commands that were running or waiting when himem last looked. Also report long waits, retries, or a command that works only when you bypass the queue with `HIMEM=off`.
 
 1. Save the report and show it in Finder. If your shell starts slowly, this can take a minute.
 
@@ -36,7 +36,7 @@ himem prints a plain text report. It never uploads it.
 |---|---|
 | The tool and leading arguments, which can name projects or scripts | Flags, URLs, and arguments after them |
 | The agent, its session number, process ID, times, wait reason, memory use, and exit status | Command output, source code, and the working directory field |
-| Mac model, memory, macOS version, and installation checks that name settings files | Settings file contents, apart from a setting name in an error |
+| Mac model, memory, macOS version, when the Mac last started, and installation checks that name settings files | Settings file contents, apart from a setting name in an error |
 
 We use a [filtered copy](docs/design.md#what-happens-to-a-report) for analysis. The original keeps the words you sent until we delete it. Both files stay out of Git.
 

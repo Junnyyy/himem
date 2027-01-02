@@ -72,11 +72,13 @@ func see(s state.State, now time.Time) view {
 		return view{State: s}
 	}
 	all := len(s.Jobs)
-	s.Jobs = slices.DeleteFunc(slices.Clone(s.Jobs), func(j state.Job) bool {
-		u, err := mac.ReadUsage(j.PID)
-		return err != nil || u.Start != j.ProcessStart
-	})
+	s.Jobs = slices.DeleteFunc(slices.Clone(s.Jobs), processEnded)
 	return view{State: s, ended: all - len(s.Jobs)}
+}
+
+func processEnded(j state.Job) bool {
+	u, err := mac.ReadUsage(j.PID)
+	return err != nil || u.Start != j.ProcessStart
 }
 
 func observe(dir string) (state.State, error) {

@@ -9,7 +9,7 @@
 | [Install](install.md) | Installation, diagnosis, repair, and removal |
 | [Status](status.md) | Text and JSON snapshots |
 | [Top](top.md) | Live updates, help, and terminal restoration |
-| [Report](report.md) | Diagnostics, wait and start reasons, and private data |
+| [Report](report.md) | Diagnostics, wait and start reasons, lost commands, and private data |
 
 Record the feature, sub-feature IDs, and run numbers. If an entry point is unavailable, report the command and what was missing. Check each entry point separately.
 

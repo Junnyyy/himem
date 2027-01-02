@@ -137,6 +137,9 @@ func testersClock(r Report) *time.Location {
 			latest = run.Submitted
 		}
 	}
+	if latest.IsZero() {
+		latest = r.Booted
+	}
 	_, offset := latest.Zone()
 	return time.FixedZone("", offset)
 }

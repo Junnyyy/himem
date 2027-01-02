@@ -356,9 +356,14 @@ func (s *server) restore() {
 	}
 	s.recent = saved.Recent[:min(20, len(saved.Recent))]
 	now := time.Now()
+	var lost []state.Job
 	for _, old := range saved.Jobs {
 		u, err := mac.ReadUsage(old.PID)
-		if err != nil || u.Start != old.ProcessStart || old.PID <= 1 || mac.Watch(s.kq, old.PID) != nil {
+		if err != nil || u.Start != old.ProcessStart || old.PID <= 1 {
+			lost = append(lost, old)
+			continue
+		}
+		if mac.Watch(s.kq, old.PID) != nil {
 			continue
 		}
 		// A clock change can put the last progress timestamp in the future.
@@ -372,12 +377,15 @@ func (s *server) restore() {
 		j.samples.late(&j.Job, now, saved.Updated)
 		j.samples.restart(&j.Job, now)
 		j.log.Estimate = j.Estimate
-		j.log.Family, _, _ = strings.Cut(j.Command, " ")
+		j.log.Family = j.Family
 		j.samples.growthBase = old.Highest
 		if old.Unscheduled() {
 			j.unscheduled, j.external = true, false
 		}
 		j.delegate()
 		s.jobs[j.PID] = j
+	}
+	if len(lost) > 0 {
+		s.recordLost(saved, lost, now)
 	}
 }

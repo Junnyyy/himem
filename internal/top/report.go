@@ -20,6 +20,7 @@ import (
 
 	"golang.org/x/sys/unix"
 
+	"github.com/Junnyyy/himem/internal/caller"
 	"github.com/Junnyyy/himem/internal/mac"
 	"github.com/Junnyyy/himem/internal/sched"
 	"github.com/Junnyyy/himem/internal/state"
@@ -30,12 +31,22 @@ func Report(out io.Writer, m Mac, dir, home, checks string) error {
 	var b bytes.Buffer
 	now := time.Now()
 	fmt.Fprintf(&b, "himem report, %s\n", now.Format("2 January 2006, 15:04"))
-	fmt.Fprintf(&b, "himem %s on %s\n\n", state.Build(), m)
+	fmt.Fprintf(&b, "himem %s on %s\n", state.Build(), m)
+	b.WriteString(m.started() + "\n\n")
 	b.WriteString("It holds the first words of each command, which can name projects and scripts.\n" +
 		"A secret that someone typed as a plain word is among them, so read the commands before you send this.\n" +
 		"It holds no flags, no URLs, no output, and no folder that a command ran in.\n")
 
+	s, stateErr := observe(dir)
 	runs, lines, bad, err := history(dir)
+	lost := takeLost(&s, runs, m.Booted, caller.DaemonRuns(dir))
+	for _, r := range lost {
+		line, err := json.Marshal(r)
+		if err != nil {
+			return err
+		}
+		runs, lines = append(runs, r), append(lines, line)
+	}
 	b.WriteString("\nSUMMARY\n")
 	switch {
 	case err != nil:
@@ -52,11 +63,11 @@ func Report(out io.Writer, m Mac, dir, home, checks string) error {
 	b.WriteString("\nINSTALLATION\n" + strings.TrimRight(checks, "\n") + "\n")
 
 	b.WriteString("\nSTATE\n")
-	if s, err := observe(dir); err != nil {
-		b.WriteString(err.Error() + "\n")
+	if stateErr != nil {
+		b.WriteString(stateErr.Error() + "\n")
 	} else {
 		for i := range s.Jobs {
-			s.Jobs[i].Folder = ""
+			s.Jobs[i].Folder, s.Jobs[i].Keys = "", sched.Keys{}
 		}
 		for i := range s.Recent {
 			s.Recent[i].Folder = ""
@@ -91,17 +102,50 @@ type Mac struct {
 	Model, System string
 	CPUs          int
 	RAM           sched.Bytes
+	Booted        time.Time
 }
 
 func ThisMac() (m Mac) {
 	m.Model, _ = unix.Sysctl("hw.model")
 	m.System, _ = unix.Sysctl("kern.osproductversion")
 	m.CPUs, m.RAM, _ = mac.Capacity()
+	m.Booted, _ = mac.Booted()
 	return m
 }
 
 func (m Mac) String() string {
 	return fmt.Sprintf("%s, %d cores, %s GB, macOS %s", m.Model, m.CPUs, gb(m.RAM), m.System)
+}
+
+const (
+	StartedLine   = "This Mac last started on "
+	StartedLayout = "2 January 2006, 15:04 -0700"
+)
+
+func (m Mac) started() string {
+	if m.Booted.IsZero() {
+		return "It is not known when this Mac last started."
+	}
+	return StartedLine + m.Booted.Format(StartedLayout)
+}
+
+func takeLost(s *state.State, runs []state.Run, booted time.Time, daemonRuns bool) (lost []state.Run) {
+	logged := map[state.RunID]bool{}
+	for _, r := range runs {
+		logged[r.ID()] = true
+	}
+	s.Jobs = slices.DeleteFunc(s.Jobs, func(j state.Job) bool {
+		run := s.Lose(j, booted)
+		if logged[run.ID()] {
+			return true
+		}
+		if daemonRuns && !run.Lost.Restarted() || !processEnded(j) {
+			return false
+		}
+		lost = append(lost, run)
+		return true
+	})
+	return lost
 }
 
 func history(dir string) (runs []state.Run, lines [][]byte, bad int, err error) {
@@ -171,12 +215,15 @@ func summary(b io.Writer, runs []state.Run, build string) {
 		tally(b, starts, words.Started)
 	}
 
+	lostRuns(b, runs)
+
 	fmt.Fprintln(b, "How many of the commands:")
 	for _, line := range []struct {
 		what string
 		is   func(state.Run) bool
 	}{
-		{"stopped by the agent or by a person while they waited", func(r state.Run) bool { return r.Stopped }},
+		{"stopped by the agent or by a person while they waited", func(r state.Run) bool { return r.Stopped && r.Lost == nil }},
+		{"were lost: himem did not see them end", func(r state.Run) bool { return r.Lost != nil }},
 		{"second copies of a command that was still waiting", func(r state.Run) bool { return r.Copy }},
 		{"seen by himem, but ran unscheduled", func(r state.Run) bool { return r.Unscheduled }},
 		{"ended with an error or a crash, or were killed", func(r state.Run) bool { return !r.Stopped && r.Exit > 0 && !state.ToldToEnd(r.Exit) }},
@@ -196,6 +243,43 @@ func summary(b io.Writer, runs []state.Run, build string) {
 		fmt.Fprintf(b, "  %d: %s\n", count(line.is), line.what)
 	}
 	fmt.Fprintln(b, "A command that ran while himem did not answer is not counted anywhere. It said so when it started.")
+}
+
+func lostRuns(b io.Writer, runs []state.Run) {
+	lost := slices.DeleteFunc(slices.Clone(runs), func(r state.Run) bool { return r.Lost == nil })
+	if len(lost) == 0 {
+		return
+	}
+	slices.SortStableFunc(lost, func(x, y state.Run) int {
+		return cmp.Or(x.Lost.Seen.Compare(y.Lost.Seen), cmp.Compare(sinceThen(*x.Lost), sinceThen(*y.Lost)), cmp.Compare(y.Peak, x.Peak))
+	})
+	fmt.Fprintln(b, "himem did not see these commands end. Times and memory are from when it last looked:")
+	heading := ""
+	for _, r := range lost {
+		if h := fmt.Sprintf("  himem last looked at %s. %s\n", r.Lost.Seen.Format("2 Jan 15:04:05"), sinceThen(*r.Lost)); h != heading {
+			heading = h
+			fmt.Fprint(b, heading)
+		}
+		if r.Stopped {
+			fmt.Fprintf(b, "    waiting for %s: %s\n", span(r.Wait), words.Name(r.Command))
+			continue
+		}
+		highest := "highest not measured"
+		if r.Peak > 0 {
+			highest = "highest " + gb(r.Peak) + " GB"
+		}
+		fmt.Fprintf(b, "    running for %s, %s: %s\n", span(r.Duration), highest, words.Name(r.Command))
+	}
+}
+
+func sinceThen(l state.Lost) string {
+	switch {
+	case l.Booted.IsZero():
+		return "It is not known whether the Mac restarted after that."
+	case l.Restarted():
+		return "The Mac then restarted, at " + l.Booted.Format("2 Jan 15:04:05") + ". That can be a crash or a normal restart."
+	}
+	return "The Mac did not restart, but himem wasn't running when they ended."
 }
 
 func tally(b io.Writer, reasons map[sched.Reason]int, text func(sched.Reason) string) {
@@ -242,7 +326,7 @@ func commands(out io.Writer, runs []state.Run) {
 		var seen, far int
 		for _, r := range byName[name] {
 			waits = append(waits, r.Wait)
-			if !r.Stopped {
+			if !r.Stopped && r.Lost == nil {
 				durations = append(durations, r.Duration)
 			}
 			peak = max(peak, r.Peak)
@@ -257,12 +341,20 @@ func commands(out io.Writer, runs []state.Run) {
 				far++
 			}
 		}
+		ran := "-"
+		if len(durations) > 0 {
+			ran = span(median(durations))
+		}
+		highest := "-"
+		if peak > 0 {
+			highest = gb(peak)
+		}
 		overText, underText, farText := "-", "-", "-"
 		if seen > 0 {
 			overText, underText, farText = gb(mostOver), gb(mostUnder), strconv.Itoa(far)
 		}
 		fmt.Fprintf(w, "%d\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n", len(waits), span(median(waits)), span(slices.Max(waits)),
-			span(median(durations)), gb(peak), overText, underText, farText, words.Name(name))
+			ran, highest, overText, underText, farText, words.Name(name))
 	}
 	w.Flush()
 }

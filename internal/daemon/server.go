@@ -1,6 +1,7 @@
 package daemon
 
 import (
+	"cmp"
 	"errors"
 	"os"
 	"strconv"
@@ -58,6 +59,7 @@ type server struct {
 	log         chan state.Run
 	recent      []state.Past
 	machine     machine
+	booted      time.Time
 	turns       sched.Turns
 	trees       mac.Trees
 	next        time.Time
@@ -98,6 +100,7 @@ func Run(root string, idle time.Duration) error {
 	if err != nil {
 		return err
 	}
+	s.booted, _ = mac.Booted() // the report says that the time is unknown
 	stop, err := watchBell(kq, root+"/bell")
 	if err != nil {
 		return err
@@ -372,6 +375,7 @@ func (s *server) arrive(pid int, project int64, now time.Time, members map[mac.I
 	}
 	k := s.history.identify(project, p.Dir, p.Argv)
 	j := &job{keys: k, sent: now}
+	j.Keys = k
 	j.PID, j.ProcessStart = pid, p.Start
 	j.Session = session(p)
 	j.Submitted, j.Place = now, now
@@ -390,16 +394,14 @@ func (s *server) arrive(pid int, project int64, now time.Time, members map[mac.I
 	words := strings.Fields(j.Command)
 	j.external = caller.External(words[0])
 	j.delegate()
-	j.log.Family = caller.Family(words)
-	if j.log.Family == "" {
-		j.log.Family = words[0]
-	}
+	j.Family = cmp.Or(caller.Family(words), words[0])
+	j.log.Family = j.Family
 	for _, other := range s.jobs {
 		if other.PID != pid && other.Waiting() && other.Session == j.Session && other.keys.Folder == k.Folder {
 			j.log.Copy = true
 		}
 	}
-	j.log.First = strings.HasPrefix(k.Command, "first/")
+	j.log.First = k.First()
 	j.Agent = state.AgentOf(p.Env)
 	s.expect(j, now)
 	s.jobs[pid] = j

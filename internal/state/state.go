@@ -52,6 +52,7 @@ func ToldToEnd(exit int) bool {
 
 type Run struct {
 	Build           string
+	PID             int
 	Submitted       time.Time
 	Agent, Session  string
 	Command, Family string
@@ -75,7 +76,19 @@ type Run struct {
 	Slowed                  bool
 	Incomplete, Unscheduled bool
 	Growth                  []Growth
+	Lost                    *Lost `json:",omitempty"`
 }
+
+type Lost struct{ Seen, Booted time.Time }
+
+func (l Lost) Restarted() bool { return l.Booted.After(l.Seen) }
+
+type RunID struct {
+	PID       int
+	Submitted int64
+}
+
+func (r Run) ID() RunID { return RunID{r.PID, r.Submitted.UnixNano()} }
 
 type Growth struct {
 	After, CPU time.Duration
@@ -92,10 +105,33 @@ type Job struct {
 	Cores        float64
 	Slowed       bool
 	Decision     sched.Decision
+	Keys         sched.Keys
+	Family       string
 }
 
 func (j Job) Unscheduled() bool {
 	return !j.Waiting() && j.Estimate.Memory == 0 && !j.Decision.Start
+}
+
+func (s State) SoFar(j Job) Run {
+	r := Run{
+		PID: j.PID, Submitted: j.Submitted, Agent: j.Agent, Session: j.Session, Command: j.Command, Family: j.Family,
+		First: j.Keys.First(), Estimate: j.Estimate, Pressure: s.Pressure, Thermal: s.Thermal, Slowed: j.Slowed, Exit: -1,
+	}
+	if j.Waiting() {
+		r.Stopped, r.Wait, r.Reason = true, s.Updated.Sub(j.Submitted), j.Decision.Reason
+		return r
+	}
+	r.Wait, r.StartReason, r.StartRoom = j.Started.Sub(j.Submitted), j.Decision.Reason, j.Decision.Room
+	r.Run = sched.Run{Peak: j.Highest, Duration: s.Updated.Sub(j.Started)}
+	r.Incomplete, r.Unscheduled = true, j.Unscheduled()
+	return r
+}
+
+func (s State) Lose(j Job, booted time.Time) Run {
+	r := s.SoFar(j)
+	r.Build, r.Lost = Build(), &Lost{Seen: s.Updated, Booted: booted}
+	return r
 }
 
 const staleAfter = 90 * time.Second

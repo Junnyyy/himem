@@ -69,7 +69,7 @@ func TestCommands(t *testing.T) {
 	}
 	for name, check := range map[string]func(*lab){
 		"unrelated launch": unrelatedLaunch, "stopped daemon": stoppedDaemon,
-		"restart": restart, "order": order, "signals": signals, "crash": crash, "nested": nested, "orphan": orphan,
+		"restart": restart, "lost": lost, "order": order, "signals": signals, "crash": crash, "nested": nested, "orphan": orphan,
 		"pipe": pipeline, "head": head, "burst": burst, "exec": execution, "stderr": stderr, "bypass": bypass, "unchanged": unchanged, "limits": limits, "slow write": slowWrite,
 		"cancel": cancel, "retry": retried, "leftover": leftover, "delegate": delegated, "log": logged, "server": served,
 	} {
@@ -346,6 +346,50 @@ func restart(l *lab) {
 	must(l.t, w.Wait())
 	if log := l.read("log"); !strings.Contains(log, "himem: starting") || strings.Contains(log, "without scheduling") {
 		l.t.Fatal(log)
+	}
+}
+
+func lost(l *lab) {
+	running, _ := l.block()
+	waiting := l.cmd("make", "after")
+	l.launch(waiting)
+	arrived := l.queued(waiting.Process.Pid).Submitted
+	must(l.t, waiting.Process.Signal(unix.SIGSTOP))
+	eventually(l.t, "a sample of the running command", func() bool {
+		now := l.state()
+		return now.Updated.After(arrived) && slices.ContainsFunc(now.Jobs, func(j state.Job) bool { return j.Highest > 0 })
+	})
+	seen := l.state().Updated
+	must(l.t, l.daemon.Process.Kill())
+	l.daemon.Wait()
+	for _, c := range []*exec.Cmd{running, waiting} {
+		must(l.t, c.Process.Kill())
+		c.Wait()
+	}
+	l.start()
+	next := l.cmd("make", "later")
+	l.launch(next)
+	must(l.t, next.Wait())
+	l.waitFor("runs.jsonl", "later")
+
+	rows := map[string]state.Run{}
+	for line := range strings.Lines(l.read("runs.jsonl")) {
+		var r state.Run
+		must(l.t, json.Unmarshal([]byte(line), &r))
+		rows[r.Command] = r
+	}
+	if len(rows) != 3 {
+		l.t.Fatalf("the log holds %d commands, want both that himem lost and the next one: %+v", len(rows), rows)
+	}
+	ran, waited := rows["make block"], rows["make after"]
+	if ran.Exit != -1 || ran.Stopped || !ran.Incomplete || ran.Peak == 0 || ran.Duration <= 0 || ran.Submitted.Add(ran.Wait+ran.Duration).Before(seen) {
+		l.t.Errorf("the command that ran: %+v", ran)
+	}
+	if waited.Exit != -1 || !waited.Stopped || waited.Peak != 0 || waited.Duration != 0 || waited.Wait <= 0 {
+		l.t.Errorf("the command that waited: %+v", waited)
+	}
+	if now := l.state(); slices.ContainsFunc(now.Jobs, func(j state.Job) bool { return j.PID == running.Process.Pid || j.PID == waiting.Process.Pid }) {
+		l.t.Errorf("status still lists them: %+v", now.Jobs)
 	}
 }
 
