@@ -25,7 +25,7 @@ func ReadProcess(pid int, names ...string) (Process, error) {
 	if err != nil {
 		return p, err
 	}
-	info, err := unix.SysctlKinfoProc("kern.proc.pid", pid)
+	info, err := ReadProcessInfo(pid)
 	if err != nil {
 		return p, err
 	}
@@ -44,7 +44,7 @@ func ReadProcess(pid int, names ...string) (Process, error) {
 	if err != nil {
 		return Process{}, err
 	}
-	p.Parent = int(info.Eproc.Ppid)
+	p.Parent = info.Parent
 	if before.ID != p.ID {
 		return Process{}, unix.ESRCH
 	}

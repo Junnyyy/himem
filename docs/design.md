@@ -29,6 +29,10 @@ The daemon [publishes its decision](../internal/daemon/queue.go) before sending 
 
 A child of a running job starts immediately. Queuing it behind its own parent could leave both waiting forever. If a script exits while a background build still works, the reservation follows the build. Idle helpers lose it after a short grace period. A child that starts between the last sample and its parent's exit can escape observation. After a restart, only jobs with a live original process keep their reservations.
 
+When a launch stalls while opening a file, a macOS process table query can wait for that launch. The daemon [lists children](../internal/mac/trees.go) by parent PID and checks their user and start time. It also looks for children that launchd adopted since the last sample. This lets the queue keep moving while an unrelated launch waits for a file.
+
+The kernel can still delay a read of a particular process later in `exec`. A job, a child, or an ancestor the daemon checks for the session can still hold up scheduling. The separate app scan in `status` and `top` can wait on any process it inspects.
+
 ## Admission
 
 [Decide](../internal/sched/decide.go) runs when a command arrives or exits and when the daemon samples the Mac. It works from one snapshot. Memory already in use by apps and commands outside the queue reduces the space available for new work.

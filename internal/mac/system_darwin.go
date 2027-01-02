@@ -39,3 +39,7 @@ var machAbsoluteTime uintptr
 //go:cgo_import_dynamic libc_mach_vm_deallocate mach_vm_deallocate "/usr/lib/libSystem.B.dylib"
 
 var machTaskSelf, machVMDeallocate uintptr
+
+//go:cgo_import_dynamic libc_proc_listpids proc_listpids "/usr/lib/libSystem.B.dylib"
+
+var procListPIDs uintptr

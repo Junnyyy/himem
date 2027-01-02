@@ -1,10 +1,6 @@
 package mac
 
-import (
-	"os"
-
-	"golang.org/x/sys/unix"
-)
+import "os"
 
 type Trees struct {
 	previous map[int]member
@@ -15,29 +11,27 @@ type member struct {
 }
 
 func (t *Trees) Snapshot(roots []ID) (map[ID][]Usage, error) {
-	// A PID reused after the parent table was read must not inherit the old
-	// parent. ri_proc_start_abstime uses this same Mach clock.
+	// ri_proc_start_abstime uses this same Mach clock. A reused PID
+	// must not inherit a parent we saw before the new process started.
 	cutoff, _, _ := call(machAbsoluteTime, 0, 0, 0, 0, 0, 0)
-	ps, err := unix.SysctlKinfoProcSlice("kern.proc.uid", os.Geteuid())
+	uid := os.Geteuid()
+	wanted := make(map[int]ID, len(roots))
+	var queue []member
+	for _, root := range roots {
+		wanted[root.PID] = root
+		queue = append(queue, member{root, root})
+	}
+	pids, err := listPIDs(procPPIDOnly, 1, nil)
 	if err != nil {
 		return nil, err
 	}
-	children, parents := make(map[int][]int), make(map[int]int, len(ps))
-	wanted := make(map[int]ID, len(roots))
-	for _, root := range roots {
-		wanted[root.PID] = root
-	}
-	var queue []member
-	for _, p := range ps {
-		pid, parent := int(p.Proc.P_pid), int(p.Eproc.Ppid)
-		children[parent] = append(children[parent], pid)
-		parents[pid] = parent
-		if root, ok := wanted[pid]; ok {
-			queue = append(queue, member{root, root})
-		} else if parent == 1 {
-			if old, ok := t.previous[pid]; ok && wanted[old.root.PID] == old.root {
-				queue = append(queue, old)
-			}
+	for _, child := range pids {
+		pid := int(child)
+		if _, root := wanted[pid]; root {
+			continue
+		}
+		if old, ok := t.previous[pid]; ok && wanted[old.root.PID] == old.root {
+			queue = append(queue, old)
 		}
 	}
 
@@ -50,15 +44,23 @@ func (t *Trees) Snapshot(roots []ID) (map[ID][]Usage, error) {
 		if _, seen := next[pid]; seen {
 			continue
 		}
+		info, err := ReadProcessInfo(pid)
+		if err != nil || info.UID != uid {
+			continue
+		}
 		u, err := ReadUsage(pid)
 		if err != nil || u.Start >= uint64(cutoff) || (i < seeds && m.id != u.ID) {
 			continue
 		}
-		u.Parent = parents[pid]
+		u.Parent = info.Parent
 		next[pid] = member{u.ID, m.root}
 		samples[m.root] = append(samples[m.root], u)
-		for _, child := range children[pid] {
-			queue = append(queue, member{ID{PID: child}, m.root})
+		pids, err = listPIDs(procPPIDOnly, pid, pids)
+		if err != nil {
+			return nil, err
+		}
+		for _, child := range pids {
+			queue = append(queue, member{ID{PID: int(child)}, m.root})
 		}
 	}
 	t.previous = next

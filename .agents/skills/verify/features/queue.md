@@ -12,6 +12,8 @@ A queued command reports its wait on stderr, starts automatically, and returns t
 - `queue-stop` checks cancellation before launch.
 - `queue-pipe` checks a merged stdout and stderr pipe.
 - `queue-crash` checks recovery after the daemon exits.
+- `queue-launch` checks that a command gets its turn while an unrelated launch waits for a file.
+- `queue-stall` checks that a new command runs without scheduling when the daemon stops answering.
 
 ## How to get to it (user POV)
 
@@ -31,6 +33,8 @@ Run a heavy command such as `make`, `cargo test`, or `npm run build` in an agent
 10. Substitute your lab name for `NAME` before running `$LAB run person 'job=gui/$(id -u)/dev.himem.lab.NAME; launchctl print $job | grep "pid ="; launchctl kill SIGKILL $job; sleep 3; launchctl print $job | grep "pid ="; ~/.himem/bin/himem status'`. Expect a different daemon PID, five waiting commands, and `make hold` still running.
 11. Run `$LAB run person 'rm holding'`, then `$LAB wait RUN` for each started run. Each command that gave a notice should print `starting` before its own output. Check for one `ran` line per successful target and one `fail-one went wrong`. The pipe should contain only `quick-piped ran`.
 12. Run `$LAB run person '~/.himem/bin/himem status'`. Check each command's row under `FINISHED`. Expect `exit 2` for `make fail-one` and `never ran` for both `make quick-stopped` and `make quick-limit`.
+
+The lab has no command to pause a launch or the daemon. Run `go test -count=1 -run 'TestCommands/(unrelated_launch|stopped_daemon)$' ./internal/daemon` for `queue-launch` and `queue-stall`. Each test starts its own daemon. The first command should wait and then start with a notice. The second should run once with a `without scheduling` notice.
 
 ## Gotchas
 

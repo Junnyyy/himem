@@ -25,16 +25,25 @@ type Apps struct {
 }
 
 func ReadApps(excludedTrees []ID) (Apps, error) {
-	ps, err := unix.SysctlKinfoProcSlice("kern.proc.uid", os.Geteuid())
+	uid := os.Geteuid()
+	pids, err := listPIDs(procUIDOnly, uid, nil)
 	if err != nil {
 		return Apps{}, err
 	}
 	names := make(map[int]string)
-	all := make([]process, 0, len(ps))
-	for _, p := range ps {
-		pid := int(p.Proc.P_pid)
+	all := make([]process, 0, len(pids))
+	for _, p := range pids {
+		pid := int(p)
+		info, infoErr := ReadProcessInfo(pid)
+		if infoErr == nil && info.UID != uid {
+			continue
+		}
 		u, err := ReadUsage(pid)
 		if errors.Is(err, unix.ESRCH) {
+			continue
+		}
+		if infoErr != nil || err != nil {
+			all = append(all, process{ID: ID{pid, u.Start}, parent: info.Parent, unread: true})
 			continue
 		}
 		owner := responsible(pid)
@@ -43,7 +52,7 @@ func ReadApps(excludedTrees []ID) (Apps, error) {
 			name = appName(executable(owner))
 			names[owner] = name
 		}
-		all = append(all, process{ID{pid, u.Start}, int(p.Eproc.Ppid), name, u.Footprint, err != nil})
+		all = append(all, process{u.ID, info.Parent, name, u.Footprint, false})
 	}
 	return sum(all, excludedTrees), nil
 }

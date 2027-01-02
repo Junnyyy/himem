@@ -4,7 +4,7 @@
 
 | Guide | What to check |
 |---|---|
-| [Queue](queue.md) | Waits, turns, cancellation, and daemon recovery |
+| [Queue](queue.md) | Waits, turns, cancellation, stalled launches, and daemon recovery |
 | [Agent path](agent-path.md) | Shell paths, session instructions, and commands that bypass the queue |
 | [Install](install.md) | Installation, diagnosis, repair, and removal |
 | [Status](status.md) | Text and JSON snapshots |
