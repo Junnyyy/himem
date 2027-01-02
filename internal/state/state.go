@@ -80,11 +80,7 @@ type Run struct {
 	Lost                    *Lost `json:",omitempty"`
 }
 
-// Lost marks a run that himem didn't see end. Stopped then means that it was still waiting.
-type Lost struct {
-	Seen   time.Time
-	Booted time.Time // when the Mac had last started as himem noticed the loss, zero if unknown
-}
+type Lost struct{ Seen, Booted time.Time }
 
 func (l Lost) Restarted() bool { return l.Booted.After(l.Seen) }
 

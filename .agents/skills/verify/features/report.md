@@ -22,7 +22,7 @@ Run `~/.himem/bin/himem report > FILE` in Terminal or `himem report` in an agent
 5. Restore the lab with `$LAB run person '~/.himem/bin/himem install'`.
 6. Run `$LAB start codex 'make hold'`, then `$LAB start claude 'make quick-cut'`. Run `$LAB run person '~/.himem/bin/himem status'` and note the PIDs of both commands.
 7. Substitute your lab name for `NAME` and the two PIDs for `HOLD` and `CUT` before running `$LAB run person 'kill -STOP CUT; launchctl kill SIGKILL gui/$(id -u)/dev.himem.lab.NAME; kill -9 HOLD CUT; sleep 1; ~/.himem/bin/himem report | sed "/^INSTALLATION/,\$d"'`. Look for `himem did not see these commands end`, `running for` with `make hold`, and `waiting for` with `make quick-cut`. The text must say that the Mac did not restart. Expect `2: were lost` and no new errors or cancellations.
-8. Run `$LAB run codex 'make quick-next'`, then repeat the report. Expect the same two lost commands once each. Run `$LAB run codex 'himem status --json'` and check that neither is listed.
+8. Run `$LAB run codex 'make quick-next'`, then repeat the report. Expect the same two lost commands once each. Run `$LAB run codex 'himem status --json'` and check that neither is listed. Run `$LAB run person 'rm holding'`. The child of `make hold` outlives step 7 and ends only then.
 
 ## Gotchas
 

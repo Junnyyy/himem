@@ -55,9 +55,7 @@ func (h History) Learn(k Keys, run Run, m Machine, now time.Time) {
 	h.teach(k, run, m, now)
 }
 
-// Raise learns from a run whose end nobody saw. The folder may still need a full build, so its next run keeps
-// the estimate of a first one.
-func (h History) Raise(k Keys, run Run, m Machine, now time.Time) {
+func (h History) LearnFromLost(k Keys, run Run, m Machine, now time.Time) {
 	run.Clean, run.Served = false, false
 	h.teach(k, run, m, now)
 }

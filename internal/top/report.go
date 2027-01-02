@@ -37,7 +37,6 @@ func Report(out io.Writer, m Mac, dir, home, checks string) error {
 		"A secret that someone typed as a plain word is among them, so read the commands before you send this.\n" +
 		"It holds no flags, no URLs, no output, and no folder that a command ran in.\n")
 
-	// The daemon logs a command before it drops it from the state, so reading in this order misses none.
 	s, stateErr := observe(dir)
 	runs, lines, bad, err := history(dir)
 	lost := takeLost(&s, runs, m.Booted, caller.DaemonRuns(dir))
@@ -130,7 +129,6 @@ func (m Mac) started() string {
 	return StartedLine + m.Booted.Format(StartedLayout)
 }
 
-// takeLost moves the jobs that the next daemon would log as lost out of the state.
 func takeLost(s *state.State, runs []state.Run, booted time.Time, daemonRuns bool) (lost []state.Run) {
 	logged := map[state.RunID]bool{}
 	for _, r := range runs {

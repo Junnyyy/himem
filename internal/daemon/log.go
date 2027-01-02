@@ -49,8 +49,6 @@ func (s *server) record(j *job, now time.Time, run sched.Run) {
 	}
 }
 
-// recordLost writes before the next state replaces the one that names these runs. It can repeat after a crash at
-// any point, because raising an estimate twice changes nothing and the log tells which runs it holds.
 func (s *server) recordLost(saved state.State, lost []state.Job, now time.Time) {
 	path := s.root + "/runs.jsonl"
 	data, _ := readRuns(path)
@@ -68,7 +66,7 @@ func (s *server) recordLost(saved state.State, lost []state.Job, now time.Time) 
 			continue
 		}
 		if !j.Waiting() && !run.Unscheduled && j.Keys.Command != "" {
-			s.history.Raise(j.Keys, run.Run, s.machine.Machine, now)
+			s.history.LearnFromLost(j.Keys, run.Run, s.machine.Machine, now)
 			s.saveHistory = true
 		}
 		rows <- run
